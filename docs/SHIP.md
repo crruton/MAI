@@ -208,6 +208,10 @@ mai ship trace --mr https://gitlab.example.com/group/app/-/merge_requests/7 --pr
 
 Или TraceQL в Grafana: `{ span.ship.mr.iid = 7 }`. Не проверено на живом Tempo.
 
+В CI роль в конце печатает строки `job-resources:` — память и CPU джобы, давление памяти хоста —
+в формате, который разбирает снимок `job_resources` agentic-runners; те же числа — атрибуты
+спана роли (`job.mem.peak_mib`, `job.oom_kill`, `host.psi_mem_some_avg300`).
+
 ## Боевая проверка (27.11.2026)
 
 GitLab CE 17.3 (self-hosted), приватная песочница, модели шлюза MAI: ревьюер и steward —

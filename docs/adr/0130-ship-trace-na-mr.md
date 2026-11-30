@@ -48,6 +48,15 @@ rootSpanId = sha256("mai-ship:root:"  + ключ)[0..16]
 уходили бы в никуда); CLI `mai ship` завершается через `process.exitCode`, чтобы успеть
 отправить спаны (на Windows `process.exit()` сразу после `fetch` ронял процесс).
 
+### Дополнение 01.12.2026: ресурсы джобы
+
+В CI роль в конце печатает строки `job-resources:` (cgroup v2 памяти и CPU джобы, vmstat и PSI
+хоста) в формате santinel и pytest-рантайма agentic-runners — их разбирает снимок
+`job_resources` agentic-runners (ADR-0003 там), сверено с его `runners/resources.py`. Те же числа
+— атрибуты спана роли (`job.mem.peak_mib`, `job.oom_kill`, `host.psi_mem_some_avg300`,
+`host.loadavg1`…): в trace видно, сколько стоил шаг агента. Модуль `ship/job-resources.js`;
+вне Linux строк нет. Вне CI — `MAI_SHIP_JOB_RESOURCES=1`.
+
 ## Альтернативы
 
 | Вариант | Плюсы | Минусы | Почему не выбран |

@@ -37,6 +37,7 @@ import { execFileSync } from 'node:child_process';
 import { runSteward, createAgentRunner } from '../electron/lib/ship/steward.js';
 import { ciTraceKey, apiTraceKey, mrTraceIds, newSpanId, rootSpan } from '../electron/lib/ship/trace.js';
 import { createTracer } from '../electron/lib/tracer.js';
+import { vmstat, jobResources } from '../electron/lib/ship/job-resources.js';
 
 const args = process.argv.slice(2);
 const role = args[0];
@@ -76,11 +77,21 @@ ${formatFlow(flow)}`);
   if (!project || !iid) throw new Error('нужны --project и --mr (или CI_PROJECT_ID и CI_MERGE_REQUEST_IID)');
   const gitlab = createGitlab({ url: env.GITLAB_URL || env.CI_SERVER_URL, token: env.GITLAB_TOKEN });
   const trace = await openTrace(gitlab, project, iid);
+  // Ресурсы джобы (формат job-resources: agentic-runners, ADR-0003): только в CI.
+  const vmStart = env.CI || env.MAI_SHIP_JOB_RESOURCES ? vmstat() : null; // не Linux — null
+  const resources = () => {
+    if (!vmStart) return;
+    const { lines, attrs } = jobResources(vmStart);
+    for (const line of lines) console.log(line);
+    if (trace) trace.attrs = { ...trace.attrs, ...attrs };
+  };
   try {
     const code = await runRole({ gitlab, project, iid, trace });
+    resources();
     await closeTrace(trace, code === 1 ? 'роль завершилась с ошибкой' : '');
     return code;
   } catch (err) {
+    resources();
     await closeTrace(trace, err.message);
     throw err;
   }

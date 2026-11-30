@@ -10,6 +10,9 @@
 
 ### Added
 
+- MAI Ship: ресурсы джобы CI — строки `job-resources:` в формате agentic-runners (cgroup v2,
+  vmstat, PSI; сверено с его парсером) и те же числа атрибутами спана роли в trace MR.
+  `ship/job-resources.js`, тест `test-ship-job-resources` (12).
 - MAI Ship: один trace на MR в Tempo (E3.G3, ADR 0130). traceId — из хоста, пути
   проекта-источника и ветки MR, одинаково в MAI, CI и API (`ship/trace.js`). Спаны ролей
   `ship.review` / `ship.approve` / `ship.steward` (сервис `mai-ship`, агент steward вложен),
