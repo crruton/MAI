@@ -41,6 +41,12 @@ PR через `gh`) с описанием по навыку `to-mr`. Draft не 
 - Не больше `steward.max_rounds` раундов (по умолчанию 3), дальше — `ship::needs-human`.
 - Правки конфигурации Ship, CI, `CODEOWNERS` и путей, где политика требует человека, steward не
   коммитит — ставит `ship::needs-human`.
+- Сбой раннера, таймаут или сетевая ошибка в логе — не повод править код: steward один раз
+  перезапускает джобу. Упала снова на том же коммите — `ship::needs-human`.
+- Конфликт с target: steward вливает target в ветку MR. Без конфликтов — push; с конфликтом —
+  слияние отменяется, в комментарии список файлов, метка `ship::needs-human`.
+- После исправления находки ревью steward отвечает в её обсуждении «исправлено в `<sha>`».
+  Закрывает обсуждение ревьюер на следующем прогоне, если находка не подтвердилась.
 - Переменные: `MAI_SHIP_STEWARD_TOKEN` (бот: push в ветки MR, без апрува), `SHIP_STEWARD_BASE_URL`,
   `SHIP_STEWARD_API_KEY`; модель — `providers.steward`.
 
@@ -69,6 +75,11 @@ PR через `gh`) с описанием по навыку `to-mr`. Draft не 
      - remote: https://raw.githubusercontent.com/crruton/MAI/dev/ci/mai-ship.gitlab-ci.yml
    ```
 
+   Чтобы джобы не клонировали MAI на каждом запуске, задайте переменную `MAI_SHIP_IMAGE` — образ
+   MAI Ship (`ghcr.io/crruton/mai-ship:sha-<коммит>` или его копия в Harbor; ADR 0126). Собрать
+   самому: `docker build -f ci/ship.Dockerfile -t mai-ship .`; без Docker Hub —
+   `--build-arg NODE_IMAGE=<зеркало>/node:24-slim`.
+
 5. GitLab Free: включите «Pipelines must succeed». Джоба `ship:approval` красная, пока нужен
    человек (код 3) или MR заблокирован (код 2). После апрува человека перезапустите джобу.
    GitLab Premium: approval rule с ботом и «Remove all approvals when commits are added».
@@ -79,12 +90,63 @@ PR через `gh`) с описанием по навыку `to-mr`. Draft не 
 ## Локально
 
 ```powershell
-$env:GITLAB_URL = "https://gitlab.example.com"; $env:GITLAB_TOKEN = "<токен>"
-node scripts/mai-ship.mjs review --project group/app --mr 42 --dry-run
-node scripts/mai-ship.mjs approve --project group/app --mr 42 --dry-run
+$env:GITLAB_TOKEN = "<токен>"
+mai ship review --mr https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run
+mai ship approve --mr https://gitlab.example.com/group/app/-/merge_requests/42 --dry-run
 ```
 
+`mai ship` работает без Electron (ADR 0126). Адрес GitLab, проект и номер берутся из ссылки на MR;
+то же — `node scripts/mai-ship.mjs <роль> --project group/app --mr 42` с `GITLAB_URL`.
+
 `--dry-run` печатает решение и текст комментария, ничего не записывая.
+
+## Статус MR в MAI
+
+Доска «Доставка» показывает открытые MR проекта: pipeline, находки ревьюера, раунды steward,
+решение approver'а (и на тот ли SHA), расход моделей и итог — «нужен человек», «CI красный»,
+«одобрен». Данные — через `glab api` с вашим входом (`glab auth login`), опрос раз в минуту
+([ADR 0125](adr/0125-ship-status-mr-v-mai.md)). Без glab блок пишет причину, доска работает.
+В чате то же показывает команда `/mr` — карточкой в ленте (только показ, модели не уходит).
+
+## MR и задачи Multica
+
+Слитый MR закрывает задачу Multica MAI с ключом из заголовка (`[MAI-42] …`) или ветки, открытый
+MR переводит её «на ревью». Кнопка «Задачи Multica» на доске «Доставка» или
+`"multica": { "mrSync": "auto" }` ([MULTICA.md](MULTICA.md#mr-и-задачи), ADR 0128).
+
+## Если нужен человек
+
+Когда approver решил «нужен человек», MR назначается владельцам изменённых файлов по CODEOWNERS
+target branch (кроме автора MR; на GitLab Free — один ревьюер), а в канал из `ship.yaml` уходит
+уведомление. При «заблокировано» — только уведомление. Повтор того же решения по тому же SHA
+людей не дёргает ([ADR 0123](adr/0123-ship-eskalaciya-k-cheloveku.md)).
+
+```yaml
+notify:
+  channel: telegram        # telegram | rocketchat | webhook | none
+  events: [needs_human, blocked]
+```
+
+Секреты — переменные CI: `SHIP_NOTIFY_TELEGRAM_TOKEN` и `SHIP_NOTIFY_TELEGRAM_CHAT` для Telegram,
+`SHIP_NOTIFY_WEBHOOK_URL` для Rocket.Chat и webhook (Slack, Mattermost, Teams).
+
+## Бюджет и расход
+
+Каждая роль пишет расход моделей в свой комментарий MR: строку «Расход моделей: $…, токенов…»
+и запись `mai-ship:cost`. Расход MR — сумма записей, за месяц — по MR текущего месяца.
+Бюджет превышен — ревьюер и steward модель не зовут, approver отдаёт «нужен человек», MR
+получает `ship::needs-human` ([ADR 0124](adr/0124-ship-uchet-zatrat.md)).
+
+```yaml
+budget:
+  per_mr_usd: 3
+  monthly_usd: 300
+pricing:                  # доллары за 1M токенов
+  qwen3.8-27b: { input: 0.3, output: 1.2 }
+  gpt-5.1: { input: 1.25, output: 10 }
+```
+
+Без `pricing` токены считаются, а доллары — нет: бюджет тогда не срабатывает.
 
 ## Журнал и переход в enforce
 
@@ -133,11 +195,17 @@ GitLab CE 17.3 (self-hosted), приватная песочница, модел�
 
 Не проверено: джобы CI (нет раннеров), бот-учётки, модели Claude/GPT (ключ AgentRouter — 401).
 
+Уведомление «нужен человек» в Telegram (бот команды, личный чат) доставлено эскалацией
+approver'а без ошибок.
+
 ## Ограничения
 
 - Джобы CI на живом GitLab не проверены: у инстанса боевой проверки нет раннеров.
-- Образа MAI Ship нет: джоба клонирует MAI и ставит зависимости на каждом запуске.
-- Затраты на модель пока не считаются: поле `budget` проверяется, но расход не копится.
+- Образ MAI Ship (272 МБ, 64 МБ сжато) собран и проверен локально, сборка в workflow `ship-image` на GitHub; в GHCR
+  он появится после слияния в `main`. Без `MAI_SHIP_IMAGE` джоба клонирует MAI.
+- Уведомление о бюджете в канал не отправляется — только метка и комментарий.
+- Карточка `/mr` в ленте не сохраняется в сессии: после перезапуска её вызывают снова.
 - Ревьюер видит только diff и `AGENTS.md`, без чтения остального кода.
-- Steward не разбирает flaky-падения, не разрешает конфликты с target и не отвечает в обсуждениях находок.
+- Steward не разрешает конфликты сам — только чистое слияние target; конфликт без упавших
+  джоб он видит лишь при ручном запуске `ship:steward`.
 - Качество находок не измерено эталонным набором (E3.D5).

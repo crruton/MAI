@@ -126,7 +126,7 @@ ADR фиксируют решения, которые дорого менять:
 | [0108](0108-mai-ship-gitlab-ispolnenie-v-ci.md) | MAI Ship для GitLab: агенты ревью, steward и approver в GitLab CI | proposed | 2026-11-26 |
 | [0109](0109-politika-apruva-v-repozitorii.md) | Политика апрува как файл в репозитории | proposed | 2026-11-26 |
 | [0110](0110-razdelenie-provayderov-v-ship.md) | Разделение провайдеров и учёток в MAI Ship | proposed | 2026-11-26 |
-| [0111](0111-katalog-navykov-komandy.md) | Каталог навыков команды в репозитории MAI | accepted | 2026-11-26 |
+| [0111](0111-katalog-navykov-komandy.md) | Каталог навыков команды в репозитории MAI | accepted, дополнено 27.11 | 2026-11-26 |
 | [0112](0112-multica-workspace-i-proekt-v-nastroykah-proekta.md) | Workspace и проект Multica — в настройках проекта | accepted | 2026-11-26 |
 | [0113](0113-navyki-kataloga-v-multica.md) | Навыки каталога → Multica MAI | accepted | 2026-11-26 |
 | [0114](0114-eksport-navykov-v-drugie-agenty.md) | Экспорт навыков каталога в Claude Code, OpenCode и Codex | accepted | 2026-11-26 |
@@ -138,3 +138,9 @@ ADR фиксируют решения, которые дорого менять:
 | [0120](0120-ship-revyuer.md) | MAI Ship: ревьюер с состязательной проверкой и статус своего pipeline | accepted, дополнено 27.11 | 2026-11-26 |
 | [0121](0121-ship-zhurnal-i-soglasie.md) | MAI Ship: журнал решений в MR и согласие approver ↔ человек | accepted, дополнено 27.11 | 2026-11-27 |
 | [0122](0122-ship-steward-i-agent-bez-electron.md) | MAI Ship: steward и цикл агента MAI без Electron | accepted, дополнено 27.11 | 2026-11-27 |
+| [0123](0123-ship-eskalaciya-k-cheloveku.md) | MAI Ship: эскалация к человеку — CODEOWNERS и уведомления | accepted | 2026-11-27 |
+| [0124](0124-ship-uchet-zatrat.md) | MAI Ship: учёт затрат на модели в комментариях MR | accepted | 2026-11-27 |
+| [0125](0125-ship-status-mr-v-mai.md) | MAI Ship: статус MR в MAI через glab | accepted | 2026-11-27 |
+| [0126](0126-ship-obraz-i-mai-ship.md) | MAI Ship: `mai ship <роль>` и Docker-образ | accepted, дополнено 27.11 | 2026-11-27 |
+| [0127](0127-plantuml-vmesto-mermaid.md) | PlantUML (C4-PlantUML) вместо Mermaid на досках | accepted | 2026-11-27 |
+| [0128](0128-ship-mr-i-zadachi-multica.md) | MAI Ship: MR и задачи Multica MAI | accepted | 2026-11-27 |

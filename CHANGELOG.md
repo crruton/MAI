@@ -10,6 +10,38 @@
 
 ### Added
 
+- MAI Ship ↔ Multica MAI (E3.C4, ADR 0128): ключ задачи из заголовка MR (`[MAI-42]`, после
+  `Draft:`) или ветки; слитый MR переводит задачу в `done`, открытый — в `in_review`, только
+  вперёд (`blocked`, `cancelled`, `done` не трогаются). Кнопка «Задачи Multica» на доске
+  «Доставка», автоматически — `multica.mrSync: "auto"`. IPC `ship:syncIssues` (developer).
+  Тест `test-ship-mr-issue` (19).
+- MAI Ship: `mai ship <review|approve|steward|report>` без Electron и `--mr <ссылка на MR>` (адрес
+  GitLab, проект и номер из ссылки); Docker-образ `ci/ship.Dockerfile` (без Electron и mermaid,
+  базовый образ аргументом `NODE_IMAGE`); CI-шаблон берёт образ из `MAI_SHIP_IMAGE` и тогда не
+  клонирует MAI; workflow `ship-image` собирает и проверяет образ, публикует в GHCR только из
+  `main` (ADR 0126). Тест `test-ship-cli` (15).
+- Команда `/mr` (E3.C2, ADR 0125): статус открытых MR MAI Ship карточкой в ленте чата — pipeline,
+  находки, раунды steward, решение approver'а, расход. Только показ: в сессию не пишется и модели
+  не уходит; после ответа агента остаётся на месте.
+- MAI Ship: статус MR в MAI (ADR 0125) — на доске «Доставка» блок «Merge requests · MAI Ship»:
+  открытые MR проекта с pipeline, находками ревьюера, раундами steward, решением approver'а
+  (и на тот ли SHA), расходом моделей и итогом. Данные — `glab api` с входом пользователя,
+  опрос раз в минуту; IPC `ship:status`. Модуль `ship/mr-status.js`, тест `test-ship-mr-status` (14).
+- MAI Ship: доставка уведомления «нужен человек» в Telegram проверена вживую (E3.H0c).
+- MAI Ship: учёт затрат на модели (ADR 0124) — ревьюер, классификаторы approver'а и steward
+  считают токены и доллары по `pricing` из `ship.yaml` и пишут запись `mai-ship:cost` в свой
+  комментарий MR (накопительно). При превышении `budget.per_mr_usd` или `monthly_usd` ревьюер и
+  steward модель не зовут и ставят `ship::needs-human`, approver отдаёт «нужен человек».
+  `mai-ship report` показывает стоимость на MR. Модуль `ship/cost.js`, тест `test-ship-cost` (24).
+- MAI Ship: эскалация к человеку (ADR 0123) — при «нужен человек» approver назначает ревьюеров
+  по CODEOWNERS target branch (кроме автора; на Free — одного) и шлёт уведомление в канал из
+  `ship.yaml` (Telegram, Rocket.Chat, webhook); при «заблокировано» — только уведомление; повтор
+  по тому же SHA людей не дёргает. Модуль `electron/lib/ship/escalate.js`, тест
+  `test-ship-escalate` (22).
+- MAI Ship, steward (E3.E2–E3.E4, ADR 0122): сбой раннера или сети — один перезапуск джобы,
+  повтор на том же коммите — `ship::needs-human`; конфликт с target — слияние target в ветку MR
+  (чисто — push, конфликт — отмена и список файлов человеку); ответ «исправлено в `<sha>`» в
+  обсуждении находки. В клиенте GitLab — `retryJob`, `replyDiscussion`. `test-ship-steward` (28).
 - MAI Ship, `report` (E3.G1): метрики потока — lead time (медиана и 90%), доля MR, влитых
   без человека, revert за 14 дней. Стоимость моделей пока не считается.
 - MAI Ship: steward (ADR 0122) — `node scripts/mai-ship.mjs steward` и джоба `ship:steward`
@@ -300,6 +332,16 @@
 
 ### Changed
 
+- Память проекта: убран противоречивый урок про `--build` в `infra/docker-compose.yml` (две
+  записи говорили разное) и записан урок о том, что `.mai-code` живёт в папке проекта, а не в
+  `%APPDATA%`.
+- Схемы досок — PlantUML вместо Mermaid (ADR 0127): C1–C3 и deployment в нотации C4-PlantUML,
+  sequence, ER и классы — родные диаграммы PlantUML. Рисует main-процесс через Java и `plantuml.jar`
+  (`-pipe`, профиль SANDBOX, кэш) или сервер PlantUML команды; экспорт SVG/PNG — тем же рендером.
+  IPC `boards:renderDiagram`, `boards:plantumlStatus`. Пакет `mermaid` (115 пакетов) удалён.
+  Хеши представлений теперь от PlantUML: baseline архитектуры нужно зафиксировать заново.
+- Образ MAI Ship: 837 → 272 МБ (64 МБ сжато) — alpine, итоговый слой без npm, без типов и
+  sourcemap в `node_modules`, только `electron/lib` (ADR 0126, дополнение).
 - MAI Ship, ревьюер (E3.D6): находки разных направлений на одной строке склеиваются в одно
   обсуждение; отпечаток находки — файл и строка, повторный прогон не плодит дубли.
 - Строка ввода (ADR 0105, N9): вид работы, режим разрешений и глубина — в одном
@@ -392,6 +434,10 @@
 
 ### Security
 
+- Каталог: запрещённые хосты и внутренние названия команды убраны из публичного
+  `catalog/catalog-policy.json` — список сам их раскрывал. Закрытые списки — в
+  `catalog/catalog-policy.local.json` (вне git) и в `MAI_CATALOG_DENY_HOSTS` / `MAI_CATALOG_DENY_TERMS`
+  (ADR 0111, дополнение 27.11.2026). Упоминание внутреннего проекта убрано из бэклога.
 - Зависимости (ADR 0104): Electron 38.8.6 → 45.4.1 (уязвимость высокого риска в
   Electron ≤ 42.11.15), openai 6 → 7.62, electron-builder → 26.18, hono — `npm audit
   fix`, `minimatch` 7–11.0.8 в инструментах сборки — через `overrides`. `npm audit` —

@@ -248,6 +248,7 @@ function loadAux() {
   }
   if (BOARD === 'quality') loadErrors();
   if (BOARD === 'storage') loadArtifacts();
+  if (BOARD === 'delivery') startShipPolling();
 }
 
 async function refreshAll() {
@@ -566,6 +567,8 @@ function onClick(event) {
     'open-board': () => api.boards.open(target.dataset.board, target.dataset.focus || ''),
     'open-artifact': () => api.boards.open('storage', `artifact:${target.dataset.id}`),
 
+    'ship-refresh': () => loadShip(true),
+    'ship-sync-issues': () => syncShipIssues(true),
     'task-new': () => taskModal(null, target.dataset.status || 'backlog'),
     'task-edit': () => taskModal(findTask(id), ''),
     'task-delete': () => deleteTask(id),
@@ -609,9 +612,9 @@ function onClick(event) {
       delete state.diagramChat[state.openView];
       render();
     },
-    'copy-mermaid': () => {
+    'copy-puml': () => {
       const view = state.viewsData?.views?.[state.openView];
-      copyText(state.openView === 'openapi' ? JSON.stringify(view?.spec || {}, null, 2) : view?.mermaid || '');
+      copyText(state.openView === 'openapi' ? JSON.stringify(view?.spec || {}, null, 2) : view?.puml || '');
     },
     'adr-new': () => adrModal(null),
     'adr-edit': () => adrModal((state.boards.architecture.adrs || []).find((a) => a.id === id)),
@@ -714,6 +717,95 @@ function onChange(event) {
 
 /* ---------- delivery ---------- */
 
+/* MR MAI Ship (E3.C2, ADR 0125): статус по опросу glab, раз в минуту, пока доска открыта. */
+const SHIP_STATUS = {
+  'needs-human': ['amber', 'нужен человек'],
+  blocked: ['red', 'заблокирован'],
+  paused: ['', 'пауза'],
+  'red-ci': ['red', 'CI красный'],
+  approved: ['green', 'одобрен'],
+  'in-progress': ['blue', 'в работе'],
+};
+const PIPELINE = { success: ['green', 'pipeline ✓'], failed: ['red', 'pipeline ✗'], running: ['blue', 'pipeline …'], pending: ['blue', 'pipeline ожидает'], canceled: ['', 'pipeline отменён'] };
+let shipTimer = null;
+
+function startShipPolling() {
+  loadShip(false);
+  if (!shipTimer) shipTimer = setInterval(() => loadShip(false), 60_000);
+}
+
+async function loadShip(manual) {
+  if (!api.boards.shipStatus) return;
+  state.shipLoading = true;
+  paintShip();
+  try {
+    state.ship = await api.boards.shipStatus({ projectDir: state.projectDir });
+  } catch (err) {
+    state.ship = { ok: false, error: err.message };
+  }
+  state.shipLoading = false;
+  paintShip();
+  if (manual) toast(state.ship?.ok ? 'MR обновлены' : 'MR не загружены', state.ship?.ok ? 'ok' : 'err');
+  // Автосвязь с Multica (E3.C4) — только если включена: "multica": { "mrSync": "auto" }.
+  if (state.ship?.ok && state.settings?.multica?.mrSync === 'auto') syncShipIssues(false);
+}
+
+/** MR → задачи Multica MAI (E3.C4, ADR 0128). */
+async function syncShipIssues(manual) {
+  if (!api.boards.shipSyncIssues) return;
+  let res;
+  try {
+    res = await api.boards.shipSyncIssues({ projectDir: state.projectDir });
+  } catch (err) {
+    res = { ok: false, error: err.message, applied: [] };
+  }
+  if (manual || res.applied?.length) {
+    const steps = (res.applied || []).map((s) => `${s.key} → ${s.to}`).join(', ');
+    toast(res.ok ? `${res.message || 'MR → Multica'}${steps ? `: ${steps}` : ''}` : `Multica: ${res.error || (res.errors || []).join('; ')}`, res.ok ? 'ok' : 'err');
+  }
+}
+
+function paintShip() {
+  const box = document.getElementById('ship-mrs');
+  if (box) box.innerHTML = shipSection();
+}
+
+function shipSection() {
+  const s = state.ship;
+  const head = `<div class="ship-head"><h2>Merge requests · MAI Ship</h2>
+    <span class="muted">${state.shipLoading ? 'обновление…' : s?.at ? `обновлено ${esc(new Date(s.at).toLocaleTimeString())}` : ''}</span>
+    <button class="btn small ghost" data-act="ship-sync-issues" title="Слитый MR закрывает задачу Multica, открытый — «на ревью» (ключ [MAI-42] в заголовке MR)">Задачи Multica</button>
+    <button class="btn small ghost" data-act="ship-refresh">Обновить</button></div>`;
+  if (!s) return `<section class="ship-mrs">${head}<p class="muted">Загрузка…</p></section>`;
+  if (!s.ok) return `<section class="ship-mrs">${head}<p class="muted">Статус MR недоступен: ${esc(s.error || 'ошибка')}. Нужен glab с входом в GitLab проекта (glab auth login).</p></section>`;
+  if (!s.items.length) return `<section class="ship-mrs">${head}<p class="muted">Открытых MR нет. Создайте Draft MR командой /ship в чате.</p></section>`;
+  return `<section class="ship-mrs">${head}<div class="ship-grid">${s.items.map(shipCard).join('')}</div></section>`;
+}
+
+function shipCard(mr) {
+  const [tone, label] = SHIP_STATUS[mr.status] || ['', mr.status];
+  const [ptone, plabel] = PIPELINE[mr.pipeline] || ['', mr.pipeline ? `pipeline ${mr.pipeline}` : 'pipeline нет'];
+  const a = mr.approver;
+  const approver = a ? `approver: ${esc(a.decision)}${a.mode === 'observe' ? ' (observe)' : ''}${a.stale ? ' · старый SHA' : ''}` : 'approver: ещё не оценил';
+  return `<article class="ship-card">
+    <div class="ship-title"><button class="link-chip" data-act="open-url" data-url="${esc(mr.url)}">!${esc(mr.iid)}</button> ${esc(mr.title)}</div>
+    <div class="task-meta">
+      <span class="badge ${tone}">${esc(label)}</span>
+      <span class="badge ${ptone}">${esc(plabel)}</span>
+      ${mr.draft ? '<span class="badge">Draft</span>' : ''}
+      ${mr.review.blocking ? '<span class="badge red">blocking</span>' : ''}
+    </div>
+    <div class="ship-lines">
+      <div>ревью: находок ${mr.review.findings}, открыто ${mr.review.open}</div>
+      <div>steward: раундов ${mr.steward.rounds}</div>
+      <div>${approver}</div>
+      ${mr.cost ? `<div>расход моделей: $${esc(mr.cost.usd)}${mr.cost.unpriced ? ' (без цены части моделей)' : ''}</div>` : ''}
+      <div class="muted">${esc(mr.branch)}${mr.author ? ` · @${esc(mr.author)}` : ''}</div>
+    </div>
+  </article>`;
+}
+
+
 function findTask(id) {
   return (state.boards.delivery.tasks || []).find((task) => task.id === id);
 }
@@ -752,6 +844,8 @@ function renderDelivery() {
     </div>
 
     ${multica.url ? `<div class="banner info"><span>Multica: ${esc(multica.url)}</span><button class="btn small ghost" data-act="multica-open">Открыть</button></div>` : ''}
+
+    <div id="ship-mrs">${shipSection()}</div>
 
     <div class="kanban">
       ${columns
@@ -982,7 +1076,7 @@ function renderArchitecture() {
     <div class="page-head">
       <div>
         <h1>Архитектура</h1>
-        <p>C1–C4, sequence, ER, deployment с sizing и OpenAPI. Mermaid рисуется локально, PlantUML экспортируется.</p>
+        <p>C1–C4, sequence, ER, deployment с sizing и OpenAPI. Схемы — PlantUML (C4-PlantUML): рисуются локально через Java или сервером PlantUML команды.</p>
       </div>
       <div class="head-actions">
         <button class="btn" data-act="calibrate" ${state.calibration?.busy ? 'disabled' : ''}>${state.calibration?.busy ? 'Калибровка…' : 'Откалибровать'}</button>
@@ -1039,7 +1133,7 @@ function architectureDiagrams() {
           <div class="card-head"><h2>Как это устроено</h2></div>
           <p class="muted" style="margin:0">
             Модель архитектуры хранится в <span class="mono">.mai-code/boards.json</span>.
-            Из неё генерируются Mermaid и PlantUML. Baseline фиксирует хеши представлений и git HEAD — расхождение показывает дрейф.
+            Из неё генерируется PlantUML. Baseline фиксирует хеши представлений и git HEAD — расхождение показывает дрейф.
             PlantUML не рендерится без Java-рантайма, поэтому экспортируется файлом.
           </p>
         </div>
@@ -1050,7 +1144,7 @@ function architectureDiagrams() {
           <h2>${esc(view?.title || VIEW_NAMES[state.openView])}</h2>
           <div class="diagram-toolbar">
             <button class="btn small ghost" data-act="toggle-source">${state.showSource ? 'Показать диаграмму' : 'Исходник'}</button>
-            <button class="btn small ghost" data-act="copy-mermaid">Копировать</button>
+            <button class="btn small ghost" data-act="copy-puml">Копировать</button>
             <button class="btn small" data-act="save-view">В артефакты</button>
             <select class="input diagram-export" data-change="export-format" title="Скачать схему">
               <option value="">Скачать…</option>
@@ -1061,7 +1155,7 @@ function architectureDiagrams() {
           </div>
         </div>
         <div class="diagram" id="diagram"></div>
-        ${state.showSource ? `<pre class="source" style="margin-top:12px">${esc(`--- Mermaid ---\n${view?.mermaid || ''}\n\n--- PlantUML ---\n${view?.puml || ''}`)}</pre>` : ''}
+        ${state.showSource ? `<pre class="source" style="margin-top:12px">${esc(view?.puml || '')}</pre>` : ''}
         ${diagramAgentPanel(view)}
       </div>
     </div>`;
@@ -1120,10 +1214,10 @@ function paintDiagram() {
     return;
   }
   if (state.showSource) {
-    node.innerHTML = `<pre class="source">${esc(view.mermaid)}</pre>`;
+    node.innerHTML = `<pre class="source">${esc(view.puml)}</pre>`;
     return;
   }
-  renderMermaidInto(node, view.mermaid);
+  renderPumlInto(node, view.puml);
 }
 
 function openapiTable(view) {
@@ -1282,33 +1376,11 @@ async function exportDiagram(format) {
   }
   try {
     let data = '';
-    if (format === 'svg' || format === 'png') {
-      if (state.openView === 'openapi') {
-        toast('Для OpenAPI доступен формат JSON', 'err');
-        return;
-      }
-      const svg = document.querySelector('#diagram svg');
-      if (!svg) {
-        toast('Диаграмма ещё не отрисована', 'err');
-        return;
-      }
-      const clone = svg.cloneNode(true);
-      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-      const text = new XMLSerializer().serializeToString(clone);
-      if (format === 'svg') {
-        data = text;
-      } else {
-        const rect = svg.getBoundingClientRect();
-        const raster = await api.boards.rasterize({
-          svg: text,
-          scale: 2,
-          width: Math.max(1, Math.ceil(rect.width || 1200)),
-          height: Math.max(1, Math.ceil(rect.height || 800)),
-        });
-        if (!raster.ok) throw new Error(raster.error || 'Не удалось собрать PNG');
-        data = raster.dataUrl;
-      }
+    if ((format === 'svg' || format === 'png') && state.openView === 'openapi') {
+      toast('Для OpenAPI доступен формат JSON', 'err');
+      return;
     }
+    // SVG и PNG рисует main из PlantUML (ADR 0127): та же схема, без растеризации окна.
     const res = await api.boards.exportDiagram({
       projectDir: state.projectDir,
       view: state.openView,
@@ -1456,80 +1528,38 @@ async function deleteAdr(id) {
   render();
 }
 
-/* ---------- mermaid ---------- */
+/* ---------- PlantUML (ADR 0127) ---------- */
 
-let mermaidSeq = 0;
-let mermaidLoading = null;
+let pumlSeq = 0;
 
 /**
- * Грузит mermaid при первом обращении к диаграмме.
- * Скрипт весит ~5 МБ, поэтому не подключаем его на старте доски.
+ * Схема рисуется в main: PlantUML (Java + plantuml.jar) или сервер команды. В окне — готовый SVG
+ * (main убирает скрипты и обработчики). Без Java и сервера — исходник и подсказка, как настроить.
  */
-function ensureMermaid() {
-  if (window.mermaid) return Promise.resolve(window.mermaid);
-  mermaidLoading ??= new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = '../node_modules/mermaid/dist/mermaid.min.js';
-    script.onload = () => {
-      initMermaid();
-      resolve(window.mermaid || null);
-    };
-    script.onerror = () => {
-      mermaidLoading = null;
-      reject(new Error('Не удалось загрузить mermaid'));
-    };
-    document.head.append(script);
-  });
-  return mermaidLoading;
-}
-
-function initMermaid() {
-  if (!window.mermaid) return;
-  try {
-    window.mermaid.initialize({
-      startOnLoad: false,
-      theme: 'dark',
-      securityLevel: 'loose',
-      fontFamily: "'Segoe UI', system-ui, sans-serif",
-      themeVariables: {
-        background: '#10131b',
-        primaryColor: '#1c2030',
-        primaryTextColor: '#e8eaf2',
-        primaryBorderColor: '#7c5cff',
-        lineColor: '#6b7288',
-        secondaryColor: '#232838',
-        tertiaryColor: '#161922',
-      },
-    });
-  } catch {
-    /* старые версии mermaid могут не знать части опций */
-  }
-}
-
-async function renderMermaidInto(node, text) {
+async function renderPumlInto(node, text) {
   if (!text) {
     node.innerHTML = '<div class="empty-note">Пустая диаграмма</div>';
     return;
   }
+  const seq = ++pumlSeq;
+  node.innerHTML = '<div class="empty-note">Рисую схему…</div>';
+  let res;
   try {
-    await ensureMermaid();
-  } catch {
-    /* ниже покажем исходник */
+    res = await api.boards.renderDiagram({ text, format: 'svg' });
+  } catch (err) {
+    res = { ok: false, error: err?.message || String(err) };
   }
-  if (!window.mermaid) {
-    node.innerHTML = `<div class="fallback"><p class="muted">Mermaid не загрузился, показываю исходник.</p><pre class="source">${esc(text)}</pre></div>`;
+  // Пока рисовали, открыли другое представление — старый ответ не показываем.
+  if (seq !== pumlSeq || !node.isConnected) return;
+  if (res.ok && res.svg) {
+    node.innerHTML = `<div class="puml-svg">${res.svg}</div>`;
     return;
   }
-  try {
-    const id = `mai-mermaid-${++mermaidSeq}`;
-    const { svg } = await window.mermaid.render(id, text);
-    if (node.isConnected) node.innerHTML = svg;
-  } catch (err) {
-    node.innerHTML = `<div class="fallback">
-      <div class="diagram-error">Mermaid: ${esc(err?.message || err)}</div>
-      <pre class="source">${esc(text)}</pre>
-    </div>`;
-  }
+  node.innerHTML = `<div class="fallback">
+    <div class="diagram-error">${esc(res.error || 'PlantUML не отрисовал схему')}</div>
+    ${res.svg ? `<div class="puml-svg">${res.svg}</div>` : ''}
+    <pre class="source">${esc(text)}</pre>
+  </div>`;
 }
 
 /* ---------- runners ---------- */

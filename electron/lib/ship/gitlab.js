@@ -5,6 +5,8 @@
  * Токен — бот-учётки роли (ADR 0108): у approver'а право апрува без push.
  */
 
+import { costMarker, mergeCosts, parseCosts } from './cost.js';
+
 export const NOTE_MARKER = (role) => `<!-- mai-ship:${role} -->`;
 
 export function createGitlab({ url, token, fetch: fetchImpl = globalThis.fetch, timeoutMs = 30_000 }) {
@@ -44,9 +46,16 @@ export function createGitlab({ url, token, fetch: fetchImpl = globalThis.fetch, 
   const mrPath = (project, iid) => `/projects/${p(project)}/merge_requests/${Number(iid)}`;
 
   return {
+    /** Пользователь по логину (для ревьюеров из CODEOWNERS); нет — null. */
+    findUser: async (username) => (await call('GET', `/users?username=${encodeURIComponent(username)}`))?.[0] || null,
+    /** Ревьюеры MR. На GitLab Free — один. */
+    setReviewers: (project, iid, ids) => call('PUT', mrPath(project, iid), { body: { reviewer_ids: ids } }),
     /** Пользователь токена — сам approver: его апрув не считается апрувом человека. */
     getUser: () => call('GET', '/user'),
     getMr: (project, iid) => call('GET', mrPath(project, iid)),
+    getProject: (project) => call('GET', `/projects/${p(project)}`),
+    /** Открытые MR, свежие сверху, одна страница (статус в MAI, E3.C2). */
+    listOpenMrs: (project, limit = 10) => call('GET', `/projects/${p(project)}/merge_requests?state=opened&order_by=updated_at&per_page=${Math.min(100, Math.max(1, Number(limit) || 10))}`),
     /** MR проекта, обновлённые после даты (для отчёта о согласии). */
     listMrs: (project, { updatedAfter } = {}) => all(`/projects/${p(project)}/merge_requests?state=all&order_by=updated_at${updatedAfter ? `&updated_after=${encodeURIComponent(updatedAfter)}` : ''}`),
     // GitLab 17.3 отвечает 500 на /diffs с per_page=100 (боевая проверка E3.H0): страница по 20.
@@ -64,6 +73,10 @@ export function createGitlab({ url, token, fetch: fetchImpl = globalThis.fetch, 
     getJobTrace: (project, jobId) => call('GET', `/projects/${p(project)}/jobs/${Number(jobId)}/trace`, { raw: true, allow404: true }),
     /** Участник проекта с учётом групп: access_level 30 — Developer. */
     getMember: (project, userId) => call('GET', `/projects/${p(project)}/members/all/${Number(userId)}`, { allow404: true }),
+    /** Перезапуск джобы (сбой инфраструктуры). */
+    retryJob: (project, jobId) => call('POST', `/projects/${p(project)}/jobs/${Number(jobId)}/retry`),
+    /** Ответ в обсуждении MR. */
+    replyDiscussion: (project, iid, discussionId, body) => call('POST', `${mrPath(project, iid)}/discussions/${encodeURIComponent(discussionId)}/notes`, { body: { body } }),
     getPipelineJobs: (project, pipelineId) => all(`/projects/${p(project)}/pipelines/${Number(pipelineId)}/jobs`),
     getDiscussions: (project, iid) => all(`${mrPath(project, iid)}/discussions`),
     /** Обсуждение на строке diff: `position` — base/start/head SHA, new_path, new_line. */
@@ -75,6 +88,24 @@ export function createGitlab({ url, token, fetch: fetchImpl = globalThis.fetch, 
     setLabels: (project, iid, { add = [], remove = [] }) =>
       call('PUT', mrPath(project, iid), { body: { ...(add.length ? { add_labels: add.join(',') } : {}), ...(remove.length ? { remove_labels: remove.join(',') } : {}) } }),
   };
+}
+
+/**
+ * Ссылка на MR → { server, project, iid } или null (E3.A5: `mai ship review --mr <url>`).
+ * `https://host/group/sub/app/-/merge_requests/7` → server `https://host`, project `group/sub/app`.
+ * GitLab в подпапке (`https://host/gitlab/...`) не различим по ссылке — для него задают GITLAB_URL и --project.
+ */
+export function parseMrUrl(value) {
+  let u;
+  try {
+    u = new URL(String(value || ''));
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const m = /^\/(.+?)\/-\/merge_requests\/(\d+)(?:\/.*)?$/.exec(u.pathname);
+  if (!m) return null;
+  return { server: `${u.protocol}//${u.host}`, project: decodeURIComponent(m[1]), iid: Number(m[2]) };
 }
 
 /** Изменённые файлы и строки из ответа `/diffs`. */
@@ -106,11 +137,13 @@ export function diffText(diffs = [], max = 60_000) {
 }
 
 /** Создаёт или обновляет свой комментарий роли (маркер в теле) вместо нового на каждый прогон. */
-export async function upsertNote(gitlab, project, iid, role, body) {
+export async function upsertNote(gitlab, project, iid, role, body, { cost = null } = {}) {
   const marker = NOTE_MARKER(role);
   const notes = await gitlab.getNotes(project, iid);
   const mine = notes.find((n) => !n.system && String(n.body || '').includes(marker));
-  const text = `${body}\n\n${marker}`;
+  // Расход роли (E3.B4) накопительный: прошлые прогоны из перезаписываемого комментария не теряются.
+  const spent = mergeCosts([...(mine ? parseCosts(mine.body) : []), cost], role);
+  const text = `${body}${spent ? `\n\n${costMarker(spent)}` : ''}\n\n${marker}`;
   if (mine) {
     await gitlab.updateNote(project, iid, mine.id, text);
     return { id: mine.id, updated: true };

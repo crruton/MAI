@@ -426,6 +426,46 @@ ADR 0122. `electron-shim.js` — `app`, `safeStorage`, `utilityProcess`: нас�
 запретные пути, коммит и push), `stewardRules`, `stewardTask`, `parseCommand`, `forbiddenMatchers`,
 `createAgentRunner` (тот же вызов `runAgent` в CLI и тестах). CLI — `mai-ship.mjs steward`.
 
+### Схемы досок: PlantUML
+
+ADR 0127. `plantuml.js` — `createPlantuml({ getSettings, dataDir })`: `render(text, svg|png)` через
+Java + `plantuml.jar` (`-pipe`, профиль SANDBOX) или сервер команды (`encodePlantuml`), кэш и слияние
+запросов, `sanitizeSvg`. Генераторы C4-PlantUML — `boards.js` (`pumlC1…pumlDeployment`). IPC
+`boards:renderDiagram`, `boards:plantumlStatus` (any); экспорт SVG/PNG — тот же рендер в main.
+
+### MAI Ship: `mai ship` и образ
+
+ADR 0126. `bin/mai.mjs ship …` → `scripts/mai-ship.mjs` тем же Node, без Electron; `--mr <ссылка>`
+— `parseMrUrl` (`ship/gitlab.js`). Образ — `ci/ship.Dockerfile` (+ `.dockerignore`), публикация —
+`.github/workflows/ship-image.yml` (GHCR, только из `main`). CI-шаблон берёт `MAI_SHIP_IMAGE`.
+
+### MAI Ship: MR и задачи Multica
+
+ADR 0128. `ship/mr-issue.js` — `issueKeyFromMr`, `statusForMr`, `planIssueSync` (только шаги
+вперёд); `multica.syncMrIssues` → `multica issue status` (`issueStatusArgs`); MR —
+`mr-status.collectRecentMrs` (glab, 14 дней). IPC `ship:syncIssues` (developer) →
+`boards.shipSyncIssues`.
+
+### MAI Ship: статус MR
+
+ADR 0125. `ship/mr-status.js` — `glabFetch` (fetch для `createGitlab` поверх `glab api` в папке
+проекта, `:id` — подстановка glab), `mrStatus` (карточка из MR, комментариев, обсуждений),
+`collectMrStatuses`. IPC `ship:status` (any, только чтение) → `boards.shipStatus` в
+preload; доска «Доставка» опрашивает раз в минуту.
+
+### MAI Ship: учёт затрат
+
+ADR 0124. `ship/cost.js` — `createMeter` (обёртка клиента `chat.completions`, история цикла
+агента), записи `mai-ship:cost` в комментариях (`costMarker`, `parseCosts`, `mergeCosts`;
+`upsertNote` копит запись роли), `mrCost`, `monthCost`, `budgetState`. Ревьюер и steward
+проверяют бюджет до вызова модели, approver передаёт `facts.cost` в политику.
+
+### MAI Ship: эскалация
+
+ADR 0123. `ship/escalate.js` — `parseCodeowners`, `ownerPatternRe`, `ownersFor`, `shipChannel`,
+`escalate` (ревьюеры по CODEOWNERS через `findUser`/`setReviewers`, уведомление через
+`channelRequest` из `notify.js`, без повторов по SHA). Вызывается в конце `runApprove`.
+
 ### Калибратор
 
 ADR 0090. `calibrator.js` — `buildContext`, `parseReport`, `diffReports`,

@@ -528,7 +528,13 @@ ipcMain.handle('app:clipboard', (_e, text) => {
 });
 // Агент схем: предложение и «Применить» (раздел [48], F10).
 const diagramApplies = [];
-ipcMain.handle('boards:views', () => ({ views: Object.fromEntries(['c1', 'c2', 'c3', 'c4', 'sequence', 'er', 'deployment', 'openapi'].map((k) => [k, { title: k.toUpperCase(), mermaid: 'graph TD; A-->B', puml: '' }])), drift: {} }));
+// Раздел [48]: схема PlantUML рисуется в main (ADR 0127) — заглушка отдаёт SVG со скриптом, окно его не исполняет.
+const renderCalls = [];
+ipcMain.handle('boards:renderDiagram', (_e, payload) => {
+  renderCalls.push(payload);
+  return { ok: true, svg: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text x="4" y="20">PUML-OK</text></svg>', engine: 'local' };
+});
+ipcMain.handle('boards:views', () => ({ views: Object.fromEntries(['c1', 'c2', 'c3', 'c4', 'sequence', 'er', 'deployment', 'openapi'].map((k) => [k, { title: k.toUpperCase(), puml: '@startuml\nA -> B\n@enduml' }])), drift: {} }));
 ipcMain.handle('boards:diagramChat', () => ({ ok: true, reply: 'Добавил Redis между API и Postgres', changed: true, proposal: { containers: [{ id: 'redis' }] }, baseHash: 'h1', diff: { added: 1, removed: 0, truncated: false, lines: [{ type: '@', text: '@@ строка 3 @@' }, { type: '+', text: '  { "id": "redis" }' }] } }));
 ipcMain.handle('boards:diagramApply', (_e, payload) => {
   diagramApplies.push(payload);
@@ -639,6 +645,22 @@ ipcMain.handle('boards:load', () => ({
   boards: craftedBoards || loadBoards(root),
   projectDir: root,
   settings: { projectDir: root, activeModel: 'test-model' },
+}));
+
+// Раздел [9]: «Задачи Multica» — MR → статусы задач (E3.C4).
+const issueSyncCalls = [];
+ipcMain.handle('ship:syncIssues', (_e, payload) => {
+  issueSyncCalls.push(payload);
+  return { ok: true, plan: [], applied: [{ key: 'MAI-1', to: 'done' }], skipped: [], errors: [], message: 'MR → Multica: изменено 1' };
+});
+// Раздел [9]: карточки MR MAI Ship на доске «Доставка» (E3.C2).
+ipcMain.handle('ship:status', () => ({
+  ok: true,
+  at: '2026-11-27T12:00:00Z',
+  items: [
+    { iid: 7, title: 'Миграция', url: 'https://gitlab.example/g/app/-/merge_requests/7', branch: 'ship/db', draft: true, author: 'dev', pipeline: 'failed', review: { findings: 3, open: 1, blocking: true }, steward: { rounds: 2 }, approver: { decision: 'require_human', mode: 'enforce', stale: false }, cost: { usd: 0.42 }, status: 'needs-human' },
+    { iid: 8, title: 'Docs', url: 'https://gitlab.example/g/app/-/merge_requests/8', branch: 'ship/docs', draft: false, author: 'dev', pipeline: 'success', review: { findings: 0, open: 0, blocking: false }, steward: { rounds: 0 }, approver: null, cost: null, status: 'in-progress' },
+  ],
 }));
 
 app.whenReady().then(async () => {
@@ -956,6 +978,12 @@ app.whenReady().then(async () => {
     check('панель досок тянет окно', boardBar.barRegion === 'drag', JSON.stringify(boardBar));
     check('вкладки досок не тянут окно', boardBar.tabRegion === 'no-drag', JSON.stringify(boardBar));
     check('у панели досок есть отступ под кнопки окна', boardBar.paddingRight >= 16, JSON.stringify(boardBar));
+    const shipCards = await win.webContents.executeJavaScript(`(() => [...document.querySelectorAll('.ship-card')].map((c) => c.innerText.replace(/\\s+/g, ' ').trim()))()`);
+    check('доска «Доставка»: карточки MR MAI Ship', shipCards.length === 2 && /нужен человек/.test(shipCards[0]) && /pipeline ✗/.test(shipCards[0]) && /blocking/.test(shipCards[0]) && /require_human/.test(shipCards[0]) && /\$0\.42/.test(shipCards[0]) && /ещё не оценил/.test(shipCards[1]), JSON.stringify(shipCards));
+    await win.webContents.executeJavaScript(`document.querySelector('[data-act=ship-sync-issues]')?.click()`);
+    await new Promise((r) => setTimeout(r, 400));
+    const syncToast = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.toast, #toast, .toasts > *')].map((n) => n.textContent).join(' | ')`);
+    check('«Задачи Multica»: вызов синхронизации и итог (E3.C4)', issueSyncCalls.length === 1 && /MAI-1 → done/.test(syncToast), `${issueSyncCalls.length} ${syncToast}`);
 
     console.log('\n[10] Панель «Память»: версии и откат');
     await win.loadFile(path.join(root, 'renderer', 'index.html'));
@@ -1632,6 +1660,16 @@ app.whenReady().then(async () => {
     const hookCard = await win.webContents.executeJavaScript(`document.querySelector('.hook-card')?.textContent || ''`);
     check('замечание хука — отдельной карточкой, не репликой пользователя', /Хук Stop/.test(hookCard) && /тесты не запускались/.test(hookCard), hookCard);
 
+    console.log('\n[23a] /mr: статус MR MAI Ship в ленте (E3.C2)');
+    await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/mr'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    await new Promise((r) => setTimeout(r, 500));
+    const shipFeedText = await win.webContents.executeJavaScript(`document.querySelector('.ship-feed')?.innerText || ''`);
+    check("/mr: карточка MR в ленте", /!7/.test(shipFeedText) && /нужен человек/.test(shipFeedText) && /blocking/.test(shipFeedText) && /ещё не оценил/.test(shipFeedText), shipFeedText);
+    win.webContents.send('chat:event', { type: 'done', messages: [{ role: 'user', content: 'сделай' }, { role: 'hook', event: 'Stop', content: '[Хук Stop, раунд 1] Работа не принята: тесты не запускались' }, { role: 'assistant', content: 'готово' }] });
+    await new Promise((r) => setTimeout(r, 300));
+    const feedKept = await win.webContents.executeJavaScript(`document.querySelectorAll('.ship-feed').length`);
+    check('/mr: карточка не пропадает после ответа агента', feedKept === 1, String(feedKept));
+
     console.log('\n[24] Субагенты: /agents и карточка вызова (ADR 0036)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/agents'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 400));
@@ -2147,6 +2185,8 @@ app.whenReady().then(async () => {
     await arch.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'architecture' } });
     await wait(1500);
     const archUi = (code) => arch.webContents.executeJavaScript(code);
+    const pumlShown = await archUi(`document.querySelector('#diagram .puml-svg')?.textContent || ''`);
+    check('схема архитектуры — SVG из PlantUML (ADR 0127), без mermaid', /PUML-OK/.test(pumlShown) && renderCalls.some((c) => /@startuml/.test(c.text) && c.format === 'svg') && !(await archUi(`Boolean(window.mermaid) || Boolean(document.querySelector('script[src*=mermaid]'))`)), pumlShown + JSON.stringify(renderCalls.slice(0, 1)));
     await archUi(`(() => { const i = document.querySelector('#diagram-agent-input'); i.value = 'добавь Redis'; document.querySelector('[data-act=diagram-agent-send]').click(); })()`);
     await wait(600);
     const prop = await archUi(`(() => { const p = document.querySelector('.diagram-proposal'); return p ? { text: p.textContent, add: Boolean(p.querySelector('.diff-add')), apply: Boolean(p.querySelector('[data-act=diagram-apply]')) } : null; })()`);

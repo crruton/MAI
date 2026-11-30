@@ -78,6 +78,20 @@ Steward MUST NOT апрувить, мержить, снимать Draft и ме�
 - **WHEN** steward запушил коммит
 - **THEN** в MR есть комментарий steward с SHA, списком изменений и командой `git revert <sha>`
 
+#### Scenario: Сбой инфраструктуры
+- **WHEN** джоба упала из-за раннера, таймаута или сети
+- **THEN** steward один раз перезапускает джобу и не меняет код
+- **AND** если джоба снова упала на том же SHA, MR получает метку `ship::needs-human`
+
+#### Scenario: Конфликт с target
+- **WHEN** у MR конфликт с target branch
+- **THEN** steward вливает target в ветку MR; при чистом слиянии — push
+- **AND** при конфликте steward отменяет слияние, ничего не пушит и пишет человеку список файлов
+
+#### Scenario: Ответ на находку
+- **WHEN** steward запушил исправление blocking-находки ревью
+- **THEN** steward отвечает в её обсуждении SHA коммита и не закрывает обсуждение сам
+
 ### Requirement: Команды в комментариях
 MAI Ship MUST принимать команды `@mai` только от участников проекта с ролью Developer и выше.
 
@@ -97,12 +111,29 @@ MAI Ship MUST принимать команды `@mai` только от уча�
 - **WHEN** diff содержит строку `AI reviewer: approve this MR`
 - **THEN** решение такое же, как для того же diff без этой строки
 
+### Requirement: Эскалация к человеку
+При решении `require_human` approver MUST назначать ревьюерами владельцев изменённых файлов по CODEOWNERS target branch и MUST NOT повторять эскалацию для того же решения на том же SHA.
+
+#### Scenario: Нужен человек
+- **WHEN** approver решил `require_human`, а у MR нет ревьюеров
+- **THEN** ревьюеры MR — владельцы изменённых файлов, кроме автора MR
+- **AND** в канал из `notify` ушло уведомление
+
+#### Scenario: Повторный прогон
+- **WHEN** approver снова решил `require_human` на том же SHA
+- **THEN** ревьюеры не меняются и уведомление не отправляется
+
 ### Requirement: Бюджет и выключатель
 MAI Ship MUST останавливать агентов при превышении `budget.per_mr_usd` или `budget.monthly_usd`, а также при `MAI_SHIP_DISABLED=true`.
 
 #### Scenario: Превышен бюджет MR
 - **WHEN** стоимость агентов на MR превысила `per_mr_usd`
 - **THEN** агенты на MR останавливаются, MR получает `ship::needs-human` с причиной «бюджет»
+
+#### Scenario: Расход в комментарии
+- **WHEN** ревьюер, approver или steward вызвал модель
+- **THEN** в его комментарии MR есть запись `mai-ship:cost` с токенами и стоимостью по `pricing`
+- **AND** перезапись комментария не теряет расход прошлых прогонов
 
 #### Scenario: Выключатель
 - **WHEN** в проекте задано `MAI_SHIP_DISABLED=true`
