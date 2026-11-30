@@ -32,8 +32,20 @@ export function activeHistory(history) {
   const marker = history[index];
   return [
     { role: 'user', content: `[Сводка предыдущей части диалога — она заменяет ранние сообщения]\n\n${marker.content}` },
+    // Компакция внутри хода (ADR 0131): задача пользователя этого хода идёт модели дословно.
+    ...(marker.task ? [{ role: 'user', content: `[Текущая задача пользователя — дословно; работа над ней продолжается]\n\n${marker.task}` }] : []),
     ...history.slice(index + 1),
   ];
+}
+
+/** Размер истории, которую видит модель, в символах JSON (то же мерило, что у обрезки). */
+export function activeChars(history) {
+  return JSON.stringify(activeHistory(history)).length;
+}
+
+/** Порог обрезки в символах для окна модели: ~3 символа на токен (как estimateTokens). */
+export function trimLimitFor(window = DEFAULT_CONTEXT) {
+  return Math.max(60_000, Math.round(Number(window || DEFAULT_CONTEXT) * 3));
 }
 
 /**
@@ -84,16 +96,38 @@ export function compactionCut(history, { keepTokens = 20_000 } = {}) {
     for (let i = history.length - 1; i >= 0; i -= 1) if (history[i]?.role === 'compaction') return i + 1;
     return 0;
   })();
+  const tokensFrom = (i) => history.slice(i).reduce((n, m) => n + estimateTokens(m.content) + estimateTokens(m.tool_calls || ''), 0);
   const userIdx = [];
   for (let i = start; i < history.length; i += 1) if (history[i]?.role === 'user') userIdx.push(i);
-  if (userIdx.length < 2) return -1; // сжимать нечего: один ход
-  let cut = userIdx[userIdx.length - 1];
-  for (let k = userIdx.length - 2; k >= 1; k -= 1) {
-    const kept = history.slice(userIdx[k]).reduce((n, m) => n + estimateTokens(m.content) + estimateTokens(m.tool_calls || ''), 0);
-    if (kept > keepTokens) break;
-    cut = userIdx[k];
+  let cut = -1;
+  if (userIdx.length >= 2) {
+    cut = userIdx[userIdx.length - 1];
+    for (let k = userIdx.length - 2; k >= 1; k -= 1) {
+      if (tokensFrom(userIdx[k]) > keepTokens) break;
+      cut = userIdx[k];
+    }
+    if (cut <= start) cut = -1;
+    // Последний ход сам по себе влезает — режем между ходами, как раньше.
+    if (cut >= 0 && tokensFrom(cut) <= keepTokens) return cut;
   }
-  return cut > start ? cut : -1;
+  // Длинный ход (ADR 0131): один запрос пользователя и десятки шагов агента. Режем внутри хода
+  // перед началом шага (assistant после результатов инструментов) — пары tool_calls → tool целы;
+  // задачу хода compactHistory закрепляет в маркере.
+  const last = userIdx.length ? userIdx[userIdx.length - 1] : start - 1;
+  // Ход влезает в запас — резать внутри него незачем.
+  if (tokensFrom(Math.max(last, start)) <= keepTokens) return cut;
+  const steps = [];
+  for (let i = Math.max(last + 2, start + 1); i < history.length; i += 1) {
+    const prev = history[i - 1]?.role;
+    if (history[i]?.role === 'assistant' && prev !== 'assistant' && prev !== 'user' && prev !== 'compaction') steps.push(i);
+  }
+  if (!steps.length) return cut;
+  let inTurn = steps[steps.length - 1];
+  for (let k = steps.length - 2; k >= 0; k -= 1) {
+    if (tokensFrom(steps[k]) > keepTokens) break;
+    inTurn = steps[k];
+  }
+  return inTurn;
 }
 
 /** Текст для модели-суммаризатора. */
@@ -111,6 +145,7 @@ export function compactionPrompt(messages, instructions = '') {
     'Сожми эту часть диалога агента с пользователем в сводку, которой хватит, чтобы продолжить работу без исходных сообщений.',
     'Сохрани: цель и требования пользователя, принятые решения и почему, изменённые файлы и что в них сделано,',
     'команды и их результаты (ошибки — дословно), что проверено, что осталось сделать, открытые вопросы.',
+    'Если работа над последней задачей ещё идёт — что агент сделал по ней, на каком шаге остановился и какой шаг следующий.',
     'Не выдумывай. Пиши по-русски, списками, без вступлений.',
     instructions ? `Особо учти: ${instructions}` : '',
     '',
@@ -123,5 +158,7 @@ export function compactionPrompt(messages, instructions = '') {
 /** Нужна ли автокомпакция перед следующим запросом. */
 export function needsCompaction(history, { window = DEFAULT_CONTEXT, threshold = AUTO_COMPACT_AT, system = '', tools = [] } = {}) {
   const { used } = contextBreakdown({ system, tools, history, window });
-  return used >= window * threshold;
+  // Второе мерило — символы (ADR 0131): провайдер считает токены экономнее оценки, и без этого
+  // обрезка по символам срабатывала раньше компакции и молча теряла начало диалога.
+  return used >= window * threshold || activeChars(history) >= trimLimitFor(window) * threshold;
 }

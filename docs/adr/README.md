@@ -146,3 +146,4 @@ ADR фиксируют решения, которые дорого менять:
 | [0128](0128-ship-mr-i-zadachi-multica.md) | MAI Ship: MR и задачи Multica MAI | accepted | 2026-11-27 |
 | [0129](0129-ship-lokalnyj-steward.md) | MAI Ship: локальный steward в чате MAI | accepted | 2026-11-30 |
 | [0130](0130-ship-trace-na-mr.md) | MAI Ship: один trace на MR | accepted | 2026-12-01 |
+| [0131](0131-kontekst-dlinnogo-hoda.md) | Контекст длинного хода: компакция внутри хода и закреплённая задача | accepted | 2026-12-01 |

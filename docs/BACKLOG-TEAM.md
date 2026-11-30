@@ -56,6 +56,7 @@
 | 30.11.2026 | E3.C3: локальный steward — `/fix-ci` и «Починить здесь» в `/mr` | ADR 0129, `ship/local-steward.js`, `test-ship-local-steward` (27), UI-тест (345) | `</log>` в логе CI закрыл бы блок данных — экранируется; живой GitLab не проверен |
 | 01.12.2026 | E3.B5: kill-switch — один модуль, `true/1/yes/on`, `/fix-ci` и «Починить здесь» уважают паузу | `ship/kill-switch.js`, `test-ship-kill-switch` (26), `test-ship-local-steward` (33), UI-тест (345) | CI-правило принимало только `"true"`; `/fix-ci` чинил MR на паузе; живой GitLab не проверен |
 | 01.12.2026 | E3.G3: один trace на MR — `/ship`, роли CI, merge | ADR 0130, `ship/trace.js`, `test-ship-trace` (31), UI-тест (346) | адрес телеметрии по умолчанию перекрывал `OTEL_EXPORTER_OTLP_ENDPOINT`; CLI падал на выходе (`UV_HANDLE_CLOSING`); `ship:report` не выключался kill-switch; живой Tempo не проверен (Docker не запущен) |
+| 01.12.2026 | Агент терял контекст в длинном ходе | ADR 0131, `context.js`, `agent.js`, `test-context` (28), `test-agent-loop` (185) | компакция только между ходами; обрезка 320 000 символов раньше компакции уносила задачу; старый цикл обрезки резал по чужим индексам; на старом коде тест падает (3 FAIL) |
 | 26.11.2026 | прогон `npm test` | — | вне этой работы: `test-web` и `test-local-models` иногда падают на выходе (`UV_HANDLE_CLOSING`, Node 24.19 на Windows); `test-shell` падает, если на машине установлен `repowise`. Оба дефекта есть на чистом `dev` — пункт Q8 |
 
 ---

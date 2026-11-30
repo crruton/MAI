@@ -279,6 +279,11 @@ ADR 0032. `runAgent({ contextWindow })` перед каждым шагом сч�
 последнего маркера. IPC: `chat:compact({ sessionId, instructions })`,
 `context:stats({ sessionId, projectDir, model })`.
 
+ADR 0131: длинный ход сжимается внутри — `compactionCut` режет перед шагом агента, маркер
+хранит `task` (запрос хода), `activeHistory` отдаёт сводку, задачу и шаги после маркера.
+`needsCompaction` — по токенам и по символам (`activeChars`, `trimLimitFor(окно)` = 3 × окно);
+`trimMessages` — страховка: последний запрос пользователя закреплён, событие `notice`.
+
 ### Чекпоинты и откат
 
 ADR 0033. `runAgent({ checkpoint })` получает регистратор `createRecorder`;
