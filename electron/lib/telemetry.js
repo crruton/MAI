@@ -58,6 +58,8 @@ function resource(cfg) {
       { key: 'service.name', value: { stringValue: cfg.serviceName } },
       { key: 'service.version', value: { stringValue: '0.1.0' } },
       { key: 'deployment.environment', value: { stringValue: process.env.NODE_ENV || 'local' } },
+      // Джоба CI — отдельный экземпляр: кумулятивные счётчики разных джоб не сливаются в одну серию (E3.G1).
+      ...(process.env.CI_JOB_ID ? [{ key: 'service.instance.id', value: { stringValue: `ci-job-${process.env.CI_JOB_ID}` } }, { key: 'ci.project.path', value: { stringValue: process.env.CI_PROJECT_PATH || '' } }] : []),
     ],
   };
 }

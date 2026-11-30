@@ -57,6 +57,13 @@ rootSpanId = sha256("mai-ship:root:"  + ключ)[0..16]
 `host.loadavg1`…): в trace видно, сколько стоил шаг агента. Модуль `ship/job-resources.js`;
 вне Linux строк нет. Вне CI — `MAI_SHIP_JOB_RESOURCES=1`.
 
+### Дополнение 01.12.2026: метрики потока (E3.G1)
+
+Корень `ship.mr` несёт факты MR (`report.mrEntry`): решение и режим approver'а, апрувы людей,
+расход, revert, эскалацию, lead time. `metrics.js` считает из спанов Ship счётчики `mai_ship_*`
+(ADR 0094), CLI отправляет их до выхода; ресурс джобы — `service.instance.id = ci-job-<id>`.
+Дашборд — строка «MAI Ship» (`last_over_time`: серии джоб короткие).
+
 ## Альтернативы
 
 | Вариант | Плюсы | Минусы | Почему не выбран |

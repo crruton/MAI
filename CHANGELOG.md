@@ -10,6 +10,11 @@
 
 ### Added
 
+- MAI Ship: метрики потока в Grafana (E3.G1) — счётчики `mai_ship_*` из спанов trace MR (влито,
+  без человека, lead time, стоимость на MR, revert, эскалации, решения approver'а, ревью,
+  steward) и строка «MAI Ship» дашборда. Корень `ship.mr` несёт факты MR (`report.mrEntry`);
+  метрики CLI уходят до выхода, джоба CI — отдельный `service.instance.id`. Тесты
+  `test-metrics` (26), `test-ship-trace` (34).
 - MAI Ship: ресурсы джобы CI — строки `job-resources:` в формате agentic-runners (cgroup v2,
   vmstat, PSI; сверено с его парсером) и те же числа атрибутами спана роли в trace MR.
   `ship/job-resources.js`, тест `test-ship-job-resources` (12).

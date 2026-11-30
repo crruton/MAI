@@ -10,12 +10,20 @@
  *   mai_tool_calls_total{tool, cls, ok}                 вызовы инструментов
  *   mai_permission_decisions_total{cls, decision, approved}  решения PolicyEngine
  *
+ * MAI Ship (E3.G1) — из спанов trace MR (ADR 0130); каждая джоба CI — свой service_instance_id:
+ *   mai_ship_mrs_total{outcome, human}                  MR: merged / closed; human=false — влит без человека
+ *   mai_ship_lead_time_seconds_total                    сумма lead time влитых MR (среднее = / mai_ship_mrs)
+ *   mai_ship_cost_usd_total                             расход моделей на MR
+ *   mai_ship_reverts_total, mai_ship_escalations_total  revert и эскалации к человеку
+ *   mai_ship_decisions_total{decision, action}          решения approver'а
+ *   mai_ship_review_runs_total{status}, mai_ship_review_findings_total{severity}, mai_ship_steward_runs_total{status}
+ *
  * Модуль не зависит от Electron.
  */
 
-export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_tool_calls', 'mai_permission_decisions'];
+export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_tool_calls', 'mai_permission_decisions', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
 
-const DOUBLE = new Set(['mai_cost_usd']);
+const DOUBLE = new Set(['mai_cost_usd', 'mai_ship_cost_usd', 'mai_ship_lead_time_seconds']);
 
 /** Цена модели за 1 млн токенов: точное имя или «провайдер/модель» → { input, output }. */
 export function priceOf(pricing = {}, model = '') {
@@ -59,6 +67,23 @@ export function createMetrics({ pricing = () => ({}), now = () => Date.now() } =
       add('mai_tokens', { model, kind: 'output' }, output);
       const price = priceOf(pricing() || {}, model);
       if (price) add('mai_cost_usd', { model }, (input * price.input + output * price.output) / 1_000_000);
+    } else if (name === 'ship.mr') {
+      // Метрики потока MAI Ship (E3.G1): корень trace MR приходит один раз — на merge.
+      const outcome = a['ship.mr.state'] === 'merged' ? 'merged' : 'closed';
+      const human = a['ship.without_human'] === true ? 'false' : a['ship.without_human'] === false ? 'true' : 'unknown';
+      add('mai_ship_mrs', { outcome, human });
+      if (outcome === 'merged' && Number.isFinite(a['ship.lead_time_s'])) add('mai_ship_lead_time_seconds', {}, a['ship.lead_time_s']);
+      if (Number(a['ship.cost_usd']) > 0) add('mai_ship_cost_usd', {}, Number(a['ship.cost_usd']));
+      if (a['ship.revert'] === true) add('mai_ship_reverts', {});
+      if (a['ship.escalated'] === true) add('mai_ship_escalations', {});
+    } else if (name === 'ship.approve') {
+      if (a['ship.decision']) add('mai_ship_decisions', { decision: a['ship.decision'], action: a['ship.action'] || '' });
+    } else if (name === 'ship.steward') {
+      add('mai_ship_steward_runs', { status: a['ship.status'] || (error ? 'error' : 'unknown') });
+    } else if (name === 'ship.review') {
+      add('mai_ship_review_runs', { status: a['ship.status'] || (error ? 'error' : 'unknown') });
+      add('mai_ship_review_findings', { severity: 'blocking' }, Number(a['ship.findings.blocking']) || 0);
+      add('mai_ship_review_findings', { severity: 'other' }, (Number(a['ship.findings']) || 0) - (Number(a['ship.findings.blocking']) || 0));
     } else if (name === 'agent.tool') {
       const tool = a['agent.tool'] || 'unknown';
       const cls = a['agent.tool.class'] || '';

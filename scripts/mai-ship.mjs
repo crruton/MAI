@@ -31,7 +31,7 @@ import OpenAI from 'openai';
 import { createGitlab, parseMrUrl } from '../electron/lib/ship/gitlab.js';
 import { runApprove, createClassifier, gateExitCode } from '../electron/lib/ship/approve.js';
 import { runReview, createReviewModel } from '../electron/lib/ship/review.js';
-import { collectDecisions, agreementReport, formatReport, flowMetrics, formatFlow } from '../electron/lib/ship/report.js';
+import { collectDecisions, agreementReport, formatReport, flowMetrics, formatFlow, mrEntry } from '../electron/lib/ship/report.js';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { runSteward, createAgentRunner } from '../electron/lib/ship/steward.js';
@@ -124,6 +124,7 @@ async function closeTrace(trace, error = '') {
     attributes: { 'ship.role': role, 'ship.mr.iid': trace.iid, 'ship.trace_key': trace.key, 'ci.pipeline.id': env.CI_PIPELINE_ID, 'ci.job.url': env.CI_JOB_URL, ...trace.attrs },
     error,
   });
+  await telemetry.flushMetrics({ force: true });
   await telemetry.flushTelemetry();
 }
 
@@ -148,10 +149,18 @@ async function traceRole(project, iidArg) {
       console.log(`MAI Ship trace: !${mr.iid} ${key} → traceId ${ids.traceId}${on ? '' : ' (OTEL_EXPORTER_OTLP_ENDPOINT не задан — не отправлено)'}`);
       continue;
     }
-    const span = rootSpan(mr, ids);
+    // Факты MR для метрик потока (E3.G1): решение, апрувы людей, расход. Сбой — корень без них.
+    let entry = null;
+    try {
+      entry = await mrEntry(gitlab, project, mr, { botUsername: env.MAI_SHIP_BOT_USERNAME || 'mai-ship-approver' });
+    } catch {
+      entry = null;
+    }
+    const span = rootSpan(mr, ids, entry);
     const ok = await telemetry.emitSpan(span.name, { ...span, attributes: { ...span.attributes, 'ship.trace_key': key } });
     console.log(`MAI Ship trace: !${mr.iid} → traceId ${ids.traceId}${ok ? '' : ' (коллектор не ответил)'}`);
   }
+  await telemetry.flushMetrics({ force: true });
   await telemetry.flushTelemetry();
   return 0;
 }

@@ -505,6 +505,351 @@
       ],
       "title": "Прогоны и ошибки модели",
       "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "id": 15,
+      "panels": [],
+      "title": "MAI Ship (E3.G1)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Корни trace ship.mr (джоба ship:trace на merge), ADR 0130.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 38
+      },
+      "id": 16,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(last_over_time(mai_ship_mrs_total{outcome=\"merged\"}[30d]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Влито MR, 30 дней",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "approve в enforce и ни одного апрува человека — как в mai ship report.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 38
+      },
+      "id": 17,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(last_over_time(mai_ship_mrs_total{outcome=\"merged\",human=\"false\"}[30d])) / sum(last_over_time(mai_ship_mrs_total{outcome=\"merged\"}[30d]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Влито без человека",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "От создания MR до merge. Медиана и 90% — mai ship report.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 38
+      },
+      "id": 18,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(last_over_time(mai_ship_lead_time_seconds_total[30d])) / sum(last_over_time(mai_ship_mrs_total{outcome=\"merged\"}[30d]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Lead time, среднее",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Расход моделей из записей mai-ship:cost.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 38
+      },
+      "id": 19,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(last_over_time(mai_ship_cost_usd_total[30d])) / sum(last_over_time(mai_ship_mrs_total[30d]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Стоимость на MR",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Доля MR с заголовком Revert \"…\". Окно 14 дней — mai ship report.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 38
+      },
+      "id": 20,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(last_over_time(mai_ship_reverts_total[30d])) / sum(last_over_time(mai_ship_mrs_total{outcome=\"merged\"}[30d]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Revert за 30 дней",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Метка ship::needs-human или решение require_human.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 38
+      },
+      "id": 21,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(last_over_time(mai_ship_escalations_total[30d])) / sum(last_over_time(mai_ship_mrs_total[30d]))",
+          "refId": "A"
+        }
+      ],
+      "title": "Эскалации к человеку",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Скользящее окно 1 день.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 43
+      },
+      "id": 22,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (decision, action) (last_over_time(mai_ship_decisions_total[1d]))",
+          "legendFormat": "{{decision}} · {{action}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Решения approver'а, сутки",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Спаны ship.review.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 43
+      },
+      "id": 23,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (last_over_time(mai_ship_review_runs_total[1d]))",
+          "legendFormat": "прогоны {{status}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (severity) (last_over_time(mai_ship_review_findings_total[1d]))",
+          "legendFormat": "находки {{severity}}",
+          "refId": "B"
+        }
+      ],
+      "title": "Ревью: прогоны и находки, сутки",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Спаны ship.steward.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 43
+      },
+      "id": 24,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (last_over_time(mai_ship_steward_runs_total[1d]))",
+          "legendFormat": "{{status}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Steward, сутки",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
