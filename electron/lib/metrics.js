@@ -9,6 +9,7 @@
  *   mai_model_errors_total{model}                       ошибки запроса к модели
  *   mai_tool_calls_total{tool, cls, ok}                 вызовы инструментов
  *   mai_permission_decisions_total{cls, decision, approved}  решения PolicyEngine
+ *   mai_skill_loads_total{skill, ok}                    загрузки навыков агентом (E1.12, ADR 0133)
  *
  * MAI Ship (E3.G1) — из спанов trace MR (ADR 0130); каждая джоба CI — свой service_instance_id:
  *   mai_ship_mrs_total{outcome, human}                  MR: merged / closed; human=false — влит без человека
@@ -21,7 +22,7 @@
  * Модуль не зависит от Electron.
  */
 
-export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_tool_calls', 'mai_permission_decisions', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
+export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_tool_calls', 'mai_permission_decisions', 'mai_skill_loads', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
 
 const DOUBLE = new Set(['mai_cost_usd', 'mai_ship_cost_usd', 'mai_ship_lead_time_seconds']);
 
@@ -88,6 +89,7 @@ export function createMetrics({ pricing = () => ({}), now = () => Date.now() } =
       const tool = a['agent.tool'] || 'unknown';
       const cls = a['agent.tool.class'] || '';
       add('mai_tool_calls', { tool, cls, ok: error || a['agent.tool.ok'] === false ? 'false' : 'true' });
+      if (a['agent.skill']) add('mai_skill_loads', { skill: a['agent.skill'], ok: error || a['agent.tool.ok'] === false ? 'false' : 'true' });
       if (a['agent.decision']) add('mai_permission_decisions', { cls, decision: a['agent.decision'], approved: a['agent.approved'] === false ? 'false' : 'true' });
     }
   };

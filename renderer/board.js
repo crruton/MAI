@@ -246,7 +246,10 @@ function loadAux() {
     loadGit();
     loadRuntimeStatus();
   }
-  if (BOARD === 'quality') loadErrors();
+  if (BOARD === 'quality') {
+    loadErrors();
+    loadSkillUsage();
+  }
   if (BOARD === 'storage') loadArtifacts();
   if (BOARD === 'delivery') startShipPolling();
 }
@@ -291,6 +294,15 @@ async function loadRuntimeStatus() {
     state.runtimeStatus = null;
   }
   if (BOARD === 'runners') render();
+}
+
+async function loadSkillUsage() {
+  try {
+    state.skillUsage = await api.skills.usage({ projectDir: state.projectDir, days: 30 });
+  } catch (err) {
+    state.skillUsage = { ok: false, error: err.message };
+  }
+  if (BOARD === 'quality') render();
 }
 
 async function loadErrors() {
@@ -1878,6 +1890,35 @@ function renderQuality() {
           }
         </div>
       </div>
+    </div>
+    ${skillUsageHtml()}`;
+}
+
+/** Использование навыков за 30 дней (E1.12, ADR 0133): загрузки агентом, вызовы /навык, «мёртвые». */
+function skillUsageHtml() {
+  const u = state.skillUsage;
+  if (!u) return '<div class="card skill-usage"><div class="card-head"><h2>Навыки</h2></div><div class="empty-note">Считаю использование…</div></div>';
+  if (!u.ok) return `<div class="card skill-usage"><div class="card-head"><h2>Навыки</h2></div><div class="empty-note">${esc(u.error || 'нет данных')}</div></div>`;
+  const rows = u.used
+    .slice(0, 15)
+    .map(
+      (s) => `<div class="list-item skill-used">
+        <div class="grow">
+          <div class="title">${esc(s.name)}${s.available ? '' : ' <span class="badge amber">нет в каталоге</span>'}</div>
+          <div class="sub">агент: ${s.loads} · вручную: ${s.byUser} · чатов: ${s.sessions}${s.failedRuns ? ` · с ошибкой прогона: ${s.failedRuns}` : ''}${s.notFound ? ` · не найден: ${s.notFound}` : ''} · последний раз ${esc(fmtDate(s.lastAt))}</div>
+        </div>
+      </div>`,
+    )
+    .join('');
+  return `<div class="card skill-usage">
+      <div class="card-head"><h2>Навыки за ${u.days} дней</h2><span class="hint">чатов папки: ${u.sessions}</span></div>
+      <div class="stats-row">
+        <div class="stat"><div class="value">${u.used.filter((s) => s.available).length}</div><div class="label">использовались</div></div>
+        <div class="stat"><div class="value">${u.dead.length}</div><div class="label">без использования</div></div>
+        <div class="stat"><div class="value">${u.missing.length}</div><div class="label">вызваны, но не найдены</div></div>
+      </div>
+      ${rows ? `<div class="list">${rows}</div>` : '<div class="empty-note">Навыки за период не использовались.</div>'}
+      ${u.dead.length ? `<p class="muted skill-dead">Без использования: ${u.dead.map((s) => esc(s.name)).join(', ')}</p>` : ''}
     </div>`;
 }
 

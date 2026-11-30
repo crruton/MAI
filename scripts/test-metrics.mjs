@@ -79,6 +79,16 @@ check('панели не перекрываются', (() => {
 check('id панелей уникальны', new Set(dash.panels.map((p) => p.id)).size === dash.panels.length);
 check('строка MAI Ship: короткие серии джоб — last_over_time, не increase', dash.panels.filter((p) => (p.targets || []).some((x) => /mai_ship_/.test(x.expr))).every((p) => p.targets.every((x) => !/increase\(mai_ship/.test(x.expr) && /last_over_time\(mai_ship/.test(x.expr))));
 
+console.log('[4a] навыки (E1.12)');
+{
+  const k = createMetrics();
+  k.fromSpan('agent.tool', { attributes: { 'agent.tool': 'load_skill', 'agent.tool.class': 'read', 'agent.skill': 'tdd', 'agent.tool.ok': true } });
+  k.fromSpan('agent.tool', { attributes: { 'agent.tool': 'load_skill', 'agent.tool.class': 'read', 'agent.skill': 'old', 'agent.tool.ok': false } });
+  k.fromSpan('agent.tool', { attributes: { 'agent.tool': 'read_file', 'agent.tool.class': 'read' } });
+  const loads = k.series().filter((x) => x.name === 'mai_skill_loads');
+  check('загрузки навыков по имени и исходу; прочие инструменты — нет', loads.length === 2 && loads.some((x) => x.labels.skill === 'tdd' && x.labels.ok === 'true') && loads.some((x) => x.labels.skill === 'old' && x.labels.ok === 'false'), JSON.stringify(loads));
+}
+
 console.log('[5] MAI Ship (E3.G1)');
 {
   const s = createMetrics();

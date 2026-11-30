@@ -850,6 +850,46 @@
       ],
       "title": "Steward, сутки",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "Загрузки навыков агентом (load_skill) за сутки. «Мёртвые» навыки и вызовы /навык — доска «Качество» в MAI (E1.12).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 51
+      },
+      "id": 25,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "right"
+        }
+      },
+      "targets": [
+        {
+          "expr": "topk(15, sum by (skill) (increase(mai_skill_loads_total[24h])))",
+          "legendFormat": "{{skill}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(increase(mai_skill_loads_total{ok=\"false\"}[24h]))",
+          "legendFormat": "не найден / ошибка",
+          "refId": "B"
+        }
+      ],
+      "title": "Навыки: загрузки за сутки",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",

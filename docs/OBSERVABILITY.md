@@ -87,6 +87,7 @@ $env:OTEL_SERVICE_NAME = "mai-code"
   `mai_model_errors_total`, `mai_tool_calls_total{tool,cls,ok}`,
   `mai_permission_decisions_total{cls,decision,approved}` — на дашборде это строка
   «Агент»: токены и стоимость за сутки, ошибки инструментов и отказы разрешений;
+- загрузки навыков (E1.12): `mai_skill_loads_total{skill,ok}` — панель «Навыки: загрузки за сутки»;
 - метрики MAI Ship (E3.G1) из спанов trace MR: `mai_ship_mrs_total{outcome,human}`,
   `mai_ship_lead_time_seconds_total`, `mai_ship_cost_usd_total`, `mai_ship_reverts_total`,
   `mai_ship_escalations_total`, `mai_ship_decisions_total{decision,action}`, ревью и steward —

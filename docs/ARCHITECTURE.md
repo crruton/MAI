@@ -846,6 +846,11 @@ ADR 0043. `listSkills` читает `allowed-tools`; `skillFiles(skill)` и
 (только встроенным инструментам) кладёт их в `skillGrants` прогона, которые
 `policyCtx.getRules` в `runAgent` сливает с обычными правилами.
 
+Использование (E1.12, ADR 0133): `skill-usage.js` — `sessionUsage`, `skillUsage({ sessions, skills,
+days })` → `used`, `dead`, `missing`. IPC `skills:usage({ projectDir, days })` (any, чтение) →
+`skills.usage` в preload; карточка на доске «Качество». Спан `agent.tool` для `load_skill` несёт
+`agent.skill` → метрика `mai_skill_loads_total{skill, ok}`.
+
 ### Маркетплейс пакетов
 
 ADR 0042. `electron/lib/marketplace.js`: `normalizeMarketplace`,

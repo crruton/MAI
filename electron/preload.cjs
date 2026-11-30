@@ -180,6 +180,7 @@ contextBridge.exposeInMainWorld('mai', {
     list: (projectDir) => invoke('skills:list', projectDir),
     create: (data) => invoke('skills:create', data),
     remove: (file) => invoke('skills:delete', file),
+    usage: (payload) => invoke('skills:usage', payload),
   },
   docs: {
     list: () => invoke('docs:list'),
