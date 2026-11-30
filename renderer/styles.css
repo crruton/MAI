@@ -1001,4 +1001,5 @@ button { cursor: pointer; }
 .ship-badge.amber { color: var(--amber); }
 .ship-badge.green { color: var(--green); }
 .ship-badge.blue { color: var(--accent); }
+.ship-fix-btn { margin-top: 4px; padding: 3px 9px; font-size: 12px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; }

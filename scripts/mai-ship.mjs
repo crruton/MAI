@@ -7,6 +7,8 @@
  *   node scripts/mai-ship.mjs approve [--project <id|путь>] [--mr <iid>] [--dry-run] [--gate] [--journal <файл.jsonl>]
  *   node scripts/mai-ship.mjs report  [--project <id|путь>] [--days 30] [--json]
  *   node scripts/mai-ship.mjs steward [--project <id|путь>] [--mr <iid>] [--dry-run]
+ *   node scripts/mai-ship.mjs trace   [--project <id|путь>] [--sha <merge-коммит> | --mr <iid>] [--print-id]
+ *     корень trace MR `ship.mr` (создание → merge) в OTLP; --print-id — только напечатать traceId (E3.G3).
  *     MAI_SHIP_STEWARD_TOKEN — токен бота mai-ship-steward (push в ветки MR, без апрува);
  *     SHIP_STEWARD_BASE_URL, SHIP_STEWARD_API_KEY — шлюз модели providers.steward;
  *     рабочая копия — CI_PROJECT_DIR (ветка MR), push — в source branch MR.
@@ -17,8 +19,9 @@
  *   SHIP_APPROVER_BASE_URL   OpenAI-совместимый шлюз для классификаторов
  *   SHIP_APPROVER_API_KEY    ключ шлюза
  *   SHIP_REVIEWER_BASE_URL   шлюз модели ревьюера (providers.reviewer), SHIP_REVIEWER_API_KEY — ключ
- *   MAI_SHIP_DISABLED=true   выключить Ship
+ *   MAI_SHIP_DISABLED=true   выключить Ship (true/1/yes/on; kill-switch E3.B5)
  *   MAI_SHIP_BOT_USERNAME    логин бота approver'а (по умолчанию mai-ship-approver)
+ *   OTEL_EXPORTER_OTLP_ENDPOINT  OTLP/HTTP (Tempo): спан роли в trace MR (E3.G3, ADR 0130), сервис mai-ship
  * Модель approver'а — providers.approver в .mai-code/ship.yaml target branch.
  * Код выхода: 0 — можно вливать или Ship только советует (observe), 1 — ошибка, 2 — заблокировано,
  * 3 — с --gate: нужен апрув человека (GitLab Free: джоба красная, пока человек не апрувнет и не
@@ -32,6 +35,9 @@ import { collectDecisions, agreementReport, formatReport, flowMetrics, formatFlo
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { runSteward, createAgentRunner } from '../electron/lib/ship/steward.js';
+import { ciTraceKey, apiTraceKey, mrTraceIds, newSpanId, rootSpan } from '../electron/lib/ship/trace.js';
+import { createTracer } from '../electron/lib/tracer.js';
+import { vmstat, jobResources } from '../electron/lib/ship/job-resources.js';
 
 const args = process.argv.slice(2);
 const role = args[0];
@@ -40,13 +46,16 @@ const option = (name) => {
   return i >= 0 ? args[i + 1] || '' : '';
 };
 const env = process.env;
+// Спаны CLI — отдельный сервис в Tempo (E3.G3); задан явно — не трогаем.
+env.OTEL_SERVICE_NAME ||= 'mai-ship';
+const telemetry = await import('../electron/lib/telemetry.js');
 
 async function main() {
   if (!role || role === '--help' || role === '-h') {
-    console.log('mai ship <review|approve|steward|report> [--mr <iid|ссылка на MR>] [--project <id|путь>] [--dry-run] [--gate] [--journal <файл>] [--days N] [--json]\nПеременные: GITLAB_TOKEN, SHIP_*_BASE_URL, SHIP_*_API_KEY — см. docs/SHIP.md.');
+    console.log('mai ship <review|approve|steward|report|trace> [--mr <iid|ссылка на MR>] [--project <id|путь>] [--dry-run] [--gate] [--journal <файл>] [--days N] [--json]\nПеременные: GITLAB_TOKEN, SHIP_*_BASE_URL, SHIP_*_API_KEY — см. docs/SHIP.md.');
     return 0;
   }
-  if (!['approve', 'review', 'report', 'steward'].includes(role)) throw new Error('роль: review, approve, steward или report');
+  if (!['approve', 'review', 'report', 'steward', 'trace'].includes(role)) throw new Error('роль: review, approve, steward, report или trace');
   // --mr <ссылка>: адрес GitLab, проект и номер — из ссылки (E3.A5). Явные GITLAB_URL и --project главнее.
   const fromUrl = parseMrUrl(option('--mr'));
   if (fromUrl && !env.GITLAB_URL && !env.CI_SERVER_URL) env.GITLAB_URL = fromUrl.server;
@@ -63,9 +72,91 @@ async function main() {
 ${formatFlow(flow)}`);
     return 0;
   }
+  if (role === 'trace') return traceRole(project, fromUrl?.iid || option('--mr'));
   const iid = fromUrl?.iid || option('--mr') || env.CI_MERGE_REQUEST_IID;
   if (!project || !iid) throw new Error('нужны --project и --mr (или CI_PROJECT_ID и CI_MERGE_REQUEST_IID)');
   const gitlab = createGitlab({ url: env.GITLAB_URL || env.CI_SERVER_URL, token: env.GITLAB_TOKEN });
+  const trace = await openTrace(gitlab, project, iid);
+  // Ресурсы джобы (формат job-resources: agentic-runners, ADR-0003): только в CI.
+  const vmStart = env.CI || env.MAI_SHIP_JOB_RESOURCES ? vmstat() : null; // не Linux — null
+  const resources = () => {
+    if (!vmStart) return;
+    const { lines, attrs } = jobResources(vmStart);
+    for (const line of lines) console.log(line);
+    if (trace) trace.attrs = { ...trace.attrs, ...attrs };
+  };
+  try {
+    const code = await runRole({ gitlab, project, iid, trace });
+    resources();
+    await closeTrace(trace, code === 1 ? 'роль завершилась с ошибкой' : '');
+    return code;
+  } catch (err) {
+    resources();
+    await closeTrace(trace, err.message);
+    throw err;
+  }
+}
+
+/**
+ * Trace MR (E3.G3, ADR 0130): ключ — из CI_* джобы этого MR или из API; телеметрия выключена
+ * или ключ не определился — null, роль работает как раньше.
+ */
+async function openTrace(gitlab, project, iid) {
+  if (!telemetry.telemetryStatus().enabled) return null;
+  try {
+    const sameMr = env.CI_MERGE_REQUEST_IID && String(env.CI_MERGE_REQUEST_IID) === String(iid);
+    const key = (sameMr && ciTraceKey(env)) || (await apiTraceKey(gitlab, await gitlab.getMr(project, iid), env.GITLAB_URL || env.CI_SERVER_URL));
+    const ids = mrTraceIds(key);
+    return ids ? { key, ids, spanId: newSpanId(), startMs: Date.now(), iid: Number(iid), attrs: {} } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function closeTrace(trace, error = '') {
+  if (!trace) return;
+  telemetry.emitSpan(`ship.${role}`, {
+    traceId: trace.ids.traceId,
+    spanId: trace.spanId,
+    parentSpanId: trace.ids.rootSpanId,
+    startMs: trace.startMs,
+    endMs: Date.now(),
+    attributes: { 'ship.role': role, 'ship.mr.iid': trace.iid, 'ship.trace_key': trace.key, 'ci.pipeline.id': env.CI_PIPELINE_ID, 'ci.job.url': env.CI_JOB_URL, ...trace.attrs },
+    error,
+  });
+  await telemetry.flushTelemetry();
+}
+
+/** Корень `ship.mr`: по merge-коммиту (CI на target branch) или по номеру MR. */
+async function traceRole(project, iidArg) {
+  if (!project) throw new Error('нужен --project (или CI_PROJECT_ID)');
+  const server = env.GITLAB_URL || env.CI_SERVER_URL;
+  const gitlab = createGitlab({ url: server, token: env.GITLAB_TOKEN });
+  const sha = option('--sha') || (iidArg ? '' : env.CI_COMMIT_SHA);
+  const isMergeOf = (m) => [m.merge_commit_sha, m.squash_commit_sha].filter(Boolean).includes(sha) || (!m.merge_commit_sha && !m.squash_commit_sha && m.sha === sha);
+  const mrs = iidArg ? [await gitlab.getMr(project, iidArg)] : sha ? (await gitlab.getCommitMrs(project, sha)).filter((m) => m.state === 'merged' && isMergeOf(m)) : [];
+  if (!mrs.length) {
+    console.log(`MAI Ship trace: ${sha ? `коммит ${sha.slice(0, 12)} не merge-коммит MR` : 'нужен --mr или --sha'} — пропуск`);
+    return 0;
+  }
+  const on = telemetry.telemetryStatus().enabled;
+  for (const mr of mrs) {
+    const key = await apiTraceKey(gitlab, mr, server);
+    const ids = mrTraceIds(key);
+    if (!ids) continue;
+    if (args.includes('--print-id') || !on) {
+      console.log(`MAI Ship trace: !${mr.iid} ${key} → traceId ${ids.traceId}${on ? '' : ' (OTEL_EXPORTER_OTLP_ENDPOINT не задан — не отправлено)'}`);
+      continue;
+    }
+    const span = rootSpan(mr, ids);
+    const ok = await telemetry.emitSpan(span.name, { ...span, attributes: { ...span.attributes, 'ship.trace_key': key } });
+    console.log(`MAI Ship trace: !${mr.iid} → traceId ${ids.traceId}${ok ? '' : ' (коллектор не ответил)'}`);
+  }
+  await telemetry.flushTelemetry();
+  return 0;
+}
+
+async function runRole({ gitlab, project, iid, trace }) {
   const modelId = (value) => (String(value || '').includes('/') ? String(value).slice(String(value).indexOf('/') + 1) : String(value || ''));
   if (role === 'steward') {
     const stewardToken = env.MAI_SHIP_STEWARD_TOKEN || env.GITLAB_TOKEN;
@@ -102,6 +193,9 @@ ${formatFlow(flow)}`);
         model,
         projectDir: cwd,
         maxIterations: Number(shipCfg.steward?.max_iterations || 30),
+        // Агент steward — внутри спана роли в trace MR (E3.G3).
+        tracer: trace ? createTracer(telemetry.emitSpan, { traceId: trace.ids.traceId }) : undefined,
+        parentSpan: trace ? { id: trace.spanId } : null,
         log: (name) => console.log(`  · ${name}`),
       });
       return runner(task, { rules });
@@ -109,6 +203,7 @@ ${formatFlow(flow)}`);
     const mrForModel = await stewardGitlab.getMr(project, iid);
     const cfg = (await import('yaml')).parse((await stewardGitlab.getFile(project, '.mai-code/ship.yaml', mrForModel.target_branch)) || '') || {};
     const out = await runSteward({ gitlab: stewardGitlab, project, iid, git, runAgentTask, push, model: String(cfg.providers?.steward || cfg.providers?.executor || ''), env, dryRun: args.includes('--dry-run') });
+    if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.commit': out.sha };
     for (const r of out.replies || []) console.log(`MAI Ship steward: ${r}`);
     console.log(`MAI Ship steward: ${out.status}${out.reason ? ` — ${out.reason}` : ''}${out.sha ? ` — коммит ${out.sha.slice(0, 12)}` : ''}`);
     if (out.task && args.includes('--dry-run')) console.log(`\n${out.task}`);
@@ -122,6 +217,7 @@ ${formatFlow(flow)}`);
       return createReviewModel({ client: meter ? meter.wrap(client, model) : client, model });
     };
     const out = await runReview({ gitlab, project, iid, makeModel, env, dryRun: args.includes('--dry-run') });
+    if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.findings': out.findings?.length, 'ship.findings.blocking': out.findings?.filter((f) => f.severity === 'blocking').length };
     if (out.status !== 'done' && out.status !== 'planned') {
       console.log(`MAI Ship ревью: ${out.status === 'error' ? 'ошибка' : 'пропуск'} — ${out.reason}`);
       return out.status === 'error' ? 1 : 0;
@@ -139,6 +235,7 @@ ${out.summary}`);
     return createClassifier({ client: meter ? meter.wrap(client, model) : client, model });
   };
   const out = await runApprove({ gitlab, project, iid, makeClassifier, env, dryRun: args.includes('--dry-run') });
+  if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.decision': out.result?.decision, 'ship.action': out.result?.action, 'ship.rule': out.result?.rule };
   if (out.status === 'skipped') {
     console.log(`MAI Ship approver: пропуск — ${out.reason}`);
     return 0;
@@ -158,10 +255,13 @@ ${out.summary}`);
   return r.action === 'block' ? 2 : 0;
 }
 
-main().then(
-  (code) => process.exit(code),
-  (err) => {
-    console.error(`MAI Ship ${role || ""}: ${err.message}`);
-    process.exit(1);
-  },
-);
+// Без process.exit(): на Windows (Node 24) выход сразу после fetch OTLP роняет процесс
+// (UV_HANDLE_CLOSING) — даём циклу событий закрыть сокеты; запасной таймер не держит процесс.
+const finish = (code) => {
+  process.exitCode = code;
+  setTimeout(() => process.exit(code), 10_000).unref();
+};
+main().then(finish, (err) => {
+  console.error(`MAI Ship ${role || ""}: ${err.message}`);
+  finish(1);
+});

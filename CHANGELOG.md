@@ -10,6 +10,27 @@
 
 ### Added
 
+- MAI Ship: ресурсы джобы CI — строки `job-resources:` в формате agentic-runners (cgroup v2,
+  vmstat, PSI; сверено с его парсером) и те же числа атрибутами спана роли в trace MR.
+  `ship/job-resources.js`, тест `test-ship-job-resources` (12).
+- MAI Ship: один trace на MR в Tempo (E3.G3, ADR 0130). traceId — из хоста, пути
+  проекта-источника и ветки MR, одинаково в MAI, CI и API (`ship/trace.js`). Спаны ролей
+  `ship.review` / `ship.approve` / `ship.steward` (сервис `mai-ship`, агент steward вложен),
+  прогоны `/ship` и `/fix-ci` в MAI — в том же trace; корень `ship.mr` (создание → merge) —
+  новая роль `mai ship trace` и джоба `ship:trace` на merge в основную ветку при заданном
+  `OTEL_EXPORTER_OTLP_ENDPOINT`; `--print-id` печатает traceId. IPC `chat:start`: поле `ship`.
+  Тест `test-ship-trace` (31), UI-тест (346).
+- MAI Ship: kill-switch в одном модуле `ship/kill-switch.js` (E3.B5) для ревьюера, approver'а,
+  steward и локального `/fix-ci`. `MAI_SHIP_DISABLED` принимает `true`, `1`, `yes`, `on` без учёта
+  регистра — и в коде, и в правиле CI-шаблона (раньше только точное `"true"`); причина пропуска
+  называет источник (переменная, `ship.yaml`, метка). `/fix-ci` не берёт MR с меткой
+  `ship::paused` или при `enabled: false`, кнопки «Починить здесь» у такого MR нет. Тест
+  `test-ship-kill-switch` (26), `test-ship-local-steward` (33), UI-тест (345).
+- Локальный steward MAI Ship (E3.C3, ADR 0129): `/fix-ci [номер MR]` и кнопка «Починить здесь» в
+  карточке `/mr` — MAI читает через glab упавшие джобы (хвосты логов без ANSI) и blocking-находки
+  MR, агент чинит в этом же чате, проверяет, коммитит и пушит в ветку MR без force. Сбой раннера
+  или сети — предложение `glab ci retry`, а не правка кода. IPC `ship:localFix` (any, только
+  чтение). Модуль `ship/local-steward.js`, тест `test-ship-local-steward` (27).
 - MAI Ship ↔ Multica MAI (E3.C4, ADR 0128): ключ задачи из заголовка MR (`[MAI-42]`, после
   `Draft:`) или ветки; слитый MR переводит задачу в `done`, открытый — в `in_review`, только
   вперёд (`blocked`, `cancelled`, `done` не трогаются). Кнопка «Задачи Multica» на доске
@@ -378,6 +399,19 @@
   (ADR 0054).
 
 ### Fixed
+
+- Агент терял контекст в длинном ходе (ADR 0131, дополняет 0032): автокомпакция работала только
+  между ходами, а обрезка по жёстким 320 000 символов срабатывала раньше неё и уносила запрос
+  пользователя текущего хода. Теперь компакция режет и внутри хода, задача хода закреплена в
+  маркере (`task`) и всегда идёт модели дословно; порог компакции — и по токенам, и по символам;
+  порог обрезки зависит от окна модели, обрезка не трогает задачу и показывает уведомление.
+  Тесты `test-context` (28), `test-agent-loop` [13a], [13b].
+- Телеметрия: адрес по умолчанию из настроек (`127.0.0.1:4318`) перекрывал
+  `OTEL_EXPORTER_OTLP_ENDPOINT` и `OTEL_SERVICE_NAME`, когда OpenTelemetry в настройках выключен.
+- CLI `mai ship` с телеметрией на Windows падал при выходе (`UV_HANDLE_CLOSING`) — выход через
+  `process.exitCode`.
+- MAI Ship: джоба `ship:report` не выключалась `MAI_SHIP_DISABLED` (свои `rules`); тест
+  проверяет правило в каждой такой джобе.
 
 - MAI Ship, по итогам боевой проверки на GitLab 17.3: `/diffs` запрашивается страницами по 20
   (с `per_page=100` GitLab отвечал 500); гейт не считает апрув пользователя токена approver'а

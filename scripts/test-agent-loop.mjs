@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { runAgent, trimMessages, toApiMessage, compactSession, suggestTitle, suggestLesson, cleanLesson } from '../electron/lib/agent.js';
+import { runAgent, trimMessages, TRIM_NOTE, toApiMessage, compactSession, suggestTitle, suggestLesson, cleanLesson } from '../electron/lib/agent.js';
 import { loadPlugins } from '../electron/lib/plugins.js';
 import { createRecorder, rewindFiles, rewindPlan } from '../electron/lib/checkpoints.js';
 import { createHookRunner, normalizeHooks } from '../electron/lib/hooks.js';
@@ -589,6 +589,60 @@ console.log('\n[13] Автокомпакция у порога контекст�
   check('/compact: пожелание дошло до суммаризатора', /сохрани решения/.test(summaries.at(-1)));
   const none = await compactSession({ provider: { baseURL: 'x', apiKey: 'k' }, model: 'm', messages: [{ role: 'user', content: 'один ход' }], clientFactory: client });
   check('/compact на одном ходе — нечего сжимать', none.marker === null);
+}
+
+console.log('\n[13a] Длинный ход: задача не теряется при компакции и обрезке (ADR 0131)');
+{
+  fs.writeFileSync(path.join(project, 'big.txt'), 'строка кода\n'.repeat(2500), 'utf8');
+  const bodies = [];
+  const events = [];
+  let step = 0;
+  const client = () => ({
+    chat: {
+      completions: {
+        create: async (body) => {
+          if (!body.stream) return { choices: [{ message: { content: 'СВОДКА ШАГОВ: прочитан big.txt несколько раз' } }] };
+          bodies.push(JSON.parse(JSON.stringify(body)));
+          step += 1;
+          return stream(step <= 8 ? { calls: [{ name: 'read_file', args: { path: 'big.txt' } }], usage: { prompt_tokens: 500, completion_tokens: 10 } } : { text: 'готово' });
+        },
+      },
+    },
+  });
+  const history = await runAgent(
+    base({
+      settings: { maxIterations: 12, permissions: {} },
+      messages: [{ role: 'user', content: 'ИСХОДНАЯ ЗАДАЧА-731: найди ошибку в big.txt' }],
+      mcp: fakeMcp(),
+      contextWindow: 16_000,
+      emit: (e) => events.push(e),
+      clientFactory: client,
+      policy: { getMode: () => 'manual', getRules: () => ({}) },
+    }),
+  );
+  const markers = history.filter((m) => m.role === 'compaction');
+  check('в одном ходе была компакция', markers.length >= 1, String(markers.length));
+  check('маркер закрепил задачу хода', markers.every((m) => /ИСХОДНАЯ ЗАДАЧА-731/.test(m.task || '')), JSON.stringify(markers.map((m) => m.task)));
+  const missing = bodies.filter((b) => !b.messages.some((m) => /ИСХОДНАЯ ЗАДАЧА-731/.test(String(m.content || ''))));
+  check('каждый запрос к модели содержит исходную задачу', bodies.length >= 9 && missing.length === 0, `${missing.length} из ${bodies.length} без задачи`);
+  check('история хода в сессии цела', history.filter((m) => m.role === 'tool').length === 8);
+  const sizes = bodies.map((b) => JSON.stringify(b.messages).length);
+  check('запрос не растёт без предела', Math.max(...sizes) < 80_000, sizes.join(','));
+}
+
+console.log('\n[13b] Обрезка — последняя страховка: задача закреплена, пользователь предупреждён (ADR 0131)');
+{
+  const big = 'y'.repeat(5000);
+  const messages = [{ role: 'user', content: 'ЗАДАЧА-ХОДА' }];
+  for (let i = 0; i < 20; i += 1) {
+    messages.push({ role: 'assistant', content: null, tool_calls: [{ id: `p${i}`, type: 'function', function: { name: 'grep', arguments: '{}' } }] });
+    messages.push({ role: 'tool', tool_call_id: `p${i}`, content: big });
+  }
+  const cut = trimMessages(messages, 30_000);
+  check('задача хода — первой', cut[0].content === 'ЗАДАЧА-ХОДА' && cut[1] === TRIM_NOTE, JSON.stringify(cut.slice(0, 2)).slice(0, 120));
+  const ids = new Set(cut.filter((m) => m.tool_calls).flatMap((m) => m.tool_calls.map((c) => c.id)));
+  check('пары целы, размер в лимите', cut.slice(2).every((m) => m.role !== 'tool' || ids.has(m.tool_call_id)) && JSON.stringify(cut).length <= 30_000);
+  check('хвост сохранён', cut.at(-1) === messages.at(-1));
 }
 
 console.log('\n[14] Чекпоинты настоящих правок и откат (CC6.1)');

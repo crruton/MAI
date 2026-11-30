@@ -27,6 +27,7 @@ import { sessionResults, previewResult, resultFile } from './lib/results.js';
 import { createScheduleStore, isDue, nextRunAt, describeSchedule } from './lib/scheduler.js';
 import { modelCapabilities } from './lib/capabilities.js';
 import { createTracer, NO_TRACER } from './lib/tracer.js';
+import { createBufferedTracer, localTraceKey, mrTraceIds } from './lib/ship/trace.js';
 import { createProjectStore } from './lib/projects.js';
 import { renderPdf, renderPng } from './lib/pdf-render.js';
 import { createAgentBrowser } from './lib/browser-agent.js';
@@ -1797,6 +1798,8 @@ ipcMain.handle('chat:start', async (event, payload) => {
     return { ok: false, error: `Плагины не загрузились: ${err?.message || String(err)}` };
   }
   const { tools: pluginTools, transforms, loaded } = plugins;
+  const shipCommand = ['ship', 'fix-ci'].includes(payload.ship) ? payload.ship : '';
+  const shipTrace = shipCommand && telemetryStatus().enabled ? createBufferedTracer() : null;
 
   (async () => {
     try {
@@ -1818,8 +1821,9 @@ ipcMain.handle('chat:start', async (event, payload) => {
         trusted,
         // Размер контекста модели — для индикатора и автокомпакции (CC5.1, CC5.3).
         contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
-        // Трассировка прогона в OTLP (F22, ADR 0063), если телеметрия включена.
-        tracer: agentTracer(),
+        // Трассировка прогона в OTLP (F22, ADR 0063), если телеметрия включена; /ship и /fix-ci —
+        // в trace MR (E3.G3, ADR 0130): спаны копятся и уходят после прогона, когда ветка известна.
+        tracer: shipTrace ? shipTrace.tracer : agentTracer(),
         // Запасная модель при сбое основной (ADR 0057).
         fallback: fallbackFor(settings, activeKey),
         // Модель для «Плана» (CC13.5, ADR 0078).
@@ -1907,6 +1911,7 @@ ipcMain.handle('chat:start', async (event, payload) => {
       if (leftover.length) send(window, { type: 'queued:returned', items: leftover });
       setSessionRun(session.id, { status: runStatus, endedAt: new Date().toISOString() });
       lock.release();
+      if (shipTrace) void flushShipTrace(shipTrace, projectDir, shipCommand);
     }
   })();
 
@@ -1918,6 +1923,16 @@ ipcMain.handle('chat:start', async (event, payload) => {
 let scheduleStoreInstance = null;
 const scheduleStore = () => (scheduleStoreInstance ||= createScheduleStore(dataDir()));
 const scheduledRunning = new Set();
+
+/** Спаны /ship и /fix-ci — в trace MR по origin и ветке после прогона (E3.G3); ключа нет — свой trace. */
+async function flushShipTrace(shipTrace, projectDir, command) {
+  try {
+    const key = await localTraceKey(projectDir);
+    shipTrace.flush(mrTraceIds(key), emitSpan, { 'ship.command': command, 'ship.trace_key': key });
+  } catch {
+    /* телеметрия не ломает чат */
+  }
+}
 
 /** Трассировщик прогона (F22): спаны agent.run/step/tool в OTLP; телеметрия выключена — пустой. */
 function agentTracer() {
@@ -3597,6 +3612,26 @@ ipcMain.handle('ship:status', async (_e, payload) => {
   try {
     const { collectMrStatuses } = await import('./lib/ship/mr-status.js');
     return { ok: true, items: await collectMrStatuses({ cwd: dir, limit: 10 }), at: new Date().toISOString() };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err).slice(0, 300) };
+  }
+});
+// Локальный steward (E3.C3, ADR 0129): только чтение GitLab через glab → задача агенту в чат.
+ipcMain.handle('ship:localFix', async (_e, payload) => {
+  const dir = projectOf(payload);
+  if (!dir) return { ok: false, error: 'проект не выбран' };
+  try {
+    const { collectRedCi, localStewardPrompt, currentBranch } = await import('./lib/ship/local-steward.js');
+    const iid = Number(payload?.iid) > 0 ? Number(payload.iid) : null;
+    const data = await collectRedCi({ cwd: dir, iid, branch: iid ? '' : await currentBranch(dir) });
+    if (data.error) return { ok: false, error: data.error };
+    return {
+      ok: true,
+      prompt: localStewardPrompt(data, String(payload?.args || '').slice(0, 2000)),
+      mr: { iid: data.mr.iid, title: data.mr.title, url: data.mr.url, branch: data.mr.branch },
+      jobs: data.jobs.map((j) => ({ name: j.name, kind: j.kind })),
+      findings: data.findings.length,
+    };
   } catch (err) {
     return { ok: false, error: String(err?.message || err).slice(0, 300) };
   }

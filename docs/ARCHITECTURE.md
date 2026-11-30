@@ -279,6 +279,11 @@ ADR 0032. `runAgent({ contextWindow })` перед каждым шагом сч�
 последнего маркера. IPC: `chat:compact({ sessionId, instructions })`,
 `context:stats({ sessionId, projectDir, model })`.
 
+ADR 0131: длинный ход сжимается внутри — `compactionCut` режет перед шагом агента, маркер
+хранит `task` (запрос хода), `activeHistory` отдаёт сводку, задачу и шаги после маркера.
+`needsCompaction` — по токенам и по символам (`activeChars`, `trimLimitFor(окно)` = 3 × окно);
+`trimMessages` — страховка: последний запрос пользователя закреплён, событие `notice`.
+
 ### Чекпоинты и откат
 
 ADR 0033. `runAgent({ checkpoint })` получает регистратор `createRecorder`;
@@ -438,6 +443,23 @@ Java + `plantuml.jar` (`-pipe`, профиль SANDBOX) или сервер ко
 ADR 0126. `bin/mai.mjs ship …` → `scripts/mai-ship.mjs` тем же Node, без Electron; `--mr <ссылка>`
 — `parseMrUrl` (`ship/gitlab.js`). Образ — `ci/ship.Dockerfile` (+ `.dockerignore`), публикация —
 `.github/workflows/ship-image.yml` (GHCR, только из `main`). CI-шаблон берёт `MAI_SHIP_IMAGE`.
+
+### MAI Ship: локальный steward
+
+ADR 0129. `ship/local-steward.js` — `collectRedCi` (glab: MR, упавшие джобы последнего
+pipeline, логи, blocking-находки через `steward.blockingFindings`), `pickMr`, `cleanTrace`,
+`localStewardPrompt`. IPC `ship:localFix` (any, только чтение) → `boards.shipLocalFix`;
+`/fix-ci` и кнопка в карточке `/mr` отправляют задачу в текущий чат.
+
+Trace MR (E3.G3, ADR 0130): `ship/trace.js` — `parseRemote`, `mrTraceKey`, `mrTraceIds`
+(детерминированные traceId и spanId корня), `ciTraceKey`, `apiTraceKey`, `localTraceKey`,
+`rootSpan`, `createBufferedTracer`. `chat:start` принимает `ship: 'ship' | 'fix-ci'` — спаны
+прогона копятся и после него уходят в trace MR (`flushShipTrace`). CLI: спан роли
+(`openTrace` / `closeTrace`), роль `trace` — корень `ship.mr`; `telemetry.flushTelemetry()`.
+
+Kill-switch (E3.B5): `ship/kill-switch.js` — `flagOn` (значения `MAI_SHIP_DISABLED`, те же, что в
+правиле CI-шаблона) и `shipOff({ env, shipCfg, labels, label })` → `{ off, source, reason }`.
+Зовут review, approve, steward (без метки: `@mai stop/resume` разбирает сам) и `collectRedCi`.
 
 ### MAI Ship: MR и задачи Multica
 

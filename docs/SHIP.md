@@ -108,6 +108,15 @@ mai ship approve --mr https://gitlab.example.com/group/app/-/merge_requests/42 -
 ([ADR 0125](adr/0125-ship-status-mr-v-mai.md)). Без glab блок пишет причину, доска работает.
 В чате то же показывает команда `/mr` — карточкой в ленте (только показ, модели не уходит).
 
+## Починить красный CI в MAI
+
+Команда `/fix-ci [номер MR]` или кнопка «Починить здесь» в карточке `/mr`. MAI читает через
+glab упавшие джобы, хвосты логов и открытые blocking-находки, агент в этом же чате
+воспроизводит падение, чинит, проверяет и пушит в ветку MR. Без номера берётся MR текущей
+ветки, иначе первый с красным CI. Сбой раннера агент не чинит, а предлагает `glab ci retry`.
+Облачный steward после этого не возьмётся за исправленное: он смотрит последний pipeline
+([ADR 0129](adr/0129-ship-lokalnyj-steward.md)).
+
 ## MR и задачи Multica
 
 Слитый MR закрывает задачу Multica MAI с ключом из заголовка (`[MAI-42] …`) или ветки, открытый
@@ -165,8 +174,43 @@ revert за 14 дней. Строка «Можно включить в enforce_c
 
 ## Выключить
 
-`MAI_SHIP_DISABLED=true` в переменных проекта, `enabled: false` в `ship.yaml` или метка
-`ship::paused` на MR.
+Kill-switch (E3.B5). Три рубильника, по убыванию охвата:
+
+| Рубильник | Где | Что выключает |
+|---|---|---|
+| `MAI_SHIP_DISABLED` = `true`, `1`, `yes` или `on` | CI/CD-переменная группы или проекта | Ship во всех проектах группы или в проекте: шаблон не создаёт джобы `ship:*` |
+| `enabled: false` | `.mai-code/ship.yaml` в target branch | Ship в репозитории, включая локальный `/fix-ci` |
+| метка `ship::paused` (её ставит `@mai stop`) | MR | ревьюер, approver, steward и `/fix-ci` на этом MR; кнопки «Починить здесь» нет |
+
+Выключение действует на следующем событии: каждая роль читает переменные, `ship.yaml` и метки
+заново. Уже идущая джоба доработает. Включить обратно — убрать переменную или метку (`@mai resume`).
+Проверка — `electron/lib/ship/kill-switch.js`, одна на все роли; локально переменную CI не
+прочитать, поэтому `/fix-ci` смотрит только на `ship.yaml` и метку.
+
+## Трассировка MR
+
+E3.G3, [ADR 0130](adr/0130-ship-trace-na-mr.md). Задайте `OTEL_EXPORTER_OTLP_ENDPOINT`
+(OTLP/HTTP коллектора или Tempo) в переменных CI проекта или группы и включите OpenTelemetry
+в MAI — тогда вся жизнь MR видна в Tempo одним trace:
+
+| Спан | Сервис | Что внутри |
+|---|---|---|
+| `ship.mr` | `mai-ship` | корень: от создания MR до merge (джоба `ship:trace` на merge в основную ветку) |
+| `agent.run` прогона `/ship` и `/fix-ci` | `mai-code` | шаги и инструменты агента на машине разработчика |
+| `ship.review`, `ship.approve`, `ship.steward` | `mai-ship` | статус, решение, находки, pipeline; агент steward вложен |
+
+traceId вычисляется из хоста, пути проекта-источника и ветки MR, поэтому шаги из разных
+процессов сходятся без передачи контекста. Найти trace:
+
+```bash
+mai ship trace --mr https://gitlab.example.com/group/app/-/merge_requests/7 --print-id
+```
+
+Или TraceQL в Grafana: `{ span.ship.mr.iid = 7 }`. Не проверено на живом Tempo.
+
+В CI роль в конце печатает строки `job-resources:` — память и CPU джобы, давление памяти хоста —
+в формате, который разбирает снимок `job_resources` agentic-runners; те же числа — атрибуты
+спана роли (`job.mem.peak_mib`, `job.oom_kill`, `host.psi_mem_some_avg300`).
 
 ## Боевая проверка (27.11.2026)
 

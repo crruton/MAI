@@ -50,7 +50,7 @@ import { repoRoot, realPath, createWorktree, worktreeChanges, applyChanges, remo
 import os from 'node:os';
 import { attachImages, attachToolImages, isImageRejected, supportsVision, isImageFile } from './vision.js';
 import { addUsage, isStreamOptionsRejected, normalizeUsage } from './usage.js';
-import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction } from './context.js';
+import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction, trimLimitFor } from './context.js';
 
 const BASE_PROMPT = `Ты — MAI Code, агент для программирования на рабочей машине пользователя.
 
@@ -177,7 +177,7 @@ export function toApiMessage(message) {
   return out;
 }
 
-const TRIM_NOTE = { role: 'user', content: '[Начало диалога обрезано из-за размера контекста.]' };
+export const TRIM_NOTE = { role: 'user', content: '[Часть диалога обрезана из-за размера контекста: ранние сообщения и шаги не переданы.]' };
 
 /**
  * Обрезает историю с начала, не разрывая пары assistant.tool_calls → tool.
@@ -195,12 +195,21 @@ export function trimMessages(messages, limit = 320_000) {
       boundaries.push(i);
     }
   }
+  // Последний запрос пользователя — текущая задача — не обрезается никогда (ADR 0131): без него
+  // агент в длинном ходе забывал, что делает.
+  let lastUser = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user' && messages[i] !== TRIM_NOTE) {
+      lastUser = i;
+      break;
+    }
+  }
   for (const cut of boundaries) {
-    if (copy.length - cut < 4) break;
-    const candidate = copy.slice(cut);
+    if (messages.length - cut < 4) break;
+    const candidate = messages.slice(cut);
     if (candidate[0].role === 'tool') continue;
-    const next = candidate[0].role === 'user' ? candidate : [TRIM_NOTE, ...candidate];
-    copy = next;
+    const pinned = lastUser >= 0 && cut > lastUser ? [messages[lastUser], TRIM_NOTE] : [];
+    copy = pinned.length ? [...pinned, ...candidate] : candidate[0].role === 'user' ? candidate : [TRIM_NOTE, ...candidate];
     if (size(copy) <= limit) break;
   }
   return copy;
@@ -248,6 +257,13 @@ export async function compactHistory({ client, model, history, instructions = ''
     }
   }
   const part = history.slice(from, cut);
+  // Режем внутри хода (ADR 0131): после разреза нет сообщения пользователя — задачу хода
+  // закрепляем в маркере (из сжимаемой части или из прошлого маркера того же хода).
+  let task = '';
+  if (!history.slice(cut).some((m) => m?.role === 'user')) {
+    const lastUser = [...part].reverse().find((m) => m?.role === 'user');
+    task = lastUser ? (typeof lastUser.content === 'string' ? lastUser.content : JSON.stringify(lastUser.content)) : part.find((m) => m?.role === 'compaction')?.task || '';
+  }
   const summary = await completeOnce(client, model, compactionPrompt(part, instructions), signal);
   if (!summary) throw new Error('модель вернула пустую сводку');
   const marker = {
@@ -256,6 +272,7 @@ export async function compactHistory({ client, model, history, instructions = ''
     at: new Date().toISOString(),
     messages: part.filter((m) => m.role !== 'compaction').length,
     auto,
+    ...(task ? { task } : {}),
     ...(instructions ? { instructions } : {}),
   };
   history.splice(cut, 0, marker);
@@ -497,6 +514,7 @@ async function runAgentInner({
   // Изображения из вложений — только моделям, которые их принимают (бэклог F1).
   let useImages = caps.vision;
   let imageNoticeShown = false;
+  let trimNoticeShown = false;
   // Фильтр секретов в запросах (N3, ADR 0099): по умолчанию маскирует.
   const secretFilter = createSecretFilter({ mode: settings.secretFilter || 'mask' });
   let secretNotice = '';
@@ -865,7 +883,12 @@ async function runAgentInner({
     // индексы сообщений должны совпадать (бэклог F1).
     const buildRequest = (withImages) => {
       // Модель видит сводку и сообщения после последней компакции; обрезка — страховка.
-      const trimmed = trimMessages(activeHistory(history));
+      const trimmed = trimMessages(activeHistory(history), trimLimitFor(contextWindow));
+      // Обрезка — последняя страховка, но не молчаливая (ADR 0131).
+      if (trimmed.includes(TRIM_NOTE) && !trimNoticeShown) {
+        trimNoticeShown = true;
+        emit({ type: 'notice', text: 'Контекст переполнен: часть ранних шагов не передана модели. Текущая задача сохранена; выполните /compact, чтобы сжать историю в сводку.' });
+      }
       let api = trimmed.map(toApiMessage);
       if (withImages) {
         const attached = attachImages(api, trimmed, projectDir);

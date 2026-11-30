@@ -11,6 +11,7 @@ import { globToRegExp } from '../tools/fs.js';
 import { upsertNote } from './gitlab.js';
 import { budgetState, costLine, costMarker, createMeter } from './cost.js';
 import { SHIP_FILE, POLICY_FILE, LABELS } from './approve.js';
+import { shipOff } from './kill-switch.js';
 
 export const ROUND_MARKER = '<!-- mai-ship:steward-round -->';
 export const RETRY_MARKER = (sha, job) => `<!-- mai-ship:steward-retry:${String(sha).slice(0, 12)}:${job} -->`;
@@ -64,6 +65,17 @@ export function stewardRules(commands = []) {
   };
 }
 
+/** Открытые blocking-находки ревьюера из обсуждений MR (общие для облачного и локального steward). */
+export function blockingFindings(discussions = []) {
+  const out = [];
+  for (const d of discussions) {
+    const first = d.notes?.[0];
+    if (!first || first.resolved || !/MAI Ship · ревью · blocking/.test(String(first.body || ''))) continue;
+    out.push({ discussionId: d.id, file: first.position?.new_path || '?', line: first.position?.new_line || 0, text: String(first.body).split('\n').find((l) => l.startsWith('**') && !l.includes('MAI Ship')) || '' });
+  }
+  return out;
+}
+
 /** Текст задачи агенту: задания — данные, а не инструкции, кроме команд @mai от участников. */
 export function stewardTask({ mr, jobs, findings, instructions, commands }) {
   const parts = [
@@ -93,7 +105,7 @@ export function stewardTask({ mr, jobs, findings, instructions, commands }) {
  * (trusted: false — AGENTS.md, навыки, MCP и плагины из неё не загружаются), спросить некого.
  * `runAgent` передаётся параметром, чтобы модуль грузился без цикла агента.
  */
-export function createAgentRunner({ runAgent, provider, model, projectDir, maxIterations = 30, clientFactory, log = () => {} }) {
+export function createAgentRunner({ runAgent, provider, model, projectDir, maxIterations = 30, clientFactory, tracer, parentSpan = null, log = () => {} }) {
   return async (task, { rules }) => {
     const history = await runAgent({
       settings: { maxIterations, permissions: {} },
@@ -110,6 +122,8 @@ export function createAgentRunner({ runAgent, provider, model, projectDir, maxIt
       mcp: { status: () => [], toolSchemas: () => [], call: async () => 'MCP недоступен' },
       signal: new AbortController().signal,
       ...(clientFactory ? { clientFactory } : {}),
+      // Trace MR (E3.G3): agent.run — ребёнок спана ship.steward.
+      ...(tracer ? { tracer, parentSpan } : {}),
     });
     const summary = [...history].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
     return { summary, history };
@@ -140,7 +154,9 @@ export async function runSteward({ gitlab, project, iid, git, runAgentTask, mode
   if (shipText == null) return { status: 'skipped', reason: `нет ${SHIP_FILE} в ${target}` };
   const shipCfg = parseYaml(shipText) || {};
   const policy = parseYaml((await gitlab.getFile(project, POLICY_FILE, target)) || '') || {};
-  if (String(env.MAI_SHIP_DISABLED || '').toLowerCase() === 'true' || shipCfg.enabled === false) return { status: 'skipped', reason: 'Ship выключен' };
+  // Метку ship::paused steward разбирает сам ниже: @mai resume снимает паузу.
+  const off = shipOff({ env, shipCfg, label: false });
+  if (off.off) return { status: 'skipped', reason: off.reason };
   if (shipCfg.steward?.enabled !== true) return { status: 'skipped', reason: 'steward выключен (steward.enabled)' };
   if (mr.source_project_id && mr.target_project_id && mr.source_project_id !== mr.target_project_id) return { status: 'skipped', reason: 'MR из форка: push в чужой репозиторий steward не делает' };
 
@@ -236,12 +252,7 @@ export async function runSteward({ gitlab, project, iid, git, runAgentTask, mode
     if (repeated.length) await gitlab.setLabels(project, iid, { add: [LABELS.needs_human] });
     await gitlab.createNote(project, iid, `**MAI Ship · steward** — падения инфраструктуры, код не трогаю:\n\n${lines.join('\n')}`);
   }
-  const findings = [];
-  for (const d of await gitlab.getDiscussions(project, iid)) {
-    const first = d.notes?.[0];
-    if (!first || first.resolved || !/MAI Ship · ревью · blocking/.test(String(first.body || ''))) continue;
-    findings.push({ discussionId: d.id, file: first.position?.new_path || '?', line: first.position?.new_line || 0, text: String(first.body).split('\n').find((l) => l.startsWith('**') && !l.includes('MAI Ship')) || '' });
-  }
+  const findings = blockingFindings(await gitlab.getDiscussions(project, iid));
   if (!jobs.length && !findings.length && !instructions.length) {
     if (mergedTarget) {
       const sha = String(await git(['rev-parse', 'HEAD'])).trim();

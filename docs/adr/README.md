@@ -144,3 +144,6 @@ ADR фиксируют решения, которые дорого менять:
 | [0126](0126-ship-obraz-i-mai-ship.md) | MAI Ship: `mai ship <роль>` и Docker-образ | accepted, дополнено 27.11 | 2026-11-27 |
 | [0127](0127-plantuml-vmesto-mermaid.md) | PlantUML (C4-PlantUML) вместо Mermaid на досках | accepted | 2026-11-27 |
 | [0128](0128-ship-mr-i-zadachi-multica.md) | MAI Ship: MR и задачи Multica MAI | accepted | 2026-11-27 |
+| [0129](0129-ship-lokalnyj-steward.md) | MAI Ship: локальный steward в чате MAI | accepted | 2026-11-30 |
+| [0130](0130-ship-trace-na-mr.md) | MAI Ship: один trace на MR | accepted | 2026-12-01 |
+| [0131](0131-kontekst-dlinnogo-hoda.md) | Контекст длинного хода: компакция внутри хода и закреплённая задача | accepted | 2026-12-01 |

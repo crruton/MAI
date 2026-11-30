@@ -13,10 +13,11 @@ import { createSecretFilter } from '../secret-filter.js';
 import { decisionRecord, decisionMarker, parseDecision } from './report.js';
 import { escalate } from './escalate.js';
 import { budgetState, costLine, createMeter } from './cost.js';
+import { shipOff, PAUSED_LABEL } from './kill-switch.js';
 
 export const SHIP_FILE = '.mai-code/ship.yaml';
 export const POLICY_FILE = '.mai-code/approval-policy.yaml';
-export const LABELS = { needs_human: 'ship::needs-human', block: 'ship::blocked', comment: 'ship::observe', approve: 'ship::approved', paused: 'ship::paused' };
+export const LABELS = { needs_human: 'ship::needs-human', block: 'ship::blocked', comment: 'ship::observe', approve: 'ship::approved', paused: PAUSED_LABEL };
 const ALL_DECISION_LABELS = [LABELS.needs_human, LABELS.block, LABELS.comment, LABELS.approve];
 
 function readYaml(text, label) {
@@ -155,7 +156,7 @@ export async function runApprove({ gitlab, project, iid, classify = null, makeCl
   const yamlError = policyFile.error || ship.error;
 
   const labels = Array.isArray(mr.labels) ? mr.labels : [];
-  const disabled = String(env.MAI_SHIP_DISABLED || '').toLowerCase() === 'true' || shipCfg.enabled === false || labels.includes(LABELS.paused);
+  const disabled = shipOff({ env, shipCfg, labels }).off;
   const diffs = await gitlab.getDiffs(project, iid);
   const { files, changedLines } = diffFacts(diffs);
   const commits = await gitlab.getCommits(project, iid);

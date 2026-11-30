@@ -653,6 +653,12 @@ ipcMain.handle('ship:syncIssues', (_e, payload) => {
   issueSyncCalls.push(payload);
   return { ok: true, plan: [], applied: [{ key: 'MAI-1', to: 'done' }], skipped: [], errors: [], message: 'MR → Multica: изменено 1' };
 });
+// Раздел [23a]: локальный steward (E3.C3) — задача агенту по красному MR.
+const localFixCalls = [];
+ipcMain.handle('ship:localFix', (_e, payload) => {
+  localFixCalls.push(payload);
+  return { ok: true, prompt: 'Почини MR !7 локально (тест)', mr: { iid: 7, title: 'Миграция', url: '', branch: 'ship/db' }, jobs: [{ name: 'test', kind: 'code' }], findings: 1 };
+});
 // Раздел [9]: карточки MR MAI Ship на доске «Доставка» (E3.C2).
 ipcMain.handle('ship:status', () => ({
   ok: true,
@@ -660,6 +666,7 @@ ipcMain.handle('ship:status', () => ({
   items: [
     { iid: 7, title: 'Миграция', url: 'https://gitlab.example/g/app/-/merge_requests/7', branch: 'ship/db', draft: true, author: 'dev', pipeline: 'failed', review: { findings: 3, open: 1, blocking: true }, steward: { rounds: 2 }, approver: { decision: 'require_human', mode: 'enforce', stale: false }, cost: { usd: 0.42 }, status: 'needs-human' },
     { iid: 8, title: 'Docs', url: 'https://gitlab.example/g/app/-/merge_requests/8', branch: 'ship/docs', draft: false, author: 'dev', pipeline: 'success', review: { findings: 0, open: 0, blocking: false }, steward: { rounds: 0 }, approver: null, cost: null, status: 'in-progress' },
+    { iid: 9, title: 'Пауза', url: 'https://gitlab.example/g/app/-/merge_requests/9', branch: 'ship/p', draft: false, author: 'dev', pipeline: 'failed', review: { findings: 1, open: 1, blocking: true }, steward: { rounds: 1 }, approver: null, cost: null, status: 'paused' },
   ],
 }));
 
@@ -979,7 +986,7 @@ app.whenReady().then(async () => {
     check('вкладки досок не тянут окно', boardBar.tabRegion === 'no-drag', JSON.stringify(boardBar));
     check('у панели досок есть отступ под кнопки окна', boardBar.paddingRight >= 16, JSON.stringify(boardBar));
     const shipCards = await win.webContents.executeJavaScript(`(() => [...document.querySelectorAll('.ship-card')].map((c) => c.innerText.replace(/\\s+/g, ' ').trim()))()`);
-    check('доска «Доставка»: карточки MR MAI Ship', shipCards.length === 2 && /нужен человек/.test(shipCards[0]) && /pipeline ✗/.test(shipCards[0]) && /blocking/.test(shipCards[0]) && /require_human/.test(shipCards[0]) && /\$0\.42/.test(shipCards[0]) && /ещё не оценил/.test(shipCards[1]), JSON.stringify(shipCards));
+    check('доска «Доставка»: карточки MR MAI Ship', shipCards.length === 3 && /пауза/.test(shipCards[2]) && /нужен человек/.test(shipCards[0]) && /pipeline ✗/.test(shipCards[0]) && /blocking/.test(shipCards[0]) && /require_human/.test(shipCards[0]) && /\$0\.42/.test(shipCards[0]) && /ещё не оценил/.test(shipCards[1]), JSON.stringify(shipCards));
     await win.webContents.executeJavaScript(`document.querySelector('[data-act=ship-sync-issues]')?.click()`);
     await new Promise((r) => setTimeout(r, 400));
     const syncToast = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.toast, #toast, .toasts > *')].map((n) => n.textContent).join(' | ')`);
@@ -1669,6 +1676,13 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 300));
     const feedKept = await win.webContents.executeJavaScript(`document.querySelectorAll('.ship-feed').length`);
     check('/mr: карточка не пропадает после ответа агента', feedKept === 1, String(feedKept));
+    const fixBtns = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.ship-feed .ship-fix-btn')].length`);
+    check('/mr: «Починить здесь» — только у MR с красным CI или blocking-находкой и не на паузе (E3.B5)', fixBtns === 1, String(fixBtns));
+    await win.webContents.executeJavaScript(`document.querySelector('.ship-feed .ship-fix-btn')?.click()`);
+    await new Promise((r) => setTimeout(r, 400));
+    const fixStart = chatStarts.find((c) => /^\/fix-ci !7/.test(c.displayText || ''));
+    check('«Починить здесь»: задача по MR !7 уходит агенту в этот чат (E3.C3)', localFixCalls.some((c) => c.iid === 7) && fixStart && /Почини MR !7/.test(fixStart.text), JSON.stringify(chatStarts.slice(-1).map((c) => c.displayText)));
+    check('/fix-ci: прогон помечен для trace MR (E3.G3)', fixStart?.ship === 'fix-ci' && chatStarts.filter((c) => !/^\/(fix-ci|ship)/.test(c.displayText || '')).every((c) => !c.ship), JSON.stringify(chatStarts.map((c) => c.ship || '')));
 
     console.log('\n[24] Субагенты: /agents и карточка вызова (ADR 0036)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/agents'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);

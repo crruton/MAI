@@ -281,6 +281,7 @@ export const IPC_PERMISSIONS = {
   'boards:plantumlStatus': ANY,
   'ship:status': ANY,
   'ship:syncIssues': DEVELOPER,
+  'ship:localFix': ANY,
   'boards:diff': ANY,
   'boards:stageRun': ADMIN,
   'boards:stageStop': ANY,

@@ -19,13 +19,17 @@ function config() {
     settings = {};
   }
   const telemetry = settings.telemetry || {};
+  // Включено в настройках — адрес и имя сервиса из настроек. Иначе (CLI, CI) главнее переменные
+  // OTEL_*: адрес по умолчанию 127.0.0.1:4318 из настроек не должен перекрывать коллектор CI (E3.G3).
+  const envEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT || '';
+  const fromSettings = Boolean(telemetry.enabled);
   const endpoint = String(
-    telemetry.endpoint || process.env.OTEL_EXPORTER_OTLP_ENDPOINT || '',
+    (fromSettings ? telemetry.endpoint || envEndpoint : envEndpoint || telemetry.endpoint) || '',
   ).replace(/\/$/, '');
   return {
-    enabled: Boolean(telemetry.enabled || process.env.OTEL_EXPORTER_OTLP_ENDPOINT),
+    enabled: Boolean(telemetry.enabled || envEndpoint),
     endpoint,
-    serviceName: telemetry.serviceName || process.env.OTEL_SERVICE_NAME || 'mai-code',
+    serviceName: (fromSettings ? telemetry.serviceName || process.env.OTEL_SERVICE_NAME : process.env.OTEL_SERVICE_NAME || telemetry.serviceName) || 'mai-code',
   };
 }
 
@@ -58,7 +62,23 @@ function resource(cfg) {
   };
 }
 
-async function post(cfg, path, body) {
+// Отправки в полёте: CLI (`mai ship`) дожидается их перед выходом — flushTelemetry().
+const inflight = new Set();
+
+/** Дождаться отправленных спанов и логов (не дольше timeoutMs). */
+export async function flushTelemetry({ timeoutMs = 6000 } = {}) {
+  if (!inflight.size) return;
+  await Promise.race([Promise.allSettled([...inflight]), new Promise((r) => setTimeout(r, timeoutMs).unref?.())]);
+}
+
+function post(cfg, path, body) {
+  const p = postNow(cfg, path, body);
+  inflight.add(p);
+  p.finally(() => inflight.delete(p));
+  return p;
+}
+
+async function postNow(cfg, path, body) {
   if (!cfg.enabled || !cfg.endpoint) return false;
   try {
     const response = await fetch(`${cfg.endpoint}${path}`, {
@@ -126,7 +146,7 @@ export const metricsSnapshot = () => metrics.series();
 
 export function emitSpan(name, { startMs, endMs, attributes = {}, error = '', traceId = hex(16), spanId = hex(8), parentSpanId } = {}) {
   const cfg = config();
-  if (!cfg.enabled) return;
+  if (!cfg.enabled) return Promise.resolve(false);
   metrics.fromSpan(name, { attributes, error });
   if (!metricsTimer) {
     metricsTimer = setInterval(() => void flushMetrics(), Number(process.env.MAI_METRICS_INTERVAL_MS || 15_000));
@@ -159,5 +179,5 @@ export function emitSpan(name, { startMs, endMs, attributes = {}, error = '', tr
       },
     ],
   };
-  void post(cfg, '/v1/traces', payload);
+  return post(cfg, '/v1/traces', payload);
 }
