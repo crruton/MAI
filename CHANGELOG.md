@@ -10,6 +10,13 @@
 
 ### Added
 
+- MAI Ship: один trace на MR в Tempo (E3.G3, ADR 0130). traceId — из хоста, пути
+  проекта-источника и ветки MR, одинаково в MAI, CI и API (`ship/trace.js`). Спаны ролей
+  `ship.review` / `ship.approve` / `ship.steward` (сервис `mai-ship`, агент steward вложен),
+  прогоны `/ship` и `/fix-ci` в MAI — в том же trace; корень `ship.mr` (создание → merge) —
+  новая роль `mai ship trace` и джоба `ship:trace` на merge в основную ветку при заданном
+  `OTEL_EXPORTER_OTLP_ENDPOINT`; `--print-id` печатает traceId. IPC `chat:start`: поле `ship`.
+  Тест `test-ship-trace` (31), UI-тест (346).
 - MAI Ship: kill-switch в одном модуле `ship/kill-switch.js` (E3.B5) для ревьюера, approver'а,
   steward и локального `/fix-ci`. `MAI_SHIP_DISABLED` принимает `true`, `1`, `yes`, `on` без учёта
   регистра — и в коде, и в правиле CI-шаблона (раньше только точное `"true"`); причина пропуска
@@ -389,6 +396,13 @@
   (ADR 0054).
 
 ### Fixed
+
+- Телеметрия: адрес по умолчанию из настроек (`127.0.0.1:4318`) перекрывал
+  `OTEL_EXPORTER_OTLP_ENDPOINT` и `OTEL_SERVICE_NAME`, когда OpenTelemetry в настройках выключен.
+- CLI `mai ship` с телеметрией на Windows падал при выходе (`UV_HANDLE_CLOSING`) — выход через
+  `process.exitCode`.
+- MAI Ship: джоба `ship:report` не выключалась `MAI_SHIP_DISABLED` (свои `rules`); тест
+  проверяет правило в каждой такой джобе.
 
 - MAI Ship, по итогам боевой проверки на GitLab 17.3: `/diffs` запрашивается страницами по 20
   (с `per_page=100` GitLab отвечал 500); гейт не считает апрув пользователя токена approver'а

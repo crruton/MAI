@@ -62,6 +62,8 @@ export function createGitlab({ url, token, fetch: fetchImpl = globalThis.fetch, 
     getDiffs: (project, iid) => all(`${mrPath(project, iid)}/diffs`, 20),
     getCommits: (project, iid) => all(`${mrPath(project, iid)}/commits`),
     getNotes: (project, iid) => all(`${mrPath(project, iid)}/notes?sort=desc`),
+    /** MR, в которые вошёл коммит (merge-коммит → влитый MR; E3.G3). */
+    getCommitMrs: (project, sha) => call('GET', `/projects/${p(project)}/repository/commits/${encodeURIComponent(sha)}/merge_requests`),
     /** Файл из ветки; нет файла — null. */
     getFile: (project, file, ref) =>
       call('GET', `/projects/${p(project)}/repository/files/${encodeURIComponent(file)}/raw?ref=${encodeURIComponent(ref)}`, { raw: true, allow404: true }),

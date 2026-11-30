@@ -105,7 +105,7 @@ export function stewardTask({ mr, jobs, findings, instructions, commands }) {
  * (trusted: false — AGENTS.md, навыки, MCP и плагины из неё не загружаются), спросить некого.
  * `runAgent` передаётся параметром, чтобы модуль грузился без цикла агента.
  */
-export function createAgentRunner({ runAgent, provider, model, projectDir, maxIterations = 30, clientFactory, log = () => {} }) {
+export function createAgentRunner({ runAgent, provider, model, projectDir, maxIterations = 30, clientFactory, tracer, parentSpan = null, log = () => {} }) {
   return async (task, { rules }) => {
     const history = await runAgent({
       settings: { maxIterations, permissions: {} },
@@ -122,6 +122,8 @@ export function createAgentRunner({ runAgent, provider, model, projectDir, maxIt
       mcp: { status: () => [], toolSchemas: () => [], call: async () => 'MCP недоступен' },
       signal: new AbortController().signal,
       ...(clientFactory ? { clientFactory } : {}),
+      // Trace MR (E3.G3): agent.run — ребёнок спана ship.steward.
+      ...(tracer ? { tracer, parentSpan } : {}),
     });
     const summary = [...history].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
     return { summary, history };

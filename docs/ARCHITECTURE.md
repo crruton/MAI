@@ -446,6 +446,12 @@ pipeline, логи, blocking-находки через `steward.blockingFindings
 `localStewardPrompt`. IPC `ship:localFix` (any, только чтение) → `boards.shipLocalFix`;
 `/fix-ci` и кнопка в карточке `/mr` отправляют задачу в текущий чат.
 
+Trace MR (E3.G3, ADR 0130): `ship/trace.js` — `parseRemote`, `mrTraceKey`, `mrTraceIds`
+(детерминированные traceId и spanId корня), `ciTraceKey`, `apiTraceKey`, `localTraceKey`,
+`rootSpan`, `createBufferedTracer`. `chat:start` принимает `ship: 'ship' | 'fix-ci'` — спаны
+прогона копятся и после него уходят в trace MR (`flushShipTrace`). CLI: спан роли
+(`openTrace` / `closeTrace`), роль `trace` — корень `ship.mr`; `telemetry.flushTelemetry()`.
+
 Kill-switch (E3.B5): `ship/kill-switch.js` — `flagOn` (значения `MAI_SHIP_DISABLED`, те же, что в
 правиле CI-шаблона) и `shipOff({ env, shipCfg, labels, label })` → `{ off, source, reason }`.
 Зовут review, approve, steward (без метки: `@mai stop/resume` разбирает сам) и `collectRedCi`.

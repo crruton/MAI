@@ -1682,6 +1682,7 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 400));
     const fixStart = chatStarts.find((c) => /^\/fix-ci !7/.test(c.displayText || ''));
     check('«Починить здесь»: задача по MR !7 уходит агенту в этот чат (E3.C3)', localFixCalls.some((c) => c.iid === 7) && fixStart && /Почини MR !7/.test(fixStart.text), JSON.stringify(chatStarts.slice(-1).map((c) => c.displayText)));
+    check('/fix-ci: прогон помечен для trace MR (E3.G3)', fixStart?.ship === 'fix-ci' && chatStarts.filter((c) => !/^\/(fix-ci|ship)/.test(c.displayText || '')).every((c) => !c.ship), JSON.stringify(chatStarts.map((c) => c.ship || '')));
 
     console.log('\n[24] Субагенты: /agents и карточка вызова (ADR 0036)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/agents'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);

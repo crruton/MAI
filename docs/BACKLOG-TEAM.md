@@ -55,6 +55,7 @@
 | 27.11.2026 | E3.E2–E4: steward — перезапуск при сбое инфраструктуры, слияние target, ответ в обсуждении | ADR 0122 (дополнение), `ship/steward.js`, `test-ship-steward` (28) | rebase отвергнут: нужен force-push; `on_failure` не запускает steward при одном лишь конфликте — записано в ограничения |
 | 30.11.2026 | E3.C3: локальный steward — `/fix-ci` и «Починить здесь» в `/mr` | ADR 0129, `ship/local-steward.js`, `test-ship-local-steward` (27), UI-тест (345) | `</log>` в логе CI закрыл бы блок данных — экранируется; живой GitLab не проверен |
 | 01.12.2026 | E3.B5: kill-switch — один модуль, `true/1/yes/on`, `/fix-ci` и «Починить здесь» уважают паузу | `ship/kill-switch.js`, `test-ship-kill-switch` (26), `test-ship-local-steward` (33), UI-тест (345) | CI-правило принимало только `"true"`; `/fix-ci` чинил MR на паузе; живой GitLab не проверен |
+| 01.12.2026 | E3.G3: один trace на MR — `/ship`, роли CI, merge | ADR 0130, `ship/trace.js`, `test-ship-trace` (31), UI-тест (346) | адрес телеметрии по умолчанию перекрывал `OTEL_EXPORTER_OTLP_ENDPOINT`; CLI падал на выходе (`UV_HANDLE_CLOSING`); `ship:report` не выключался kill-switch; живой Tempo не проверен (Docker не запущен) |
 | 26.11.2026 | прогон `npm test` | — | вне этой работы: `test-web` и `test-local-models` иногда падают на выходе (`UV_HANDLE_CLOSING`, Node 24.19 на Windows); `test-shell` падает, если на машине установлен `repowise`. Оба дефекта есть на чистом `dev` — пункт Q8 |
 
 ---
@@ -308,7 +309,7 @@
 |---|---|---|---|---|---|
 | E3.G1 ◐ | Метрики по репозиторию: lead time MR, доля MR, слитых без человека, revert/hotfix за 14 дней, стоимость на MR, доля эскалаций | P1 | 2 | дашборд Grafana (ADR 0094) | E3.F6 |
 | E3.G2 ✓ | Метрика согласия approver ↔ человек по классам риска | P1 | 1 | порог для перехода в enforce считается автоматически | E3.F6 |
-| E3.G3 | Трассировка: один trace на MR от `/ship` до merge | P2 | 1 | в Tempo видно все шаги агентов | E3.A5 |
+| E3.G3 ✓ | Трассировка: один trace на MR от `/ship` до merge | P2 | 1 | в Tempo видно все шаги агентов | E3.A5 |
 
 ### E3.H. Пилот и раскатка
 

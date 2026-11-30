@@ -67,6 +67,10 @@ $env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318"
 $env:OTEL_SERVICE_NAME = "mai-code"
 ```
 
+Если OpenTelemetry в настройках выключен, переменные `OTEL_*` главнее адреса по умолчанию из
+настроек — так работает CLI `mai ship` в CI (сервис `mai-ship`). Один trace на MR MAI Ship —
+[SHIP.md](SHIP.md#трассировка-mr), ADR 0130.
+
 `electron/lib/telemetry.js` — минимальный OTLP/HTTP-экспортёр без внешних
 зависимостей. Он отправляет:
 

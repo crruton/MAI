@@ -7,6 +7,9 @@
 #   GITLAB_TOKEN           токен бот-учётки mai-ship-approver: право апрува, без push
 #   SHIP_APPROVER_BASE_URL OpenAI-совместимый шлюз модели approver'а
 #   SHIP_APPROVER_API_KEY  ключ шлюза
+#   OTEL_EXPORTER_OTLP_ENDPOINT  OTLP/HTTP коллектор (Tempo): один trace на MR — ship.review, ship.approve,
+#                          ship.steward и корень ship.mr (джоба ship:trace на merge в основную ветку);
+#                          E3.G3, ADR 0130. Не задан — спанов нет.
 #   MAI_SHIP_DISABLED      true/1/yes/on — kill-switch (E3.B5): на группе выключает Ship во всех
 #                          её проектах, на проекте — в проекте; действует со следующего pipeline.
 #                          Пауза одного MR — метка ship::paused (или @mai stop).
@@ -82,7 +85,22 @@ ship:approval:
 ship:report:
   extends: .mai-ship
   rules:
+    - if: $MAI_SHIP_DISABLED =~ /^(true|1|yes|on)$/i
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" && $MAI_SHIP_REPORT == "true"
   needs: []
   script:
     - node /tmp/mai/scripts/mai-ship.mjs report --days "${MAI_SHIP_REPORT_DAYS:-30}"
+
+# Корень trace MR (E3.G3, ADR 0130): спан ship.mr от создания MR до merge. Запускается на merge-коммите
+# в основной ветке, только если задан OTEL_EXPORTER_OTLP_ENDPOINT. Токену хватает чтения API.
+ship:trace:
+  extends: .mai-ship
+  rules:
+    - if: $MAI_SHIP_DISABLED =~ /^(true|1|yes|on)$/i
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $OTEL_EXPORTER_OTLP_ENDPOINT
+  needs: []
+  allow_failure: true
+  script:
+    - node /tmp/mai/scripts/mai-ship.mjs trace

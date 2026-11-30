@@ -187,6 +187,27 @@ Kill-switch (E3.B5). Три рубильника, по убыванию охва
 Проверка — `electron/lib/ship/kill-switch.js`, одна на все роли; локально переменную CI не
 прочитать, поэтому `/fix-ci` смотрит только на `ship.yaml` и метку.
 
+## Трассировка MR
+
+E3.G3, [ADR 0130](adr/0130-ship-trace-na-mr.md). Задайте `OTEL_EXPORTER_OTLP_ENDPOINT`
+(OTLP/HTTP коллектора или Tempo) в переменных CI проекта или группы и включите OpenTelemetry
+в MAI — тогда вся жизнь MR видна в Tempo одним trace:
+
+| Спан | Сервис | Что внутри |
+|---|---|---|
+| `ship.mr` | `mai-ship` | корень: от создания MR до merge (джоба `ship:trace` на merge в основную ветку) |
+| `agent.run` прогона `/ship` и `/fix-ci` | `mai-code` | шаги и инструменты агента на машине разработчика |
+| `ship.review`, `ship.approve`, `ship.steward` | `mai-ship` | статус, решение, находки, pipeline; агент steward вложен |
+
+traceId вычисляется из хоста, пути проекта-источника и ветки MR, поэтому шаги из разных
+процессов сходятся без передачи контекста. Найти trace:
+
+```bash
+mai ship trace --mr https://gitlab.example.com/group/app/-/merge_requests/7 --print-id
+```
+
+Или TraceQL в Grafana: `{ span.ship.mr.iid = 7 }`. Не проверено на живом Tempo.
+
 ## Боевая проверка (27.11.2026)
 
 GitLab CE 17.3 (self-hosted), приватная песочница, модели шлюза MAI: ревьюер и steward —

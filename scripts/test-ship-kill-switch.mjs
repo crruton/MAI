@@ -46,6 +46,10 @@ if (m) {
   const diff = values.filter((v) => re.test(v) !== flagOn(v));
   check('CI и JS выключают по одним и тем же значениям', diff.length === 0, diff.join(','));
 }
+// Джоба со своими rules не наследует правило .mai-ship — проверка должна быть в каждой.
+const blocks = ci.split(/\r?\n(?=[\w.:-]+:\r?\n)/).filter((b) => /^\s*rules:/m.test(b));
+const missing = blocks.filter((b) => !/MAI_SHIP_DISABLED =~ \/\^\(true\|1\|yes\|on\)\$\/i\s*\r?\n\s*when: never/.test(b)).map((b) => b.split(':')[0].trim());
+check('каждая джоба со своими rules выключается kill-switch', blocks.length >= 3 && missing.length === 0, `${blocks.length} блоков, без правила: ${missing.join(',')}`);
 
 console.log(`\nship-kill-switch: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

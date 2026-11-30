@@ -27,6 +27,7 @@ import { sessionResults, previewResult, resultFile } from './lib/results.js';
 import { createScheduleStore, isDue, nextRunAt, describeSchedule } from './lib/scheduler.js';
 import { modelCapabilities } from './lib/capabilities.js';
 import { createTracer, NO_TRACER } from './lib/tracer.js';
+import { createBufferedTracer, localTraceKey, mrTraceIds } from './lib/ship/trace.js';
 import { createProjectStore } from './lib/projects.js';
 import { renderPdf, renderPng } from './lib/pdf-render.js';
 import { createAgentBrowser } from './lib/browser-agent.js';
@@ -1797,6 +1798,8 @@ ipcMain.handle('chat:start', async (event, payload) => {
     return { ok: false, error: `Плагины не загрузились: ${err?.message || String(err)}` };
   }
   const { tools: pluginTools, transforms, loaded } = plugins;
+  const shipCommand = ['ship', 'fix-ci'].includes(payload.ship) ? payload.ship : '';
+  const shipTrace = shipCommand && telemetryStatus().enabled ? createBufferedTracer() : null;
 
   (async () => {
     try {
@@ -1818,8 +1821,9 @@ ipcMain.handle('chat:start', async (event, payload) => {
         trusted,
         // Размер контекста модели — для индикатора и автокомпакции (CC5.1, CC5.3).
         contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
-        // Трассировка прогона в OTLP (F22, ADR 0063), если телеметрия включена.
-        tracer: agentTracer(),
+        // Трассировка прогона в OTLP (F22, ADR 0063), если телеметрия включена; /ship и /fix-ci —
+        // в trace MR (E3.G3, ADR 0130): спаны копятся и уходят после прогона, когда ветка известна.
+        tracer: shipTrace ? shipTrace.tracer : agentTracer(),
         // Запасная модель при сбое основной (ADR 0057).
         fallback: fallbackFor(settings, activeKey),
         // Модель для «Плана» (CC13.5, ADR 0078).
@@ -1907,6 +1911,7 @@ ipcMain.handle('chat:start', async (event, payload) => {
       if (leftover.length) send(window, { type: 'queued:returned', items: leftover });
       setSessionRun(session.id, { status: runStatus, endedAt: new Date().toISOString() });
       lock.release();
+      if (shipTrace) void flushShipTrace(shipTrace, projectDir, shipCommand);
     }
   })();
 
@@ -1918,6 +1923,16 @@ ipcMain.handle('chat:start', async (event, payload) => {
 let scheduleStoreInstance = null;
 const scheduleStore = () => (scheduleStoreInstance ||= createScheduleStore(dataDir()));
 const scheduledRunning = new Set();
+
+/** Спаны /ship и /fix-ci — в trace MR по origin и ветке после прогона (E3.G3); ключа нет — свой trace. */
+async function flushShipTrace(shipTrace, projectDir, command) {
+  try {
+    const key = await localTraceKey(projectDir);
+    shipTrace.flush(mrTraceIds(key), emitSpan, { 'ship.command': command, 'ship.trace_key': key });
+  } catch {
+    /* телеметрия не ломает чат */
+  }
+}
 
 /** Трассировщик прогона (F22): спаны agent.run/step/tool в OTLP; телеметрия выключена — пустой. */
 function agentTracer() {

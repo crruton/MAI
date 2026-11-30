@@ -1802,6 +1802,8 @@ async function send(override = null) {
       projectDir: state.projectDir,
       permissionMode: state.permissionMode,
       kind: state.kind || 'code',
+      // /ship и /fix-ci — в trace MR (E3.G3).
+      ship: override?.ship || '',
       effort: state.effort || '',
       images,
     }),
@@ -2064,7 +2066,7 @@ async function runLocalFix(args = '') {
     return;
   }
   const what = [res.jobs.length ? 'джоб ' + res.jobs.length : '', res.findings ? 'находок ' + res.findings : ''].filter(Boolean).join(', ');
-  await send({ text: res.prompt, display: '/fix-ci !' + res.mr.iid + (what ? ' · ' + what : '') + (extra ? ' ' + extra : '') });
+  await send({ text: res.prompt, display: '/fix-ci !' + res.mr.iid + (what ? ' · ' + what : '') + (extra ? ' ' + extra : ''), ship: 'fix-ci' });
 }
 
 function shipStatusNode(message) {
@@ -2515,7 +2517,7 @@ async function runSlash(text) {
       return;
     case 'ship':
       clear();
-      await send({ text: shipPrompt(args), display: `/ship${args ? ` ${args}` : ''}` });
+      await send({ text: shipPrompt(args), display: `/ship${args ? ` ${args}` : ''}`, ship: 'ship' });
       return;
     case 'mr':
       clear();
