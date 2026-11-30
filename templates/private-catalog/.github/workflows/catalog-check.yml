@@ -1,0 +1,21 @@
+name: catalog-check
+
+# Проверка приватного каталога навыков тем же кодом, что публичный каталог MAI (ADR 0111).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: git clone --depth 1 --branch main https://github.com/crruton/MAI.git /tmp/mai
+      - run: node /tmp/mai/scripts/catalog-check.mjs .

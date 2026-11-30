@@ -167,6 +167,7 @@ export const IPC_PERMISSIONS = {
   'memory:version': ANY,
   'memory:restore': DEVELOPER,
   'skills:list': ANY,
+  'skills:usage': ANY, // E1.12: только чтение локальных сессий
   'skills:create': LEAD,
   'skills:delete': LEAD,
 

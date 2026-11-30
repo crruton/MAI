@@ -1,0 +1,15 @@
+# Проверка приватного каталога навыков тем же кодом, что публичный каталог MAI (ADR 0111).
+# MAI_REF — ветка или тег MAI с нужной версией проверки.
+variables:
+  MAI_REPO: https://github.com/crruton/MAI.git
+  MAI_REF: main
+
+catalog:check:
+  image: node:24-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - apt-get update -qq && apt-get install -y -qq git >/dev/null
+    - git clone --depth 1 --branch "$MAI_REF" "$MAI_REPO" /tmp/mai
+    - node /tmp/mai/scripts/catalog-check.mjs .

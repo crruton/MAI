@@ -78,8 +78,33 @@ function gitOut(args, cwd) {
 /** Новый случайный spanId (спан роли создаётся заранее: агент steward вкладывается в него). */
 export const newSpanId = () => crypto.randomBytes(8).toString('hex');
 
-/** Корневой спан MR: от создания до merge (или закрытия). */
-export function rootSpan(mr, ids) {
+/**
+ * Корневой спан MR: от создания до merge (или закрытия). `entry` — факты MR из report.mrEntry
+ * (решение approver'а, апрувы людей, расход) → атрибуты для метрик потока E3.G1.
+ */
+export function rootSpan(mr, ids, entry = null) {
+  const labels = Array.isArray(mr.labels) ? mr.labels : [];
+  const facts = entry
+    ? {
+        'ship.decision': entry.decision?.decision || '',
+        'ship.policy_mode': entry.decision?.mode || '',
+        'ship.human_approvals': entry.humanApprovals == null ? undefined : entry.humanApprovals,
+        // Без человека — как в report.flowMetrics: approve в enforce и ни одного апрува человека.
+        'ship.without_human': entry.humanApprovals == null ? undefined : entry.decision?.decision === 'approve' && entry.decision?.mode === 'enforce' && entry.humanApprovals === 0,
+        'ship.cost_usd': entry.cost?.usd ? String(entry.cost.usd) : undefined,
+      }
+    : {};
+  const span = rootSpanBase(mr, ids);
+  span.attributes = {
+    ...span.attributes,
+    ...facts,
+    'ship.revert': /^Revert "/.test(String(mr.title || '')),
+    'ship.escalated': labels.includes('ship::needs-human') || entry?.decision?.decision === 'require_human',
+  };
+  return span;
+}
+
+function rootSpanBase(mr, ids) {
   const startMs = Date.parse(mr.created_at || '') || Date.now();
   const endMs = Date.parse(mr.merged_at || mr.closed_at || '') || Date.now();
   return {
@@ -92,6 +117,7 @@ export function rootSpan(mr, ids) {
       'ship.mr.iid': Number(mr.iid) || undefined,
       'ship.mr.url': mr.web_url || '',
       'ship.mr.state': mr.state || '',
+      'ship.lead_time_s': mr.state === 'merged' && mr.merged_at ? Math.max(0, Math.round((endMs - startMs) / 1000)) : undefined,
       'ship.mr.source_branch': mr.source_branch || '',
       'ship.mr.target_branch': mr.target_branch || '',
       'ship.mr.merged_by': mr.merged_by?.username || '',

@@ -10,6 +10,25 @@
 
 ### Added
 
+- Шаблон приватного каталога навыков (E1.13, ADR 0111): `templates/private-catalog/` — индекс,
+  пример пакета, политика, CI для GitLab и GitHub; CLI `scripts/catalog-check.mjs <папка>`
+  проверяет любой каталог того же формата. Тест `test-private-catalog` (12): MAI подключает
+  репозиторий из шаблона по адресу git и ставит навык.
+- Использование навыков (E1.12, ADR 0133): карточка «Навыки за 30 дней» на доске «Качество» —
+  загрузки агентом, вызовы `/навык`, чаты, ошибки прогона, «мёртвые» навыки и вызванные, но
+  отсутствующие. IPC `skills:usage` (any, чтение локальных сессий). Метрика OTel
+  `mai_skill_loads_total{skill, ok}` и панель в Grafana. Тест `test-skill-usage` (11), UI-тест (348).
+- MAI Ship: эталонный набор ревьюера (E3.D5, ADR 0132) — 30 кейсов с известными дефектами из
+  истории репозитория (SZZ: пункты CHANGELOG Fixed → `git blame` → коммит, внёсший дефект),
+  `evals/ship-review/cases.json`; сбор `scripts/ship-review-eval-mine.mjs`, прогон
+  `scripts/ship-review-eval.mjs` (recall, precision, recall до проверки) и workflow
+  `ship-review-eval` при изменении ревьюера. Ядро ревью — `reviewDiff`. Тест
+  `test-ship-review-eval` (17).
+- MAI Ship: метрики потока в Grafana (E3.G1) — счётчики `mai_ship_*` из спанов trace MR (влито,
+  без человека, lead time, стоимость на MR, revert, эскалации, решения approver'а, ревью,
+  steward) и строка «MAI Ship» дашборда. Корень `ship.mr` несёт факты MR (`report.mrEntry`);
+  метрики CLI уходят до выхода, джоба CI — отдельный `service.instance.id`. Тесты
+  `test-metrics` (26), `test-ship-trace` (34).
 - MAI Ship: ресурсы джобы CI — строки `job-resources:` в формате agentic-runners (cgroup v2,
   vmstat, PSI; сверено с его парсером) и те же числа атрибутами спана роли в trace MR.
   `ship/job-resources.js`, тест `test-ship-job-resources` (12).

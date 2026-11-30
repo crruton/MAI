@@ -417,6 +417,12 @@ ADR 0120. `ship/review.js` — `runReview` (контекст, `lensesFor`, на�
 метка `ship::blocking`), `createReviewModel`. В `ship/approve.js` — `pipelineStatusFromJobs`:
 статус своего pipeline без джоб `ship:*`. В `ship/gitlab.js` — discussions и джобы pipeline.
 
+Эталонный набор (ADR 0132): ядро ревью — `reviewDiff({ ask, diffs, agents, lenses })`;
+`ship/review-eval.js` — `validateCases`, `scoreCase` (файл и ±3 строки), `runEval`, `summarize`,
+`formatEval`. Набор `evals/ship-review/cases.json` собирает `scripts/ship-review-eval-mine.mjs`
+(SZZ от пунктов CHANGELOG Fixed), прогон — `scripts/ship-review-eval.mjs`, CI — workflow
+`ship-review-eval`.
+
 ### MAI Ship: журнал и согласие
 
 ADR 0121. `ship/report.js` — `decisionRecord`, `decisionMarker`, `parseDecision`, `humanOutcome`,
@@ -839,6 +845,11 @@ ADR 0043. `listSkills` читает `allowed-tools`; `skillFiles(skill)` и
 или файл; `grantableRules` отбрасывает широкие правила, `ctx.grantRules(rules, skill)`
 (только встроенным инструментам) кладёт их в `skillGrants` прогона, которые
 `policyCtx.getRules` в `runAgent` сливает с обычными правилами.
+
+Использование (E1.12, ADR 0133): `skill-usage.js` — `sessionUsage`, `skillUsage({ sessions, skills,
+days })` → `used`, `dead`, `missing`. IPC `skills:usage({ projectDir, days })` (any, чтение) →
+`skills.usage` в preload; карточка на доске «Качество». Спан `agent.tool` для `load_skill` несёт
+`agent.skill` → метрика `mai_skill_loads_total{skill, ok}`.
 
 ### Маркетплейс пакетов
 

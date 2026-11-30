@@ -1,0 +1,62 @@
+name: ship-review-eval
+
+# Эталонный набор ревьюера MAI Ship (E3.D5, ADR 0132): 30 кейсов с известными дефектами из истории
+# репозитория. Запускается при изменении промптов и логики ревьюера или набора; вручную — с
+# выбором уровня. Модель — секреты SHIP_REVIEWER_BASE_URL, SHIP_REVIEWER_API_KEY и переменная
+# SHIP_REVIEWER_MODEL репозитория. Без них джоба только проверяет набор и не краснеет.
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - electron/lib/ship/review.js
+      - electron/lib/ship/review-eval.js
+      - evals/ship-review/**
+      - scripts/ship-review-eval.mjs
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Уровень ревью (quick, standard, deep)
+        default: standard
+      limit:
+        description: Сколько кейсов прогнать
+        default: '30'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ship-review-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Прогон набора
+        env:
+          SHIP_REVIEWER_BASE_URL: ${{ secrets.SHIP_REVIEWER_BASE_URL }}
+          SHIP_REVIEWER_API_KEY: ${{ secrets.SHIP_REVIEWER_API_KEY }}
+          SHIP_REVIEWER_MODEL: ${{ vars.SHIP_REVIEWER_MODEL }}
+        run: >-
+          node scripts/ship-review-eval.mjs
+          --level "${{ inputs.level || 'standard' }}"
+          --limit "${{ inputs.limit || '30' }}"
+          --out ship-review-eval.md --json ship-review-eval.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ship-review-eval
+          path: ship-review-eval.*
+          if-no-files-found: ignore

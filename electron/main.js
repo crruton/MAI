@@ -38,7 +38,7 @@ import { userLine } from './lib/attribution.js';
 import { profileSource, profileDir, refreshProfile, readProfile, mergeMarketplaces } from './lib/team-profile.js';
 import { listRoles, installRole } from './lib/roles.js';
 import { installRoleSkills, catalogRoles } from './lib/catalog-roles.js';
-import { skillConflicts } from './lib/skills.js';
+import { skillConflicts, uniqueSkills } from './lib/skills.js';
 import { wrapData } from './lib/injection.js';
 import { localConnectors } from './lib/local-connectors.js';
 import { createNotifier } from './lib/notify.js';
@@ -2965,6 +2965,19 @@ ipcMain.handle('skills:create', (_e, { projectDir, ...data }) => {
 ipcMain.handle('skills:delete', (_e, file) => {
   requireRole('lead');
   return deleteSkill(file);
+});
+// Использование навыков (E1.12, ADR 0133): только чтение локальных сессий папки.
+ipcMain.handle('skills:usage', async (_e, payload = {}) => {
+  const dir = payload.projectDir || loadSettings().projectDir;
+  if (!dir) return { ok: false, error: 'проект не выбран' };
+  const { skillUsage } = await import('./lib/skill-usage.js');
+  const days = Math.max(1, Math.min(365, Number(payload.days) || 30));
+  const skills = listSkills(dir, { includeProject: isTrusted(dir), extraDirs: packageDirs(packagesFor(dir), 'skills') });
+  const since = Date.now() - days * 86_400_000;
+  // Последние 300 чатов папки за период: чтение сессий не должно подвешивать окно.
+  const metas = listSessions({ projectDir: dir }).filter((m) => (Date.parse(m.updatedAt || '') || 0) >= since).slice(0, 300);
+  const sessions = metas.map((m) => getSession(m.id)).filter(Boolean);
+  return { ok: true, ...skillUsage({ sessions, skills: uniqueSkills(skills), days }) };
 });
 
 // ---------- Сканер обновлений (N6, ADR 0102) ----------

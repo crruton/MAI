@@ -653,6 +653,22 @@ ipcMain.handle('ship:syncIssues', (_e, payload) => {
   issueSyncCalls.push(payload);
   return { ok: true, plan: [], applied: [{ key: 'MAI-1', to: 'done' }], skipped: [], errors: [], message: 'MR → Multica: изменено 1' };
 });
+// Раздел [49a]: использование навыков на доске «Качество» (E1.12).
+const skillUsageCalls = [];
+ipcMain.handle('skills:usage', (_e, payload) => {
+  skillUsageCalls.push(payload);
+  return {
+    ok: true,
+    days: 30,
+    sessions: 12,
+    used: [
+      { name: 'tdd', loads: 5, byUser: 2, sessions: 4, notFound: 0, failedRuns: 1, lastAt: '2026-11-30T10:00:00Z', available: true },
+      { name: 'old-skill', loads: 1, byUser: 0, sessions: 1, notFound: 1, failedRuns: 0, lastAt: '2026-11-29T10:00:00Z', available: false },
+    ],
+    dead: [{ name: 'grilling', scope: 'global' }, { name: 'to-mr', scope: 'project' }],
+    missing: ['old-skill'],
+  };
+});
 // Раздел [23a]: локальный steward (E3.C3) — задача агенту по красному MR.
 const localFixCalls = [];
 ipcMain.handle('ship:localFix', (_e, payload) => {
@@ -2230,6 +2246,15 @@ app.whenReady().then(async () => {
     await wait(500);
     const synced = await storeUi(`document.querySelector('.auto-sync-status')?.textContent || ''`);
     check('«Синхронизировать сейчас» — прогон и «синхронизировано»', syncNowCalls.length === 1 && /синхронизировано/.test(synced), synced);
+
+    console.log('\n[49a] Доска «Качество»: использование навыков (E1.12)');
+    const qual = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    await qual.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'quality' } });
+    await wait(1200);
+    const qualText = await qual.webContents.executeJavaScript(`document.querySelector('.skill-usage')?.innerText || ''`);
+    check('карточка «Навыки за 30 дней»: использовались, без использования, не найдены', /Навыки за 30 дней/.test(qualText) && /агент: 5 · вручную: 2 · чатов: 4/.test(qualText) && /Без использования: grilling, to-mr/.test(qualText) && /нет в каталоге/.test(qualText), qualText);
+    check('запрос за 30 дней по папке проекта', skillUsageCalls.some((p) => p.days === 30), JSON.stringify(skillUsageCalls));
+    qual.destroy();
 
     console.log('\n[50] Repowise: MCP-сервер и перезапуск (F13, ADR 0088)');
     await storeUi(`document.querySelector('[data-act=storage-tab][data-tab=repowise]')?.click()`);

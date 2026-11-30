@@ -77,6 +77,37 @@ check('панели не перекрываются', (() => {
   return boxes.every((a, i) => boxes.every((b, j) => i === j || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
 })());
 check('id панелей уникальны', new Set(dash.panels.map((p) => p.id)).size === dash.panels.length);
+check('строка MAI Ship: короткие серии джоб — last_over_time, не increase', dash.panels.filter((p) => (p.targets || []).some((x) => /mai_ship_/.test(x.expr))).every((p) => p.targets.every((x) => !/increase\(mai_ship/.test(x.expr) && /last_over_time\(mai_ship/.test(x.expr))));
+
+console.log('[4a] навыки (E1.12)');
+{
+  const k = createMetrics();
+  k.fromSpan('agent.tool', { attributes: { 'agent.tool': 'load_skill', 'agent.tool.class': 'read', 'agent.skill': 'tdd', 'agent.tool.ok': true } });
+  k.fromSpan('agent.tool', { attributes: { 'agent.tool': 'load_skill', 'agent.tool.class': 'read', 'agent.skill': 'old', 'agent.tool.ok': false } });
+  k.fromSpan('agent.tool', { attributes: { 'agent.tool': 'read_file', 'agent.tool.class': 'read' } });
+  const loads = k.series().filter((x) => x.name === 'mai_skill_loads');
+  check('загрузки навыков по имени и исходу; прочие инструменты — нет', loads.length === 2 && loads.some((x) => x.labels.skill === 'tdd' && x.labels.ok === 'true') && loads.some((x) => x.labels.skill === 'old' && x.labels.ok === 'false'), JSON.stringify(loads));
+}
+
+console.log('[5] MAI Ship (E3.G1)');
+{
+  const s = createMetrics();
+  s.fromSpan('ship.mr', { attributes: { 'ship.mr.state': 'merged', 'ship.lead_time_s': 7200, 'ship.without_human': true, 'ship.cost_usd': '0.42', 'ship.revert': false, 'ship.escalated': false } });
+  s.fromSpan('ship.mr', { attributes: { 'ship.mr.state': 'merged', 'ship.lead_time_s': 3600, 'ship.without_human': false, 'ship.revert': true, 'ship.escalated': true } });
+  s.fromSpan('ship.mr', { attributes: { 'ship.mr.state': 'closed', 'ship.escalated': false } });
+  s.fromSpan('ship.approve', { attributes: { 'ship.decision': 'require_human', 'ship.action': 'needs_human' } });
+  s.fromSpan('ship.approve', { attributes: { 'ship.status': 'skipped' } });
+  s.fromSpan('ship.review', { attributes: { 'ship.status': 'done', 'ship.findings': 5, 'ship.findings.blocking': 2 } });
+  s.fromSpan('ship.steward', { attributes: { 'ship.status': 'fixed' } });
+  const g = (name, labels = {}) => s.series().filter((x) => x.name === name && Object.entries(labels).every(([k, v]) => x.labels[k] === v)).reduce((n, x) => n + x.value, 0);
+  check('MR: влито без человека и с человеком, закрыт', g('mai_ship_mrs', { outcome: 'merged', human: 'false' }) === 1 && g('mai_ship_mrs', { outcome: 'merged', human: 'true' }) === 1 && g('mai_ship_mrs', { outcome: 'closed', human: 'unknown' }) === 1);
+  check('lead time — сумма влитых, стоимость, revert, эскалации', g('mai_ship_lead_time_seconds') === 10800 && g('mai_ship_cost_usd') === 0.42 && g('mai_ship_reverts') === 1 && g('mai_ship_escalations') === 1);
+  check('решения approver\'а; пропуск без решения не считается', g('mai_ship_decisions', { decision: 'require_human', action: 'needs_human' }) === 1 && g('mai_ship_decisions') === 1);
+  check('ревью: прогон и находки по уровню; steward', g('mai_ship_review_runs', { status: 'done' }) === 1 && g('mai_ship_review_findings', { severity: 'blocking' }) === 2 && g('mai_ship_review_findings', { severity: 'other' }) === 3 && g('mai_ship_steward_runs', { status: 'fixed' }) === 1);
+  const otlp2 = s.toOtlp({ attributes: [] });
+  const point = (n) => otlp2.resourceMetrics[0].scopeMetrics[0].metrics.find((x) => x.name === n).sum.dataPoints[0];
+  check('lead time и стоимость Ship — asDouble', typeof point('mai_ship_lead_time_seconds').asDouble === 'number' && typeof point('mai_ship_cost_usd').asDouble === 'number');
+}
 
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

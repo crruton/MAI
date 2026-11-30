@@ -147,3 +147,5 @@ ADR фиксируют решения, которые дорого менять:
 | [0129](0129-ship-lokalnyj-steward.md) | MAI Ship: локальный steward в чате MAI | accepted | 2026-11-30 |
 | [0130](0130-ship-trace-na-mr.md) | MAI Ship: один trace на MR | accepted | 2026-12-01 |
 | [0131](0131-kontekst-dlinnogo-hoda.md) | Контекст длинного хода: компакция внутри хода и закреплённая задача | accepted | 2026-12-01 |
+| [0132](0132-ship-etalon-revyuera.md) | MAI Ship: эталонный набор ревьюера из истории репозитория | accepted | 2026-12-01 |
+| [0133](0133-ispolzovanie-navykov.md) | Использование навыков: локальная сводка и метрика OTel | accepted | 2026-12-01 |

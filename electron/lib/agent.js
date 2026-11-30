@@ -1315,7 +1315,9 @@ async function runAgentInner({
             },
           };
           // Спан инструмента (F22): класс, решение PolicyEngine, подтверждение, время.
-          const toolSpan = tracer.start('agent.tool', { 'agent.tool': entry.name, 'agent.tool.class': entry.cls, 'agent.tool.source': entry.source }, runSpan);
+          // Имя навыка — для метрик использования навыков (E1.12); файл навыка — не загрузка.
+          const skillName = entry.name === 'load_skill' && !args?.file ? String(args?.name || '').toLowerCase().slice(0, 80) : '';
+          const toolSpan = tracer.start('agent.tool', { 'agent.tool': entry.name, 'agent.tool.class': entry.cls, 'agent.tool.source': entry.source, ...(skillName ? { 'agent.skill': skillName } : {}) }, runSpan);
           callCtx.span = toolSpan;
           try {
             outcome = await runToolCall({ entry, args, ctx: callCtx, policy: policyCtx, approve, audit, hooks });

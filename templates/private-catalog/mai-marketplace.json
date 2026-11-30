@@ -1,0 +1,12 @@
+{
+  "name": "org-private",
+  "description": "Приватный каталог навыков организации для MAI Code (шаблон E1.13, ADR 0111)",
+  "packages": [
+    {
+      "name": "org-example",
+      "version": "1.0.0",
+      "description": "Пример организационного навыка: внутренние адреса, трекер, контакты — то, что не идёт в публичный каталог.",
+      "source": "catalog/org-example"
+    }
+  ]
+}

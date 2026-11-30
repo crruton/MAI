@@ -79,6 +79,7 @@ check('ключа нет — свой trace без родителя', sent2.leng
 
 console.log('[5] сквозной прогон mai ship: review и trace в одном trace');
 const spans = [];
+const metricBatches = [];
 const mr = { iid: 7, project_id: 1, source_project_id: 1, target_project_id: 1, state: 'opened', source_branch: 'ship/fix', target_branch: 'main', references: { full: 'group/app!7' }, web_url: 'http://gl/group/app/-/merge_requests/7', created_at: '2026-12-01T10:00:00Z', labels: [], sha: 'abc' };
 const server = http.createServer((req, res) => {
   let body = '';
@@ -96,7 +97,13 @@ const server = http.createServer((req, res) => {
       }
       return json({});
     }
+    if (u.startsWith('/v1/metrics')) {
+      metricBatches.push(JSON.parse(body));
+      return json({});
+    }
     if (u.startsWith('/v1/')) return json({});
+    if (/\/merge_requests\/7\/notes/.test(u)) return json(/page=1/.test(u) ? [{ body: '<!-- mai-ship:decision {"v":1,"sha":"abc","decision":"approve","mode":"enforce","at":"2026-12-01T11:00:00Z"} -->' }] : []);
+    if (/\/merge_requests\/7\/approvals/.test(u)) return json({ approved_by: [{ user: { username: 'mai-ship-approver' } }] });
     if (/\/repository\/commits\/merge123\/merge_requests/.test(u)) return json([{ ...mr, state: 'merged', merged_at: '2026-12-01T12:00:00Z', merge_commit_sha: 'merge123' }, { ...mr, iid: 3, state: 'merged', merge_commit_sha: 'other' }]);
     if (/\/repository\/commits\/[^/]+\/merge_requests/.test(u)) return json([]);
     if (/\/merge_requests\/7(\?|$)/.test(u)) return json(mr);
@@ -126,11 +133,17 @@ check('review: trace MR, родитель — корень, сервис mai-shi
 check('review: статус и pipeline в атрибутах', review && review.attributes.some((a) => a.key === 'ship.status' && a.value.stringValue === 'skipped') && review.attributes.some((a) => a.key === 'ci.pipeline.id'));
 r = await runCli(['trace', '--project', '1'], { CI_COMMIT_SHA: 'not-a-merge' });
 check('trace: обычный коммит — пропуск без спанов', r.code === 0 && /не merge-коммит/.test(r.out) && !spans.some((s) => s.name === 'ship.mr'), r.out);
-r = await runCli(['trace', '--project', '1'], { CI_COMMIT_SHA: 'merge123' });
+r = await runCli(['trace', '--project', '1'], { CI_COMMIT_SHA: 'merge123', CI_JOB_ID: '555' });
 const roots = spans.filter((s) => s.name === 'ship.mr');
 const hostKey = mrTraceIds(`127.0.0.1/group/app#ship/fix`);
 check('trace: корень только у MR этого merge-коммита', r.code === 0 && roots.length === 1 && /!7/.test(r.out) && !/!3/.test(r.out), r.out);
 check('trace: корень с id из ключа MR', roots[0] && roots[0].traceId === hostKey.traceId && roots[0].spanId === hostKey.rootSpanId && !roots[0].parentSpanId, JSON.stringify(roots[0]));
+const rattr = (k) => roots[0]?.attributes.find((a) => a.key === k)?.value;
+check('корень: lead time и факты MR (E3.G1)', rattr('ship.lead_time_s')?.intValue === '7200' && rattr('ship.mr.state')?.stringValue === 'merged', JSON.stringify(roots[0]?.attributes));
+const shipMetric = metricBatches.flatMap((b) => b.resourceMetrics.map((rm) => ({ res: rm.resource.attributes, ms: rm.scopeMetrics.flatMap((s) => s.metrics) }))).find((x) => x.ms.some((m) => m.name === 'mai_ship_mrs'));
+check('метрики Ship ушли до выхода, экземпляр — джоба CI', shipMetric && shipMetric.res.some((a) => a.key === 'service.instance.id' && a.value.stringValue === 'ci-job-555'), JSON.stringify(metricBatches).slice(0, 300));
+const mrsPoint = shipMetric?.ms.find((m) => m.name === 'mai_ship_mrs')?.sum.dataPoints[0];
+check('влит без человека: approve в enforce, апрув только бота', mrsPoint && mrsPoint.attributes.some((a) => a.key === 'human' && a.value.stringValue === 'false'), JSON.stringify(mrsPoint));
 r = await runCli(['trace', '--project', '1', '--mr', '7', '--print-id']);
 check('--print-id: печатает traceId и не отправляет', r.code === 0 && r.out.includes(hostKey.traceId) && spans.filter((s) => s.name === 'ship.mr').length === 1, r.out);
 const before = spans.length;

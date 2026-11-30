@@ -515,3 +515,7 @@ table.grid td .mono { font-size: 11.5px; }
 .puml-svg { overflow: auto; background: #ffffff; border-radius: 8px; padding: 10px; }
 .puml-svg svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .fallback .puml-svg { margin: 8px 0; }
+
+/* Использование навыков на доске «Качество» (E1.12) */
+.skill-usage { margin-top: 14px; }
+.skill-usage .skill-dead { margin: 10px 0 0; }

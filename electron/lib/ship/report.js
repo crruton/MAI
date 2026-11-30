@@ -123,25 +123,31 @@ export async function collectDecisions(gitlab, project, { days = 30, now = Date.
     self = '';
   }
   const out = [];
-  for (const mr of mrs) {
-    const notes = await gitlab.getNotes(project, mr.iid);
-    let decision = null;
-    for (const note of notes) {
-      const d = parseDecision(note.body);
-      if (d && (!decision || String(d.at) > String(decision.at))) decision = d;
-    }
-    let humanApprovals = null;
-    if (mr.state === 'merged' && gitlab.getApprovals) {
-      try {
-        const a = await gitlab.getApprovals(project, mr.iid);
-        humanApprovals = (a?.approved_by || []).map((x) => x?.user?.username).filter((u) => u && u !== botUsername && u !== self).length;
-      } catch {
-        humanApprovals = null;
-      }
-    }
-    out.push({ mr, decision, humanApprovals, cost: mrCost(notes) });
-  }
+  for (const mr of mrs) out.push(await mrEntry(gitlab, project, mr, { botUsername, self }));
   return out;
+}
+
+/**
+ * Факты одного MR: последнее решение approver'а, число апрувов людей (только у влитых),
+ * расход моделей. Общая часть отчёта и корня trace `ship.mr` (E3.G1, E3.G3).
+ */
+export async function mrEntry(gitlab, project, mr, { botUsername = 'mai-ship-approver', self = '' } = {}) {
+  const notes = await gitlab.getNotes(project, mr.iid);
+  let decision = null;
+  for (const note of notes) {
+    const d = parseDecision(note.body);
+    if (d && (!decision || String(d.at) > String(decision.at))) decision = d;
+  }
+  let humanApprovals = null;
+  if (mr.state === 'merged' && gitlab.getApprovals) {
+    try {
+      const a = await gitlab.getApprovals(project, mr.iid);
+      humanApprovals = (a?.approved_by || []).map((x) => x?.user?.username).filter((u) => u && u !== botUsername && u !== self).length;
+    } catch {
+      humanApprovals = null;
+    }
+  }
+  return { mr, decision, humanApprovals, cost: mrCost(notes) };
 }
 
 /** Расход по MR: всего, число MR с расходом, медиана на MR. */

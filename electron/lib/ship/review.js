@@ -164,6 +164,27 @@ function summaryBody(findings, sha, lenses, dropped) {
  * @param {{ gitlab, project, iid, ask?: (system, user) => Promise<string>,
  *           makeModel?: (shipCfg) => ask, env?: object, dryRun?: boolean }} options
  */
+/**
+ * Ядро ревью без GitLab (E3.D5): направления → находки на добавленных строках → склейка →
+ * состязательная проверка. `diffs` — в формате GitLab (`new_path`, `diff`). Его же гоняет
+ * эталонный набор `scripts/ship-review-eval.mjs`.
+ */
+export async function reviewDiff({ ask, diffs, agents = '', lenses = lensesFor({}) }) {
+  const context = `AGENTS.md проекта:\n<agents>\n${String(agents).slice(0, 20_000)}\n</agents>\n\n<diff>\n${diffText(diffs)}\n</diff>`;
+  const valid = addedLines(diffs);
+  const found = [];
+  for (const lens of lenses) found.push(...parseFindings(await ask(FIND_PROMPT(lens), context), lens));
+  // Только на добавленные строки diff: иначе обсуждение не повесить и находка — не про этот MR.
+  const placed = found.filter((f) => valid.get(f.file)?.has(f.line));
+  const unique = mergeFindings(placed).slice(0, MAX_FINDINGS);
+  const confirmed = [];
+  for (const f of unique) {
+    const verdict = await ask(VERIFY_PROMPT, `Находка: ${JSON.stringify({ file: f.file, line: f.line, severity: f.severity, title: f.title, detail: f.detail })}\n\n${context}`);
+    if (verdictValid(verdict)) confirmed.push(f);
+  }
+  return { found, confirmed, dropped: found.length - confirmed.length };
+}
+
 export async function runReview({ gitlab, project, iid, ask = null, makeModel = null, env = {}, dryRun = false }) {
   const mr = await gitlab.getMr(project, iid);
   if (mr.state !== 'opened') return { status: 'skipped', reason: `MR в состоянии ${mr.state}` };
@@ -197,21 +218,8 @@ export async function runReview({ gitlab, project, iid, ask = null, makeModel = 
 
   const diffs = await gitlab.getDiffs(project, iid);
   const agents = (await gitlab.getFile(project, 'AGENTS.md', mr.target_branch)) || '';
-  const context = `AGENTS.md проекта:\n<agents>\n${agents.slice(0, 20_000)}\n</agents>\n\n<diff>\n${diffText(diffs)}\n</diff>`;
-  const valid = addedLines(diffs);
   const lenses = lensesFor(shipCfg.review);
-
-  const found = [];
-  for (const lens of lenses) found.push(...parseFindings(await ask(FIND_PROMPT(lens), context), lens));
-  // Только на добавленные строки diff: иначе обсуждение не повесить и находка — не про этот MR.
-  const placed = found.filter((f) => valid.get(f.file)?.has(f.line));
-  const unique = mergeFindings(placed).slice(0, MAX_FINDINGS);
-  const confirmed = [];
-  for (const f of unique) {
-    const verdict = await ask(VERIFY_PROMPT, `Находка: ${JSON.stringify({ file: f.file, line: f.line, severity: f.severity, title: f.title, detail: f.detail })}\n\n${context}`);
-    if (verdictValid(verdict)) confirmed.push(f);
-  }
-  const dropped = found.length - confirmed.length;
+  const { confirmed, dropped } = await reviewDiff({ ask, diffs, agents, lenses });
   const summary = summaryBody(confirmed, mr.sha, lenses, dropped);
   if (dryRun) return { status: 'planned', findings: confirmed, dropped, summary };
 

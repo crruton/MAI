@@ -1,0 +1,7 @@
+{
+  "name": "org-example",
+  "version": "1.0.0",
+  "description": "Пример организационного навыка: внутренние адреса, трекер, контакты — то, что не идёт в публичный каталог.",
+  "owner": "platform-team",
+  "license": "UNLICENSED"
+}
