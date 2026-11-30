@@ -332,6 +332,9 @@
 
 ### Changed
 
+- Память проекта: убран противоречивый урок про `--build` в `infra/docker-compose.yml` (две
+  записи говорили разное) и записан урок о том, что `.mai-code` живёт в папке проекта, а не в
+  `%APPDATA%`.
 - Схемы досок — PlantUML вместо Mermaid (ADR 0127): C1–C3 и deployment в нотации C4-PlantUML,
   sequence, ER и классы — родные диаграммы PlantUML. Рисует main-процесс через Java и `plantuml.jar`
   (`-pipe`, профиль SANDBOX, кэш) или сервер PlantUML команды; экспорт SVG/PNG — тем же рендером.
