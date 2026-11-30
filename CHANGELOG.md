@@ -10,6 +10,10 @@
 
 ### Added
 
+- Память проекта в git (E2.9, ADR 0134): MAI ставит в `.gitattributes` правило
+  `.mai-code/memory.md merge=union` — слияние веток сохраняет записи обеих сторон; конфликт с
+  маркерами MAI разбирает при чтении (без мусора в промпте), повторы записей убирает.
+  `memory-merge.js`, тест `test-memory-merge` (13) на настоящем git.
 - Шаблон приватного каталога навыков (E1.13, ADR 0111): `templates/private-catalog/` — индекс,
   пример пакета, политика, CI для GitLab и GitHub; CLI `scripts/catalog-check.mjs <папка>`
   проверяет любой каталог того же формата. Тест `test-private-catalog` (12): MAI подключает

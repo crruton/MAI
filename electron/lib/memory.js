@@ -18,6 +18,7 @@ export const MEMORY_SCOPES = ['project', 'global'];
 
 export { MEMORY_LIMITS, memoryForPrompt } from './memory-limits.js';
 import { MEMORY_LIMITS } from './memory-limits.js';
+import { ensureMergeRule } from './memory-merge.js';
 
 const TITLES = {
   project: 'Память проекта',
@@ -67,6 +68,14 @@ export function saveMemory(projectDir, { scope, content, note = '' }) {
   const text = String(content ?? '');
 
   writeMemory(file, text);
+  // Память проекта живёт в git (E2.9): правило union в .gitattributes — слияние без потери записей.
+  if (scope === 'project') {
+    try {
+      ensureMergeRule(projectDir);
+    } catch {
+      /* без правила память всё равно сохраняется; конфликт разберёт cleanMemory */
+    }
+  }
   const result = writeArtifact(projectDir, {
     id: memoryArtifactId(scope),
     kind: 'memory',

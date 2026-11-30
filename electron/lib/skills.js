@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataDir } from './config.js';
 import { removeTree } from './remove-tree.js';
+import { cleanMemory, hasConflict } from './memory-merge.js';
 
 function parseFrontmatter(raw) {
   const text = String(raw || '').replace(/^\uFEFF/, '');
@@ -231,7 +232,10 @@ export function readMemory(projectDir) {
   const files = memoryFiles(projectDir);
   const result = { project: '', global: '', ...files };
   try {
-    result.project = fs.readFileSync(files.projectFile, 'utf8');
+    // Память проекта в git (E2.9): маркеры конфликта разбираются, записи обеих сторон остаются.
+    const raw = fs.readFileSync(files.projectFile, 'utf8');
+    result.projectConflict = hasConflict(raw);
+    result.project = cleanMemory(raw);
   } catch {
     result.project = '';
   }

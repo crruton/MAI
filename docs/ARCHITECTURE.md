@@ -640,6 +640,10 @@ chat.completions, отказ шлюза → `cacheSupported = false`);
 `skill-conflicts.js` — `uniqueSkills` (промпт агента), `skillConflicts`
 (`packageSkillWarnings` в main при установке).
 
+ADR 0134: `memory-merge.js` — `ensureMergeRule(dir)` (`.mai-code/memory.md merge=union` в
+`.gitattributes`, из `saveMemory` для project), `resolveConflicts`, `dedupeEntries`, `cleanMemory`
+(в `readMemory`: память проекта без маркеров, флаг `projectConflict`).
+
 ### Ноутбуки, диагностика, отложенные инструменты
 
 ADR 0079. `tools/notebook.js` — `renderNotebook` (в `read_file` для

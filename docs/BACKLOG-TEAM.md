@@ -61,6 +61,7 @@
 | 01.12.2026 | E3.D5: эталонный набор ревьюера — 30 кейсов из истории, recall/precision в CI | ADR 0132, `ship/review-eval.js`, `evals/ship-review/cases.json`, `test-ship-review-eval` (17), смоук на `qwen2.5-coder:3b` | SZZ по словам в сообщении шумел (фичи с «fix» в тексте) — сигнал взят из CHANGELOG Fixed (29 из 30); числа на модели шлюза не сняты: ключа нет |
 | 01.12.2026 | E1.12: использование навыков — доска «Качество» и метрика OTel | ADR 0133, `skill-usage.js`, IPC `skills:usage`, `test-skill-usage` (11), `test-metrics` (27), UI-тест (348) | — |
 | 01.12.2026 | E1.13: шаблон приватного каталога навыков | `templates/private-catalog/`, `scripts/catalog-check.mjs`, `test-private-catalog` (12) | — |
+| 01.12.2026 | E2.9: память проекта в git — слияние без потери записей | ADR 0134, `memory-merge.js`, `test-memory-merge` (13) | маркеры конфликта уходили в системный промпт агента |
 | 26.11.2026 | прогон `npm test` | — | вне этой работы: `test-web` и `test-local-models` иногда падают на выходе (`UV_HANDLE_CLOSING`, Node 24.19 на Windows); `test-shell` падает, если на машине установлен `repowise`. Оба дефекта есть на чистом `dev` — пункт Q8 |
 
 ---
@@ -219,7 +220,7 @@
 | E2.6 | MAI как runtime Multica: задача squad'а выполняется `mai -p` (ADR 0077) | P2 | 5 | issue из Multica выполняется MAI без окна | E2.3 |
 | E2.7 ✓ | Атрибуция: коммиты, MR, issue несут пользователя Keycloak и модель агента (трейлер `Agent-Model`, ADR 0110) | P1 | 2 | у каждого действия агента есть человек и модель | — |
 | E2.8 ✓ | Матрица прав по ролям Keycloak (developer, lead, admin) и её тесты | P1 | 3 | тест на каждую опасную IPC | — |
-| E2.9 | Общая память проекта в git с правилом слияния | P2 | 2 | конфликт памяти не теряет записи | — |
+| E2.9 ✓ | Общая память проекта в git с правилом слияния | P2 | 2 | конфликт памяти не теряет записи | — |
 | E2.10 | Кроссплатформа (macOS, Linux) | P3 | 5 | CI macOS и Linux зелёный | — |
 
 ## E3. MAI Ship: декомпозиция Claude Ship под GitLab (П3)
