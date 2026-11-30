@@ -18,5 +18,14 @@ npm run eval -- --tasks fix-bug,csv-summary --profiles мои-профили.jso
 - `profiles.json` — профили: модель, режим, правила `allow`.
 - Отчёт — `evals/reports/eval-<время>.md` и `.json` (в git не попадают).
 
+## Ревьюер MAI Ship
+
+`ship-review/cases.json` — 30 кейсов с дефектами из истории репозитория (E3.D5, ADR 0132).
+
+```bash
+node scripts/ship-review-eval-mine.mjs --ref dev        # пересобрать набор (нужна полная история)
+SHIP_REVIEWER_BASE_URL=… SHIP_REVIEWER_API_KEY=… SHIP_REVIEWER_MODEL=… \n  node scripts/ship-review-eval.mjs --limit 30 --out report.md
+```
+
 Прогон идёт через `mai -p` — с ключами и настройками приложения — и стоит
 денег: каждая задача — настоящий запрос к модели.

@@ -10,6 +10,12 @@
 
 ### Added
 
+- MAI Ship: эталонный набор ревьюера (E3.D5, ADR 0132) — 30 кейсов с известными дефектами из
+  истории репозитория (SZZ: пункты CHANGELOG Fixed → `git blame` → коммит, внёсший дефект),
+  `evals/ship-review/cases.json`; сбор `scripts/ship-review-eval-mine.mjs`, прогон
+  `scripts/ship-review-eval.mjs` (recall, precision, recall до проверки) и workflow
+  `ship-review-eval` при изменении ревьюера. Ядро ревью — `reviewDiff`. Тест
+  `test-ship-review-eval` (17).
 - MAI Ship: метрики потока в Grafana (E3.G1) — счётчики `mai_ship_*` из спанов trace MR (влито,
   без человека, lead time, стоимость на MR, revert, эскалации, решения approver'а, ревью,
   steward) и строка «MAI Ship» дашборда. Корень `ship.mr` несёт факты MR (`report.mrEntry`);

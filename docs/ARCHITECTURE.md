@@ -417,6 +417,12 @@ ADR 0120. `ship/review.js` — `runReview` (контекст, `lensesFor`, на�
 метка `ship::blocking`), `createReviewModel`. В `ship/approve.js` — `pipelineStatusFromJobs`:
 статус своего pipeline без джоб `ship:*`. В `ship/gitlab.js` — discussions и джобы pipeline.
 
+Эталонный набор (ADR 0132): ядро ревью — `reviewDiff({ ask, diffs, agents, lenses })`;
+`ship/review-eval.js` — `validateCases`, `scoreCase` (файл и ±3 строки), `runEval`, `summarize`,
+`formatEval`. Набор `evals/ship-review/cases.json` собирает `scripts/ship-review-eval-mine.mjs`
+(SZZ от пунктов CHANGELOG Fixed), прогон — `scripts/ship-review-eval.mjs`, CI — workflow
+`ship-review-eval`.
+
 ### MAI Ship: журнал и согласие
 
 ADR 0121. `ship/report.js` — `decisionRecord`, `decisionMarker`, `parseDecision`, `humanOutcome`,
