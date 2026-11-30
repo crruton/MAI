@@ -11,6 +11,7 @@ import { createSecretFilter } from '../secret-filter.js';
 import { diffText, upsertNote } from './gitlab.js';
 import { budgetState, costLine, createMeter } from './cost.js';
 import { SHIP_FILE } from './approve.js';
+import { shipOff } from './kill-switch.js';
 
 export const LENSES = {
   correctness: 'корректность: логические ошибки, граничные случаи, обработка ошибок, гонки',
@@ -175,9 +176,8 @@ export async function runReview({ gitlab, project, iid, ask = null, makeModel = 
     return { status: 'error', reason: `${SHIP_FILE}: ${String(err.message).split('\n')[0]}` };
   }
   const labels = Array.isArray(mr.labels) ? mr.labels : [];
-  if (String(env.MAI_SHIP_DISABLED || '').toLowerCase() === 'true' || shipCfg.enabled === false || labels.includes('ship::paused')) {
-    return { status: 'skipped', reason: 'Ship выключен' };
-  }
+  const off = shipOff({ env, shipCfg, labels });
+  if (off.off) return { status: 'skipped', reason: off.reason };
   if (shipCfg.review?.skip_draft && (mr.draft || mr.work_in_progress)) return { status: 'skipped', reason: 'MR в Draft' };
   // Бюджет (E3.B4): исчерпан — модель не зовём, зовём человека.
   const budget = shipCfg.budget || {};

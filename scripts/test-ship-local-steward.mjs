@@ -45,12 +45,16 @@ check('только открытые blocking', f.length === 1 && f[0].discussio
 console.log('[3] сбор через glab');
 const seen = [];
 const mrJson = (iid, over = {}) => ({ iid, title: 'Фича', state: 'opened', web_url: `https://gitlab.example/g/app/-/merge_requests/${iid}`, source_branch: 'ship/b', target_branch: 'main', sha: 'abcdef1234567890', source_project_id: 1, target_project_id: 1, head_pipeline: { id: 77, status: 'failed', sha: 'abcdef1234567890', web_url: 'https://gitlab.example/p/77' }, ...over });
-function makeExec({ mr = mrJson(5), open = [{ iid: 5, source_branch: 'ship/b', head_pipeline: { status: 'failed' } }], discussions = disc } = {}) {
+function makeExec({ mr = mrJson(5), open = [{ iid: 5, source_branch: 'ship/b', head_pipeline: { status: 'failed' } }], discussions = disc, shipYaml = null } = {}) {
   return async (args) => {
     const p = args[3];
     seen.push(p);
     const json = (x) => ({ stdout: JSON.stringify(x) });
     if (p === 'projects/:id') return json({ id: 42 });
+    if (/repository\/files\//.test(p)) {
+      if (shipYaml == null) throw Object.assign(new Error('glab: 404 Not Found'), { stderr: 'HTTP 404' });
+      return { stdout: shipYaml };
+    }
     if (p.startsWith('projects/42/merge_requests?state=opened')) return json(open);
     if (/merge_requests\/\d+$/.test(p)) return json(mr);
     if (/pipelines\/77\/jobs/.test(p))
@@ -83,6 +87,19 @@ data = await collectRedCi({ cwd: '.', iid: 5, exec: makeExec({ mr: mrJson(5, { s
 check('слитый MR — ошибка', /не открыт/.test(data.error || ''));
 data = await collectRedCi({ cwd: '.', branch: 'ship/x', exec: makeExec({ open: [{ iid: 3, source_branch: 'ship/a', head_pipeline: { status: 'success' } }] }) });
 check('нет подходящего MR — ошибка с веткой', /ship\/x/.test(data.error || ''), JSON.stringify(data));
+
+console.log('[3a] kill-switch (E3.B5)');
+seen.length = 0;
+data = await collectRedCi({ cwd: '.', iid: 5, exec: makeExec({ mr: mrJson(5, { labels: ['ship::paused'] }) }) });
+check('метка ship::paused — не чиним, подсказка @mai resume', /ship::paused/.test(data.error || '') && /@mai resume/.test(data.error), JSON.stringify(data));
+check('на паузе логи джоб не читаются', !seen.some((p) => /trace/.test(p)), seen.join(' '));
+check('ship.yaml читается из target branch', seen.some((p) => /repository\/files\/\.mai-code%2Fship\.yaml\/raw\?ref=main/.test(p)), seen.join(' '));
+data = await collectRedCi({ cwd: '.', iid: 5, exec: makeExec({ shipYaml: 'enabled: false\n' }) });
+check('enabled: false в ship.yaml — не чиним', /enabled: false/.test(data.error || '') && !/@mai resume/.test(data.error), JSON.stringify(data));
+data = await collectRedCi({ cwd: '.', iid: 5, exec: makeExec({ shipYaml: 'enabled: true\nsteward: { enabled: false }\n' }) });
+check('Ship включён — чиним (steward.enabled касается только облачного)', !data.error && data.jobs.length === 2, JSON.stringify(data).slice(0, 200));
+data = await collectRedCi({ cwd: '.', iid: 5, exec: makeExec({ shipYaml: 'enabled: [\n' }) });
+check('битый ship.yaml не мешает локальной починке', !data.error && data.jobs.length === 2, JSON.stringify(data).slice(0, 200));
 
 console.log('[4] задача агенту');
 data = await collectRedCi({ cwd: '.', branch: 'dev', exec: makeExec() });

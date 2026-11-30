@@ -23,6 +23,7 @@
 - [x] Добавить модуль `electron/lib/model-families.js` и проверку семейств. (E3.A3, E3.F2)
 - [x] Учитывать бюджет и выключатель в `evaluate`. (E3.B4, E3.B5)
 - [x] Считать затраты агентов на MR и на месяц. Читать `MAI_SHIP_DISABLED` в CI. (E3.B4, E3.B5)
+- [x] Свести выключатель в один модуль `ship/kill-switch.js`; учитывать его в локальном `/fix-ci`. (E3.B5)
 - [x] Добавить тест `scripts/test-ship-policy.mjs`: сценарии политики из `specs/ship/spec.md`, injection-кейсы. (E3.A6)
 - [x] Добавить шаблоны политик для типов репозиториев (навык `ship-setup`). (E3.B6)
 

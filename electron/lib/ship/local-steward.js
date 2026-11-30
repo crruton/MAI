@@ -9,6 +9,9 @@ import { execFile } from 'node:child_process';
 import { createGitlab } from './gitlab.js';
 import { glabFetch } from './mr-status.js';
 import { classifyFailure, blockingFindings } from './steward.js';
+import { parse as parseYaml } from 'yaml';
+import { SHIP_FILE } from './approve.js';
+import { shipOff } from './kill-switch.js';
 
 const MAX_TRACE = 4000;
 const MAX_JOBS = 5;
@@ -47,6 +50,16 @@ export async function collectRedCi({ cwd, iid = null, branch = '', exec } = {}) 
     full = await gitlab.getMr(project.id, picked.iid);
   }
   if (!full || full.state !== 'opened') return { error: `MR !${iid} не открыт` };
+  // Kill-switch (E3.B5): метка ship::paused и enabled: false в ship.yaml останавливают и
+  // локальный steward. Переменную MAI_SHIP_DISABLED из CI локально не прочитать.
+  let shipCfg = {};
+  try {
+    shipCfg = parseYaml(String((await gitlab.getFile(project.id, SHIP_FILE, full.target_branch)) || '')) || {};
+  } catch {
+    shipCfg = {};
+  }
+  const off = shipOff({ shipCfg, labels: full.labels || [] });
+  if (off.off) return { error: `MR !${full.iid}: ${off.reason}${off.source === 'label' ? ' — снимите метку или напишите в MR @mai resume' : ''}` };
   const head = full.head_pipeline || null;
   const mr = { iid: full.iid, title: full.title || '', url: full.web_url || '', branch: full.source_branch || '', target: full.target_branch || '', sha: full.sha || '', fork: Boolean(full.source_project_id && full.target_project_id && full.source_project_id !== full.target_project_id) };
   const pipeline = head ? { id: head.id, status: head.status || '', sha: head.sha || '', url: head.web_url || '' } : null;

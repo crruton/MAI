@@ -446,6 +446,10 @@ pipeline, логи, blocking-находки через `steward.blockingFindings
 `localStewardPrompt`. IPC `ship:localFix` (any, только чтение) → `boards.shipLocalFix`;
 `/fix-ci` и кнопка в карточке `/mr` отправляют задачу в текущий чат.
 
+Kill-switch (E3.B5): `ship/kill-switch.js` — `flagOn` (значения `MAI_SHIP_DISABLED`, те же, что в
+правиле CI-шаблона) и `shipOff({ env, shipCfg, labels, label })` → `{ off, source, reason }`.
+Зовут review, approve, steward (без метки: `@mai stop/resume` разбирает сам) и `collectRedCi`.
+
 ### MAI Ship: MR и задачи Multica
 
 ADR 0128. `ship/mr-issue.js` — `issueKeyFromMr`, `statusForMr`, `planIssueSync` (только шаги

@@ -11,6 +11,7 @@ import { globToRegExp } from '../tools/fs.js';
 import { upsertNote } from './gitlab.js';
 import { budgetState, costLine, costMarker, createMeter } from './cost.js';
 import { SHIP_FILE, POLICY_FILE, LABELS } from './approve.js';
+import { shipOff } from './kill-switch.js';
 
 export const ROUND_MARKER = '<!-- mai-ship:steward-round -->';
 export const RETRY_MARKER = (sha, job) => `<!-- mai-ship:steward-retry:${String(sha).slice(0, 12)}:${job} -->`;
@@ -151,7 +152,9 @@ export async function runSteward({ gitlab, project, iid, git, runAgentTask, mode
   if (shipText == null) return { status: 'skipped', reason: `нет ${SHIP_FILE} в ${target}` };
   const shipCfg = parseYaml(shipText) || {};
   const policy = parseYaml((await gitlab.getFile(project, POLICY_FILE, target)) || '') || {};
-  if (String(env.MAI_SHIP_DISABLED || '').toLowerCase() === 'true' || shipCfg.enabled === false) return { status: 'skipped', reason: 'Ship выключен' };
+  // Метку ship::paused steward разбирает сам ниже: @mai resume снимает паузу.
+  const off = shipOff({ env, shipCfg, label: false });
+  if (off.off) return { status: 'skipped', reason: off.reason };
   if (shipCfg.steward?.enabled !== true) return { status: 'skipped', reason: 'steward выключен (steward.enabled)' };
   if (mr.source_project_id && mr.target_project_id && mr.source_project_id !== mr.target_project_id) return { status: 'skipped', reason: 'MR из форка: push в чужой репозиторий steward не делает' };
 

@@ -10,6 +10,12 @@
 
 ### Added
 
+- MAI Ship: kill-switch в одном модуле `ship/kill-switch.js` (E3.B5) для ревьюера, approver'а,
+  steward и локального `/fix-ci`. `MAI_SHIP_DISABLED` принимает `true`, `1`, `yes`, `on` без учёта
+  регистра — и в коде, и в правиле CI-шаблона (раньше только точное `"true"`); причина пропуска
+  называет источник (переменная, `ship.yaml`, метка). `/fix-ci` не берёт MR с меткой
+  `ship::paused` или при `enabled: false`, кнопки «Починить здесь» у такого MR нет. Тест
+  `test-ship-kill-switch` (26), `test-ship-local-steward` (33), UI-тест (345).
 - Локальный steward MAI Ship (E3.C3, ADR 0129): `/fix-ci [номер MR]` и кнопка «Починить здесь» в
   карточке `/mr` — MAI читает через glab упавшие джобы (хвосты логов без ANSI) и blocking-находки
   MR, агент чинит в этом же чате, проверяет, коммитит и пушит в ветку MR без force. Сбой раннера

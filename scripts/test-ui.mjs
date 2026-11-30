@@ -666,6 +666,7 @@ ipcMain.handle('ship:status', () => ({
   items: [
     { iid: 7, title: 'Миграция', url: 'https://gitlab.example/g/app/-/merge_requests/7', branch: 'ship/db', draft: true, author: 'dev', pipeline: 'failed', review: { findings: 3, open: 1, blocking: true }, steward: { rounds: 2 }, approver: { decision: 'require_human', mode: 'enforce', stale: false }, cost: { usd: 0.42 }, status: 'needs-human' },
     { iid: 8, title: 'Docs', url: 'https://gitlab.example/g/app/-/merge_requests/8', branch: 'ship/docs', draft: false, author: 'dev', pipeline: 'success', review: { findings: 0, open: 0, blocking: false }, steward: { rounds: 0 }, approver: null, cost: null, status: 'in-progress' },
+    { iid: 9, title: 'Пауза', url: 'https://gitlab.example/g/app/-/merge_requests/9', branch: 'ship/p', draft: false, author: 'dev', pipeline: 'failed', review: { findings: 1, open: 1, blocking: true }, steward: { rounds: 1 }, approver: null, cost: null, status: 'paused' },
   ],
 }));
 
@@ -985,7 +986,7 @@ app.whenReady().then(async () => {
     check('вкладки досок не тянут окно', boardBar.tabRegion === 'no-drag', JSON.stringify(boardBar));
     check('у панели досок есть отступ под кнопки окна', boardBar.paddingRight >= 16, JSON.stringify(boardBar));
     const shipCards = await win.webContents.executeJavaScript(`(() => [...document.querySelectorAll('.ship-card')].map((c) => c.innerText.replace(/\\s+/g, ' ').trim()))()`);
-    check('доска «Доставка»: карточки MR MAI Ship', shipCards.length === 2 && /нужен человек/.test(shipCards[0]) && /pipeline ✗/.test(shipCards[0]) && /blocking/.test(shipCards[0]) && /require_human/.test(shipCards[0]) && /\$0\.42/.test(shipCards[0]) && /ещё не оценил/.test(shipCards[1]), JSON.stringify(shipCards));
+    check('доска «Доставка»: карточки MR MAI Ship', shipCards.length === 3 && /пауза/.test(shipCards[2]) && /нужен человек/.test(shipCards[0]) && /pipeline ✗/.test(shipCards[0]) && /blocking/.test(shipCards[0]) && /require_human/.test(shipCards[0]) && /\$0\.42/.test(shipCards[0]) && /ещё не оценил/.test(shipCards[1]), JSON.stringify(shipCards));
     await win.webContents.executeJavaScript(`document.querySelector('[data-act=ship-sync-issues]')?.click()`);
     await new Promise((r) => setTimeout(r, 400));
     const syncToast = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.toast, #toast, .toasts > *')].map((n) => n.textContent).join(' | ')`);
@@ -1676,7 +1677,7 @@ app.whenReady().then(async () => {
     const feedKept = await win.webContents.executeJavaScript(`document.querySelectorAll('.ship-feed').length`);
     check('/mr: карточка не пропадает после ответа агента', feedKept === 1, String(feedKept));
     const fixBtns = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.ship-feed .ship-fix-btn')].length`);
-    check('/mr: «Починить здесь» — только у MR с красным CI или blocking-находкой', fixBtns === 1, String(fixBtns));
+    check('/mr: «Починить здесь» — только у MR с красным CI или blocking-находкой и не на паузе (E3.B5)', fixBtns === 1, String(fixBtns));
     await win.webContents.executeJavaScript(`document.querySelector('.ship-feed .ship-fix-btn')?.click()`);
     await new Promise((r) => setTimeout(r, 400));
     const fixStart = chatStarts.find((c) => /^\/fix-ci !7/.test(c.displayText || ''));

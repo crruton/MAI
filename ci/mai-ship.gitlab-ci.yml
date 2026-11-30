@@ -7,7 +7,9 @@
 #   GITLAB_TOKEN           токен бот-учётки mai-ship-approver: право апрува, без push
 #   SHIP_APPROVER_BASE_URL OpenAI-совместимый шлюз модели approver'а
 #   SHIP_APPROVER_API_KEY  ключ шлюза
-#   MAI_SHIP_DISABLED      "true" — выключить Ship в проекте
+#   MAI_SHIP_DISABLED      true/1/yes/on — kill-switch (E3.B5): на группе выключает Ship во всех
+#                          её проектах, на проекте — в проекте; действует со следующего pipeline.
+#                          Пауза одного MR — метка ship::paused (или @mai stop).
 # Настройки и политика — .mai-code/ship.yaml и .mai-code/approval-policy.yaml в target branch.
 #
 # Роли: ship:review (находки на строках diff, метка ship::blocking) и ship:approval.
@@ -27,7 +29,7 @@ variables:
   interruptible: true
   timeout: 15m
   rules:
-    - if: $MAI_SHIP_DISABLED == "true"
+    - if: $MAI_SHIP_DISABLED =~ /^(true|1|yes|on)$/i
       when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   before_script:

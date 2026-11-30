@@ -2094,7 +2094,7 @@ function shipStatusNode(message) {
           el('span', { class: 'ship-feed-title', text: ' ' + mr.title + (mr.draft ? ' · Draft' : '') }),
           el('span', { class: 'ship-badge ' + tone, text: label }),
           el('div', { class: 'ship-feed-facts', text: facts.join(' · ') }),
-          mr.status === 'red-ci' || (mr.review.open && mr.review.blocking)
+          mr.status !== 'paused' && (mr.status === 'red-ci' || (mr.review.open && mr.review.blocking))
             ? el('button', { class: 'btn ship-fix-btn', type: 'button', text: 'Починить здесь', title: 'Локальный steward: агент чинит CI и blocking-находки в этом чате (/fix-ci)', onclick: () => runLocalFix(String(mr.iid)) })
             : null,
         ]);

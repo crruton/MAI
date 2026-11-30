@@ -17,7 +17,7 @@
  *   SHIP_APPROVER_BASE_URL   OpenAI-совместимый шлюз для классификаторов
  *   SHIP_APPROVER_API_KEY    ключ шлюза
  *   SHIP_REVIEWER_BASE_URL   шлюз модели ревьюера (providers.reviewer), SHIP_REVIEWER_API_KEY — ключ
- *   MAI_SHIP_DISABLED=true   выключить Ship
+ *   MAI_SHIP_DISABLED=true   выключить Ship (true/1/yes/on; kill-switch E3.B5)
  *   MAI_SHIP_BOT_USERNAME    логин бота approver'а (по умолчанию mai-ship-approver)
  * Модель approver'а — providers.approver в .mai-code/ship.yaml target branch.
  * Код выхода: 0 — можно вливать или Ship только советует (observe), 1 — ошибка, 2 — заблокировано,
