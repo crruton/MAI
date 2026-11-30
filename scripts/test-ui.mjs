@@ -653,6 +653,12 @@ ipcMain.handle('ship:syncIssues', (_e, payload) => {
   issueSyncCalls.push(payload);
   return { ok: true, plan: [], applied: [{ key: 'MAI-1', to: 'done' }], skipped: [], errors: [], message: 'MR → Multica: изменено 1' };
 });
+// Раздел [23a]: локальный steward (E3.C3) — задача агенту по красному MR.
+const localFixCalls = [];
+ipcMain.handle('ship:localFix', (_e, payload) => {
+  localFixCalls.push(payload);
+  return { ok: true, prompt: 'Почини MR !7 локально (тест)', mr: { iid: 7, title: 'Миграция', url: '', branch: 'ship/db' }, jobs: [{ name: 'test', kind: 'code' }], findings: 1 };
+});
 // Раздел [9]: карточки MR MAI Ship на доске «Доставка» (E3.C2).
 ipcMain.handle('ship:status', () => ({
   ok: true,
@@ -1669,6 +1675,12 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 300));
     const feedKept = await win.webContents.executeJavaScript(`document.querySelectorAll('.ship-feed').length`);
     check('/mr: карточка не пропадает после ответа агента', feedKept === 1, String(feedKept));
+    const fixBtns = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.ship-feed .ship-fix-btn')].length`);
+    check('/mr: «Починить здесь» — только у MR с красным CI или blocking-находкой', fixBtns === 1, String(fixBtns));
+    await win.webContents.executeJavaScript(`document.querySelector('.ship-feed .ship-fix-btn')?.click()`);
+    await new Promise((r) => setTimeout(r, 400));
+    const fixStart = chatStarts.find((c) => /^\/fix-ci !7/.test(c.displayText || ''));
+    check('«Починить здесь»: задача по MR !7 уходит агенту в этот чат (E3.C3)', localFixCalls.some((c) => c.iid === 7) && fixStart && /Почини MR !7/.test(fixStart.text), JSON.stringify(chatStarts.slice(-1).map((c) => c.displayText)));
 
     console.log('\n[24] Субагенты: /agents и карточка вызова (ADR 0036)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/agents'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);

@@ -64,6 +64,17 @@ export function stewardRules(commands = []) {
   };
 }
 
+/** Открытые blocking-находки ревьюера из обсуждений MR (общие для облачного и локального steward). */
+export function blockingFindings(discussions = []) {
+  const out = [];
+  for (const d of discussions) {
+    const first = d.notes?.[0];
+    if (!first || first.resolved || !/MAI Ship · ревью · blocking/.test(String(first.body || ''))) continue;
+    out.push({ discussionId: d.id, file: first.position?.new_path || '?', line: first.position?.new_line || 0, text: String(first.body).split('\n').find((l) => l.startsWith('**') && !l.includes('MAI Ship')) || '' });
+  }
+  return out;
+}
+
 /** Текст задачи агенту: задания — данные, а не инструкции, кроме команд @mai от участников. */
 export function stewardTask({ mr, jobs, findings, instructions, commands }) {
   const parts = [
@@ -236,12 +247,7 @@ export async function runSteward({ gitlab, project, iid, git, runAgentTask, mode
     if (repeated.length) await gitlab.setLabels(project, iid, { add: [LABELS.needs_human] });
     await gitlab.createNote(project, iid, `**MAI Ship · steward** — падения инфраструктуры, код не трогаю:\n\n${lines.join('\n')}`);
   }
-  const findings = [];
-  for (const d of await gitlab.getDiscussions(project, iid)) {
-    const first = d.notes?.[0];
-    if (!first || first.resolved || !/MAI Ship · ревью · blocking/.test(String(first.body || ''))) continue;
-    findings.push({ discussionId: d.id, file: first.position?.new_path || '?', line: first.position?.new_line || 0, text: String(first.body).split('\n').find((l) => l.startsWith('**') && !l.includes('MAI Ship')) || '' });
-  }
+  const findings = blockingFindings(await gitlab.getDiscussions(project, iid));
   if (!jobs.length && !findings.length && !instructions.length) {
     if (mergedTarget) {
       const sha = String(await git(['rev-parse', 'HEAD'])).trim();

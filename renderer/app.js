@@ -2045,6 +2045,28 @@ async function showShipStatus() {
   renderAll();
 }
 
+/**
+ * /fix-ci [номер MR] [уточнение] (E3.C3, ADR 0129): локальный steward. MAI читает упавшие
+ * джобы и blocking-находки через glab, агент чинит в этом же чате и пушит в ветку MR.
+ */
+async function runLocalFix(args = '') {
+  const m = /^!?(\d+)\b\s*([\s\S]*)$/.exec(args.trim());
+  const iid = m ? Number(m[1]) : null;
+  const extra = m ? m[2].trim() : args.trim();
+  let res;
+  try {
+    res = await api.boards.shipLocalFix({ projectDir: state.projectDir, iid, args: extra });
+  } catch (err) {
+    res = { ok: false, error: err.message };
+  }
+  if (!res?.ok) {
+    toast('Локальный steward: ' + (res?.error || 'ошибка') + '. Нужен glab с входом в GitLab проекта.', 'err');
+    return;
+  }
+  const what = [res.jobs.length ? 'джоб ' + res.jobs.length : '', res.findings ? 'находок ' + res.findings : ''].filter(Boolean).join(', ');
+  await send({ text: res.prompt, display: '/fix-ci !' + res.mr.iid + (what ? ' · ' + what : '') + (extra ? ' ' + extra : '') });
+}
+
 function shipStatusNode(message) {
   const head = el('div', { class: 'review-head ship-feed-head' }, [
     el('span', { text: 'MAI Ship · merge requests' }),
@@ -2072,6 +2094,9 @@ function shipStatusNode(message) {
           el('span', { class: 'ship-feed-title', text: ' ' + mr.title + (mr.draft ? ' · Draft' : '') }),
           el('span', { class: 'ship-badge ' + tone, text: label }),
           el('div', { class: 'ship-feed-facts', text: facts.join(' · ') }),
+          mr.status === 'red-ci' || (mr.review.open && mr.review.blocking)
+            ? el('button', { class: 'btn ship-fix-btn', type: 'button', text: 'Починить здесь', title: 'Локальный steward: агент чинит CI и blocking-находки в этом чате (/fix-ci)', onclick: () => runLocalFix(String(mr.iid)) })
+            : null,
         ]);
       }),
     );
@@ -2495,6 +2520,10 @@ async function runSlash(text) {
     case 'mr':
       clear();
       await showShipStatus();
+      return;
+    case 'fix-ci':
+      clear();
+      await runLocalFix(args);
       return;
     case 'worktree':
       clear();
@@ -4015,7 +4044,7 @@ const suggest = { kind: '', items: [], index: 0, token: null, timer: null };
 const SLASH_GROUPS = {
   'Чат': ['compact', 'context', 'cost', 'clear', 'rename', 'fork', 'rewind', 'resume', 'export', 'import', 'help'],
   'Модель и режим': ['model', 'mode'],
-  'Git': ['commit', 'review', 'security-review', 'pr', 'ship', 'mr', 'worktree', 'signoff'],
+  'Git': ['commit', 'review', 'security-review', 'pr', 'ship', 'mr', 'fix-ci', 'worktree', 'signoff'],
   'Проект': ['init', 'memory', 'agents', 'hooks', 'permissions', 'trash', 'projects', 'onboarding'],
   'Подключения': ['connectors', 'packages', 'schedule'],
   'Обслуживание': ['updates', 'cleanup', 'privacy'],

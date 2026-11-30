@@ -53,6 +53,7 @@
 | 27.11.2026 | E3.D6: одна строка — одно обсуждение ревью | `ship/review.js` `mergeFindings`, `test-ship-review` (24) | — |
 | 27.11.2026 | E3.G1: метрики потока в отчёте (без стоимости) | `ship/report.js` `flowMetrics`, `test-ship-report` (25) | — |
 | 27.11.2026 | E3.E2–E4: steward — перезапуск при сбое инфраструктуры, слияние target, ответ в обсуждении | ADR 0122 (дополнение), `ship/steward.js`, `test-ship-steward` (28) | rebase отвергнут: нужен force-push; `on_failure` не запускает steward при одном лишь конфликте — записано в ограничения |
+| 30.11.2026 | E3.C3: локальный steward — `/fix-ci` и «Починить здесь» в `/mr` | ADR 0129, `ship/local-steward.js`, `test-ship-local-steward` (27), UI-тест (345) | `</log>` в логе CI закрыл бы блок данных — экранируется; живой GitLab не проверен |
 | 26.11.2026 | прогон `npm test` | — | вне этой работы: `test-web` и `test-local-models` иногда падают на выходе (`UV_HANDLE_CLOSING`, Node 24.19 на Windows); `test-shell` падает, если на машине установлен `repowise`. Оба дефекта есть на чистом `dev` — пункт Q8 |
 
 ---
@@ -264,7 +265,7 @@
 |---|---|---|---|---|---|
 | E3.C1 ✓ | Команда `/ship`: проверки локально, commit с трейлером `Agent-Model`, push, `glab mr create --draft` по скиллу `to-mr` | P1 | 2 | из чата MAI создаётся Draft MR с описанием Summary/Evidence/Merge Danger | E1.5 |
 | E3.C2 ✓ | Статус MR в MAI: pipeline, находки ревью, действия steward, решение approver'а; обновление по опросу `glab` | P1 | 2 | карточка MR в ленте и на доске «Доставка» | E3.C1 |
-| E3.C3 | Локальный steward: если CI красный, MAI предлагает починить в том же чате до передачи облачному steward | P2 | 2 | исправление красного CI без ухода из MAI | E3.C2 |
+| E3.C3 ✓ | Локальный steward: если CI красный, MAI предлагает починить в том же чате до передачи облачному steward | P2 | 2 | исправление красного CI без ухода из MAI | E3.C2 |
 | E3.C4 ✓ | Связь с Multica MAI: ключ issue в заголовке MR, статус issue по состоянию MR | P2 | 1 | merge закрывает issue | E2.3 |
 
 ### E3.D. Ship Reviewer

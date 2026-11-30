@@ -10,6 +10,11 @@
 
 ### Added
 
+- Локальный steward MAI Ship (E3.C3, ADR 0129): `/fix-ci [номер MR]` и кнопка «Починить здесь» в
+  карточке `/mr` — MAI читает через glab упавшие джобы (хвосты логов без ANSI) и blocking-находки
+  MR, агент чинит в этом же чате, проверяет, коммитит и пушит в ветку MR без force. Сбой раннера
+  или сети — предложение `glab ci retry`, а не правка кода. IPC `ship:localFix` (any, только
+  чтение). Модуль `ship/local-steward.js`, тест `test-ship-local-steward` (27).
 - MAI Ship ↔ Multica MAI (E3.C4, ADR 0128): ключ задачи из заголовка MR (`[MAI-42]`, после
   `Draft:`) или ветки; слитый MR переводит задачу в `done`, открытый — в `in_review`, только
   вперёд (`blocked`, `cancelled`, `done` не трогаются). Кнопка «Задачи Multica» на доске

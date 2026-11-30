@@ -3601,6 +3601,26 @@ ipcMain.handle('ship:status', async (_e, payload) => {
     return { ok: false, error: String(err?.message || err).slice(0, 300) };
   }
 });
+// Локальный steward (E3.C3, ADR 0129): только чтение GitLab через glab → задача агенту в чат.
+ipcMain.handle('ship:localFix', async (_e, payload) => {
+  const dir = projectOf(payload);
+  if (!dir) return { ok: false, error: 'проект не выбран' };
+  try {
+    const { collectRedCi, localStewardPrompt, currentBranch } = await import('./lib/ship/local-steward.js');
+    const iid = Number(payload?.iid) > 0 ? Number(payload.iid) : null;
+    const data = await collectRedCi({ cwd: dir, iid, branch: iid ? '' : await currentBranch(dir) });
+    if (data.error) return { ok: false, error: data.error };
+    return {
+      ok: true,
+      prompt: localStewardPrompt(data, String(payload?.args || '').slice(0, 2000)),
+      mr: { iid: data.mr.iid, title: data.mr.title, url: data.mr.url, branch: data.mr.branch },
+      jobs: data.jobs.map((j) => ({ name: j.name, kind: j.kind })),
+      findings: data.findings.length,
+    };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err).slice(0, 300) };
+  }
+});
 ipcMain.handle('boards:diff', (_e, payload) => gitDiff(projectOf(payload), payload?.file || ''));
 
 ipcMain.handle('boards:stageRun', (event, payload) => {

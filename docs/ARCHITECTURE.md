@@ -439,6 +439,13 @@ ADR 0126. `bin/mai.mjs ship …` → `scripts/mai-ship.mjs` тем же Node, б
 — `parseMrUrl` (`ship/gitlab.js`). Образ — `ci/ship.Dockerfile` (+ `.dockerignore`), публикация —
 `.github/workflows/ship-image.yml` (GHCR, только из `main`). CI-шаблон берёт `MAI_SHIP_IMAGE`.
 
+### MAI Ship: локальный steward
+
+ADR 0129. `ship/local-steward.js` — `collectRedCi` (glab: MR, упавшие джобы последнего
+pipeline, логи, blocking-находки через `steward.blockingFindings`), `pickMr`, `cleanTrace`,
+`localStewardPrompt`. IPC `ship:localFix` (any, только чтение) → `boards.shipLocalFix`;
+`/fix-ci` и кнопка в карточке `/mr` отправляют задачу в текущий чат.
+
 ### MAI Ship: MR и задачи Multica
 
 ADR 0128. `ship/mr-issue.js` — `issueKeyFromMr`, `statusForMr`, `planIssueSync` (только шаги
