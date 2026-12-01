@@ -348,6 +348,12 @@ ADR 0089. `openspec.js` — `parseTaskMarker`, `statusUpdatesFromIssues`,
 IPC `multica:pullStatuses` (ADMIN); `multica-sync.mjs --pull`. В app.js —
 кнопка `.multica-pull` в панели Multica.
 
+ADR 0135: `splitStatusNote` (пометка `· _Multica: …_` отрезается в `listChanges`, у задачи — `note`
+и `outgoing` — строки `> @multica:`), `taskStatesFromIssues`, `plannedState`, `applyTaskStates`,
+`renderCommentsFile`, `markSent`. `multica-target.js` — `issueCommentListArgs`, `issueCommentAddArgs`.
+`pullStatuses` пишет пометки и `multica-comments.md`; `syncOpenSpec` отправляет исходящие
+комментарии. Оба принимают `cli.run` (подмена CLI).
+
 ### Workspace и проект Multica
 
 ADR 0112. `multica-target.js` (без Electron) — `resolveTarget` (личный файл →

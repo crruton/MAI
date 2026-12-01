@@ -61,12 +61,15 @@ export function listChanges(projectDir) {
     for (let i = 0; i < lines.length; i += 1) {
       const match = /^\s*[-*]\s+\[( |x|X)\]\s+(.+)$/.exec(lines[i]);
       if (!match) continue;
-      const text = match[2].trim();
+      // Пометка статуса Multica (E2.5) — не часть текста: иначе изменился бы id и маркер задачи.
+      const { text, note } = splitStatusNote(match[2].trim());
       tasks.push({
         id: slug(text) || `task-${i + 1}`,
         text,
+        note,
         done: match[1].toLowerCase() === 'x',
         line: i + 1,
+        outgoing: outgoingNotes(lines, i),
       });
     }
     changes.push({
@@ -78,6 +81,155 @@ export function listChanges(projectDir) {
     });
   }
   return changes.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/*
+ * Статусы и комментарии Multica ↔ OpenSpec (E2.5, ADR 0135).
+ *
+ * Пометка в строке задачи: `- [ ] 1.2 Текст · _Multica: в работе (MAI-12), комментариев 3_`.
+ * MAI ставит и снимает её сам; при разборе она отрезается — id задачи и маркер не меняются.
+ * Строка `> @multica: текст` под задачей — комментарий в Multica; после отправки MAI меняет
+ * её на `> @multica ✓ текст`.
+ */
+const NOTE_RE = /\s+·\s+_Multica: ([^_]*)_\s*$/;
+const OUTGOING_RE = /^\s*>\s*@multica:\s*(.+?)\s*$/;
+const SENT_PREFIX = '@multica ✓';
+
+export function splitStatusNote(text) {
+  const m = NOTE_RE.exec(text);
+  return m ? { text: text.slice(0, m.index).trim(), note: m[1].trim() } : { text, note: '' };
+}
+
+/** Неотправленные комментарии `> @multica: …` сразу под задачей (до следующей задачи). */
+function outgoingNotes(lines, taskIndex) {
+  const out = [];
+  for (let j = taskIndex + 1; j < lines.length; j += 1) {
+    if (/^\s*[-*]\s+\[( |x|X)\]/.test(lines[j]) || /^#/.test(lines[j])) break;
+    const m = OUTGOING_RE.exec(lines[j]);
+    if (m) out.push({ line: j + 1, text: m[1] });
+  }
+  return out;
+}
+
+const STATUS_LABELS = [
+  [/^(in[_ -]?progress|doing|started|active)$/i, 'в работе'],
+  [/^(in[_ -]?review|review)$/i, 'на ревью'],
+  [/^blocked$/i, 'заблокирована'],
+];
+
+/**
+ * Состояние задач по задачам Multica с маркером: { change, taskId, issue, id, status, comments }.
+ * comments — число комментариев (если известно).
+ */
+export function taskStatesFromIssues(issues = [], comments = new Map()) {
+  const states = [];
+  for (const issue of issues || []) {
+    const marker = parseTaskMarker(issue?.description);
+    if (!marker) continue;
+    states.push({ ...marker, issue: issue.key || issue.id || '', id: issue.id || '', status: String(issue.status || '').trim(), comments: comments.get(issue.id)?.length || 0 });
+  }
+  return states;
+}
+
+/** Что показать в задаче: галочка и пометка. Галочка только ставится (ADR 0089). */
+export function plannedState(task, state) {
+  const done = DONE.test(state.status);
+  const cancelled = CANCELLED.test(state.status);
+  const key = state.issue ? ` (${state.issue})` : '';
+  let label = '';
+  if (task.done && !done && !cancelled) label = `переоткрыта в Multica: ${STATUS_LABELS.find(([re]) => re.test(state.status))?.[1] || state.status || 'открыта'}${key}`;
+  else if (cancelled) label = `отменена${key}`;
+  else if (!done) {
+    const s = STATUS_LABELS.find(([re]) => re.test(state.status));
+    if (s) label = `${s[1]}${key}`;
+  }
+  if (state.comments && !done) label = `${label || `открыта${key}`}, комментариев ${state.comments}`;
+  return { done: task.done || done, note: label };
+}
+
+/**
+ * Применить состояния Multica к tasks.md: галочки «готово», пометки «в работе», «на ревью»,
+ * «заблокирована», «отменена», «переоткрыта». Отчёт: marked (галочки), noted (пометки
+ * изменены), already, missing.
+ */
+export function applyTaskStates(projectDir, states = [], { dryRun = false } = {}) {
+  const report = { marked: [], noted: [], already: [], missing: [], reopened: [] };
+  const changes = new Map(listChanges(projectDir).map((c) => [c.name, c]));
+  const byChange = new Map();
+  for (const s of states) {
+    if (!byChange.has(s.change)) byChange.set(s.change, []);
+    byChange.get(s.change).push(s);
+  }
+  for (const [name, list] of byChange) {
+    const change = changes.get(name);
+    if (!change) {
+      for (const s of list) report.missing.push(`${name}:${s.taskId}`);
+      continue;
+    }
+    const file = path.join(change.dir, 'tasks.md');
+    const raw = fs.readFileSync(file, 'utf8');
+    const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+    const lines = raw.split(/\r?\n/);
+    let dirty = false;
+    for (const s of list) {
+      const task = change.tasks.find((t) => t.id === s.taskId);
+      if (!task) {
+        report.missing.push(`${name}:${s.taskId}`);
+        continue;
+      }
+      const want = plannedState(task, s);
+      const label = `${name}: ${task.text}${s.issue ? ` (${s.issue})` : ''}`;
+      if (want.done === task.done && want.note === task.note) {
+        report.already.push(label);
+        continue;
+      }
+      const index = task.line - 1;
+      let line = lines[index].replace(NOTE_RE, '');
+      if (want.done && !task.done) {
+        line = line.replace(/\[( |x|X)\]/, '[x]');
+        report.marked.push(label);
+      }
+      if (want.note !== task.note) report.noted.push(`${label}: ${want.note || 'пометка снята'}`);
+      if (/^переоткрыта/.test(want.note)) report.reopened.push(label);
+      lines[index] = want.note ? `${line} · _Multica: ${want.note}_` : line;
+      dirty = true;
+    }
+    if (dirty && !dryRun) {
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, lines.join(eol), 'utf8');
+      fs.renameSync(tmp, file);
+    }
+  }
+  return report;
+}
+
+/**
+ * Файл комментариев Multica изменения: генерируется целиком, правки руками затираются.
+ * byTask — [{ task, issue, comments: [{ author, created_at, content }] }].
+ */
+export function renderCommentsFile(changeName, byTask = []) {
+  const parts = [`# Комментарии Multica — ${changeName}`, '', '<!-- Файл генерирует MAI (E2.5): «Статусы → tasks.md». Ответить — строкой `> @multica: текст` под задачей в tasks.md. -->', ''];
+  for (const t of byTask) {
+    if (!t.comments.length) continue;
+    parts.push(`## ${t.task}${t.issue ? ` (${t.issue})` : ''}`, '');
+    for (const c of t.comments) {
+      const body = String(c.content || '').replace(/\r?\n/g, '\n  ');
+      parts.push(`- **${c.author || 'участник'}**, ${String(c.created_at || '').slice(0, 16).replace('T', ' ')}: ${body}`);
+    }
+    parts.push('');
+  }
+  return parts.join('\n');
+}
+
+/** Отметить отправленный комментарий в tasks.md: `> @multica: x` → `> @multica ✓ x`. */
+export function markSent(text, lineNumbers = []) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  for (const n of lineNumbers) {
+    const i = n - 1;
+    if (lines[i] && OUTGOING_RE.test(lines[i])) lines[i] = lines[i].replace(/@multica:\s*/, `${SENT_PREFIX} `);
+  }
+  return lines.join(eol);
 }
 
 export function taskMarker(changeName, taskId) {

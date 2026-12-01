@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadSettings } from './config.js';
-import { listChanges, taskMarker, statusUpdatesFromIssues, applyTaskStatuses } from './openspec.js';
-import { targetArgs, issueListArgs, issueCreateArgs, issueUpdateArgs, issueStatusArgs, normalizeWorkspaces, normalizeProjects } from './multica-target.js';
+import { listChanges, taskMarker, statusUpdatesFromIssues, taskStatesFromIssues, applyTaskStates, renderCommentsFile, markSent } from './openspec.js';
+import { targetArgs, issueListArgs, issueCreateArgs, issueUpdateArgs, issueStatusArgs, issueCommentListArgs, issueCommentAddArgs, normalizeWorkspaces, normalizeProjects, pickList } from './multica-target.js';
 import { planIssueSync } from './ship/mr-issue.js';
 
 export { resolveTarget, saveProjectTarget } from './multica-target.js';
@@ -108,8 +108,8 @@ function run(args, { timeout = 45_000, cwd } = {}) {
   return stdout;
 }
 
-function json(args, options) {
-  const raw = run(args, options);
+function json(args, options, exec = run) {
+  const raw = exec(args, options);
   if (!raw) return null;
   const start = Math.min(...[raw.indexOf('{'), raw.indexOf('[')].filter((i) => i >= 0));
   const text = Number.isFinite(start) ? raw.slice(start) : raw;
@@ -209,9 +209,9 @@ export function listProjects(target = {}) {
   }
 }
 
-export function listIssues(limit = 30, target = {}) {
+export function listIssues(limit = 30, target = {}, exec = run) {
   try {
-    const data = json(issueListArgs(limit, target));
+    const data = json(issueListArgs(limit, target), undefined, exec);
     const issues = Array.isArray(data) ? data : data?.issues || [];
     return {
       ok: true,
@@ -252,18 +252,45 @@ export function syncMrIssues(mrs, { target = {}, dryRun = false } = {}) {
   return { ok: !errors.length, plan, applied, skipped, errors, message: `MR → Multica: ${dryRun ? `к смене ${plan.length}` : `изменено ${applied.length}`}${skipped.length ? `, пропущено ${skipped.length}` : ''}${errors.length ? `, ошибок ${errors.length}` : ''}` };
 }
 
+/** multica-comments.md по изменениям с комментариями (E2.5). Возвращает пути записанных файлов. */
+function writeCommentFiles(projectDir, states, comments) {
+  const changes = new Map(listChanges(projectDir).map((c) => [c.name, c]));
+  const byChange = new Map();
+  for (const s of states) {
+    const list = comments.get(s.id) || [];
+    const change = changes.get(s.change);
+    if (!change) continue;
+    const task = change.tasks.find((t) => t.id === s.taskId);
+    if (!byChange.has(s.change)) byChange.set(s.change, []);
+    byChange.get(s.change).push({ task: task?.text || s.taskId, issue: s.issue, comments: list });
+  }
+  const written = [];
+  for (const [name, byTask] of byChange) {
+    const file = path.join(changes.get(name).dir, 'multica-comments.md');
+    if (!byTask.some((t) => t.comments.length)) {
+      if (fs.existsSync(file)) fs.rmSync(file, { force: true });
+      continue;
+    }
+    fs.writeFileSync(file, `${renderCommentsFile(name, byTask)}\n`, 'utf8');
+    written.push(file);
+  }
+  return written;
+}
+
 function findIssue(issues, marker) {
   return issues.find((issue) => String(issue.description || '').includes(marker));
 }
 
-export function syncOpenSpec(projectDir, target = {}) {
+/** `cli.run(args, options)` — подмена CLI в тестах (E2.5); по умолчанию настоящий multica. */
+export function syncOpenSpec(projectDir, target = {}, { cli = {} } = {}) {
+  const exec = cli.run || run;
   if (!projectDir) throw new Error('Не выбрана папка проекта');
   const changes = listChanges(projectDir);
   if (!changes.length) {
     return { ok: true, created: 0, updated: 0, skipped: 0, changes: 0, message: 'В openspec/changes нет изменений' };
   }
 
-  const listing = listIssues(100, target);
+  const listing = listIssues(100, target, exec);
   if (!listing.ok) throw new Error(listing.error);
   const issues = [...listing.issues];
 
@@ -272,7 +299,29 @@ export function syncOpenSpec(projectDir, target = {}) {
   let skipped = 0;
   const details = [];
 
+  let commented = 0;
+  const commentErrors = [];
   for (const change of changes) {
+    // Комментарии из tasks.md (`> @multica: …`) — в уже созданные задачи (E2.5).
+    const sentLines = [];
+    for (const task of change.tasks) {
+      if (!task.outgoing?.length) continue;
+      const existing = findIssue(issues, taskMarker(change.name, task.id));
+      if (!existing) continue; // задача ещё не создана — комментарий уйдёт со следующей синхронизацией
+      for (const note of task.outgoing) {
+        try {
+          exec(issueCommentAddArgs(existing.id, note.text, target), { timeout: 20_000 });
+          sentLines.push(note.line);
+          commented += 1;
+        } catch (err) {
+          commentErrors.push(`${existing.key || existing.id}: ${err.message}`.slice(0, 200));
+        }
+      }
+    }
+    if (sentLines.length) {
+      const file = path.join(change.dir, 'tasks.md');
+      fs.writeFileSync(file, markSent(fs.readFileSync(file, 'utf8'), sentLines), 'utf8');
+    }
     for (const task of change.tasks) {
       if (task.done) {
         skipped += 1;
@@ -295,11 +344,11 @@ export function syncOpenSpec(projectDir, target = {}) {
       const existing = findIssue(issues, marker);
       try {
         if (existing) {
-          run(issueUpdateArgs(existing.id, { title, description }, target));
+          exec(issueUpdateArgs(existing.id, { title, description }, target));
           updated += 1;
           details.push({ action: 'updated', id: existing.id, title });
         } else {
-          const output = run(issueCreateArgs({ title, description }, target));
+          const output = exec(issueCreateArgs({ title, description }, target));
           created += 1;
           details.push({ action: 'created', title, output: output.slice(0, 200) });
           // Добавляем в локальный список, чтобы не создать дубль внутри одного запуска.
@@ -318,7 +367,9 @@ export function syncOpenSpec(projectDir, target = {}) {
     skipped,
     changes: changes.length,
     details,
-    message: `OpenSpec → Multica: создано ${created}, обновлено ${updated}, пропущено ${skipped}`,
+    commented,
+    commentErrors,
+    message: `OpenSpec → Multica: создано ${created}, обновлено ${updated}, пропущено ${skipped}${commented ? `, комментариев ${commented}` : ''}${commentErrors.length ? `, ошибок комментариев ${commentErrors.length}` : ''}`,
   };
 }
 
@@ -326,16 +377,33 @@ export function syncOpenSpec(projectDir, target = {}) {
  * Multica → OpenSpec (F14, ADR 0089): задачи «готово» в Multica ставят [x] в
  * tasks.md. Обратно галочку не снимаем: локальная отметка важнее.
  */
-export function pullStatuses(projectDir, { dryRun = false, target = {} } = {}) {
+export function pullStatuses(projectDir, { dryRun = false, target = {}, cli = {} } = {}) {
+  const exec = cli.run || run;
   if (!projectDir) throw new Error('Не выбрана папка проекта');
-  const listing = listIssues(200, target);
+  const listing = listIssues(200, target, exec);
   if (!listing.ok) throw new Error(listing.error);
-  const { updates, cancelled } = statusUpdatesFromIssues(listing.issues);
-  const report = applyTaskStatuses(projectDir, updates, { dryRun });
+  const { cancelled } = statusUpdatesFromIssues(listing.issues);
+  // Комментарии (E2.5): только у задач с маркером и не закрытых — не больше 50 вызовов CLI.
+  const comments = new Map();
+  const commentErrors = [];
+  const open = listing.issues.filter((i) => /openspec:/.test(i.description) && !/^(done|completed|closed|resolved|cancel+ed|canceled)$/i.test(i.status)).slice(0, 50);
+  for (const issue of open) {
+    try {
+      const list = pickList(json(issueCommentListArgs(issue.id, target), { timeout: 20_000 }, exec), ['comments', 'items', 'data']);
+      comments.set(issue.id, list.map((c) => ({ author: c.author_name || c.author?.name || c.author || '', created_at: c.created_at || '', content: String(c.content || c.body || '') })));
+    } catch (err) {
+      commentErrors.push(`${issue.key || issue.id}: ${err.message}`.slice(0, 200));
+    }
+  }
+  const states = taskStatesFromIssues(listing.issues, comments);
+  const report = applyTaskStates(projectDir, states, { dryRun });
+  const files = dryRun ? [] : writeCommentFiles(projectDir, states, comments);
   return {
     ok: true,
     ...report,
     cancelled: cancelled.map((c) => `${c.change}:${c.taskId}${c.issue ? ` (${c.issue})` : ''}`),
-    message: `Multica → OpenSpec: отмечено ${report.marked.length}, уже отмечено ${report.already.length}${cancelled.length ? `, отменено в Multica ${cancelled.length}` : ''}${report.missing.length ? `, не найдено ${report.missing.length}` : ''}`,
+    commentFiles: files,
+    commentErrors,
+    message: `Multica → OpenSpec: отмечено ${report.marked.length}, пометок ${report.noted.length}${report.reopened.length ? `, переоткрыто ${report.reopened.length}` : ''}, уже актуально ${report.already.length}${cancelled.length ? `, отменено в Multica ${cancelled.length}` : ''}${report.missing.length ? `, не найдено ${report.missing.length}` : ''}${files.length ? `, файлов комментариев ${files.length}` : ''}`,
   };
 }

@@ -78,7 +78,23 @@ export function issueUpdateArgs(id, { title, description }, target = {}) {
   return [...targetArgs(target), 'issue', 'update', String(id), '--title', title, '--description', description];
 }
 
-export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'];
+/** Комментарии задачи (E2.5): JSON без лишних полей. */
+export function issueCommentListArgs(id, target = {}) {
+  const clean = cleanId(id, 'id');
+  if (!clean) throw new Error('нет id задачи Multica');
+  return [...targetArgs(target), 'issue', 'comment', 'list', clean, '--output', 'json', '--compact'];
+}
+
+/** Комментарий в задачу (E2.5). CLI раскрывает \n и \\ в --content — обратные слэши удваиваем. */
+export function issueCommentAddArgs(id, content, target = {}) {
+  const clean = cleanId(id, 'id');
+  if (!clean) throw new Error('нет id задачи Multica');
+  const text = String(content || '').trim();
+  if (!text) throw new Error('пустой комментарий');
+  return [...targetArgs(target), 'issue', 'comment', 'add', clean, '--content', text.replace(/\\/g, '\\\\')];
+}
+
+export const ISSUE_STATUSES =['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'];
 
 /** Смена статуса задачи (E3.C4): `multica issue status <id> <status>`. */
 export function issueStatusArgs(id, status, target = {}) {
