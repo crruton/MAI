@@ -66,6 +66,7 @@
 | 01.12.2026 | E2.4: состав workspace Multica из профиля команды | ADR 0136, `multica-roster.js`, IPC `multica:roster`, `test-multica-roster` (23), UI-тест (349) | CLI не удаляет участников и проекты — только отчёт; с живым Multica не проверено (сервер не запущен) |
 | 01.12.2026 | E1.10: 126 сценариев навыков каталога, гейт слияния без модели | ADR 0137, `catalog/*/evals.json`, `test-skill-evals` (7), workflow `skill-eval` | `.mai-code` скрыт от `any_file_contains` — для ship-setup проверка по точному пути; на модели не прогонялось |
 | 01.12.2026 | E1.11: предел SKILL.md 300 строк — ошибка проверки | ADR 0138, `catalog-check.js`, `test-catalog` (41) | все навыки каталога уже ≤ 300 строк — длинные исходники не переносились; порог был предупреждением с 500 |
+| 01.12.2026 | E2.6: MAI выполняет задачи Multica без окна | ADR 0139, `multica-worker.js`, `scripts/multica-worker.mjs`, `test-multica-worker` (16), `smoke-multica-worker` (5) | протокол демона Multica не описан — вместо custom runtime воркер на стороне MAI; с живым Multica не проверено |
 | 26.11.2026 | прогон `npm test` | — | вне этой работы: `test-web` и `test-local-models` иногда падают на выходе (`UV_HANDLE_CLOSING`, Node 24.19 на Windows); `test-shell` падает, если на машине установлен `repowise`. Оба дефекта есть на чистом `dev` — пункт Q8 |
 
 ---
@@ -221,7 +222,7 @@
 | E2.3 ✓ | Multica: передавать `workspaceId` в CLI, выбор workspace и проекта в панели «Multica», профиль CLI на пользователя | P1 | 2 | синхронизация идёт в выбранный workspace | — |
 | E2.4 ✓ | Multica: участники, squads и проекты из профиля команды в декларативном файле профиля | P2 | 3 | состав workspace приводится к профилю | E2.3 |
 | E2.5 ✓ | Двусторонние статусы и комментарии Multica ↔ OpenSpec (расширение ADR 0089) | P2 | 3 | «в работе» и переоткрытие видны в `tasks.md` | E2.3 |
-| E2.6 | MAI как runtime Multica: задача squad'а выполняется `mai -p` (ADR 0077) | P2 | 5 | issue из Multica выполняется MAI без окна | E2.3 |
+| E2.6 ✓ | MAI как runtime Multica: задача squad'а выполняется `mai -p` (ADR 0077) | P2 | 5 | issue из Multica выполняется MAI без окна | E2.3 |
 | E2.7 ✓ | Атрибуция: коммиты, MR, issue несут пользователя Keycloak и модель агента (трейлер `Agent-Model`, ADR 0110) | P1 | 2 | у каждого действия агента есть человек и модель | — |
 | E2.8 ✓ | Матрица прав по ролям Keycloak (developer, lead, admin) и её тесты | P1 | 3 | тест на каждую опасную IPC | — |
 | E2.9 ✓ | Общая память проекта в git с правилом слияния | P2 | 2 | конфликт памяти не теряет записи | — |

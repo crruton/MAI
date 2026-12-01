@@ -354,6 +354,13 @@ ADR 0135: `splitStatusNote` (пометка `· _Multica: …_` отрезает
 `pullStatuses` пишет пометки и `multica-comments.md`; `syncOpenSpec` отправляет исходящие
 комментарии. Оба принимают `cli.run` (подмена CLI).
 
+### Воркер Multica → MAI
+
+ADR 0139. `multica-worker.js` — `workerListArgs`, `normalizeIssues`, `workerPrompt`, `resultComment`,
+`runWorkerOnce({ agent, target, projectDir, exec, runMai, mode, allow, maxTasks, dryRun })`.
+Скрипт `scripts/multica-worker.mjs` (`npm run multica:worker`): `exec` — `multica.runCli`, `runMai` —
+`mai -p -` с задачей через stdin. Дымовая `smoke-multica-worker` — в CI.
+
 ### Состав workspace из профиля
 
 ADR 0136. `multica-roster.js` — `validateRoster` (в `validateProfile`), `normalizeMembers`,

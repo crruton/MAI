@@ -74,6 +74,10 @@ jobs:
       - name: CLI (дымовая)
         run: xvfb-run -a node scripts/smoke-cli.mjs
 
+      # Задача Multica выполняется MAI без окна (E2.6, ADR 0139).
+      - name: Воркер Multica (дымовая)
+        run: xvfb-run -a node scripts/smoke-multica-worker.mjs
+
       # Раннер набора сценариев на поддельной модели (ADR 0082).
       - name: Набор сценариев (дымовая)
         run: xvfb-run -a node scripts/smoke-eval.mjs

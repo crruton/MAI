@@ -154,3 +154,4 @@ ADR фиксируют решения, которые дорого менять:
 | [0136](0136-sostav-multica-iz-profilya.md) | Состав workspace Multica из профиля команды | accepted | 2026-12-01 |
 | [0137](0137-scenarii-navykov-kataloga.md) | Сценарии навыков каталога и гейт слияния | accepted | 2026-12-01 |
 | [0138](0138-predel-dliny-navyka.md) | Предел длины SKILL.md — 300 строк, ошибка проверки | accepted | 2026-12-01 |
+| [0139](0139-mai-ispolnitel-zadach-multica.md) | MAI как исполнитель задач Multica: воркер на `mai -p` | accepted | 2026-12-01 |
