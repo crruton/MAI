@@ -87,8 +87,9 @@ check('внутренний хост в справочнике', has(fixture((f)
 check('секрет в скрипте', has(fixture((f) => { f['catalog/demo/skills/demo/scripts/run.py'] = 'TOKEN = "glpat-AbCdEfGhIjKlMnOpQrSt12"'; }), /run\.py: GitLab-токен/));
 check('ссылка на навык вне каталога — ошибка', has(fixture((f) => { f['catalog/demo/skills/demo/SKILL.md'] += 'Дальше — по навыку `mr-publish`.'; }), /ссылка на навык «mr-publish»/));
 check('ссылка на себя и встроенный навык — без ошибки', fixture((f) => { f['catalog/demo/skills/demo/SKILL.md'] += 'См. скилл `demo` и навык `handoff`.'; f['skills/handoff/SKILL.md'] = '---' + String.fromCharCode(10) + 'name: handoff' + String.fromCharCode(10) + '---'; }).errors.length === 0);
-const longSkill = fixture((f) => { f['catalog/demo/skills/demo/SKILL.md'] += 'x\n'.repeat(600); });
-check('длинный SKILL.md — предупреждение, не ошибка', longSkill.errors.length === 0 && longSkill.warnings.some((w) => /строк/.test(w)));
+const longSkill = fixture((f) => { f['catalog/demo/skills/demo/SKILL.md'] += 'x\n'.repeat(320); });
+check('SKILL.md длиннее 300 строк — ошибка с подсказкой про references/ (ADR 0138)', longSkill.errors.some((e) => /строк > 300/.test(e) && /references\//.test(e)));
+check('300 строк и короче — без ошибки', fixture((f) => { f['catalog/demo/skills/demo/SKILL.md'] += 'x\n'.repeat(200); }).errors.length === 0);
 
 console.log('[5] установка из каталога кодом MAI');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-catalog-data-'));

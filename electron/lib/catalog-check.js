@@ -28,7 +28,8 @@ export function loadPolicy(root, env = process.env) {
   return { denyHosts: merge('denyHosts'), allowEmails: merge('allowEmails'), denyTerms: merge('denyTerms') };
 }
 const TEXT_EXT = new Set(['.md', '.txt', '.json', '.yaml', '.yml', '.py', '.sh', '.js', '.mjs', '.cjs', '.ts', '.css', '.html', '.tpl', '.tf', '.hcl', '']);
-const MAX_SKILL_LINES = 500;
+// S10, E1.11 (ADR 0138, дополняет 0111): SKILL.md не длиннее 300 строк, справка — в references/.
+export const MAX_SKILL_LINES = 300;
 
 /** Настоящие токены. Плейсхолдеры вида `glpat-xxxxxxxx` и `sk-...` не считаются. */
 const SECRET_PATTERNS = [
@@ -168,7 +169,7 @@ export function checkCatalog(root, { env = process.env } = {}) {
       else if (fm.version !== manifest.version) errors.push(`${name}/${skill.name}: version ${fm.version} ≠ версии пакета ${manifest.version}`);
       if (!fm.owner) errors.push(`${name}/${skill.name}: нет owner`);
       const lines = text.split('\n').length;
-      if (lines > MAX_SKILL_LINES) warnings.push(`${name}/${skill.name}: SKILL.md ${lines} строк > ${MAX_SKILL_LINES}`);
+      if (lines > MAX_SKILL_LINES) errors.push(`${name}/${skill.name}: SKILL.md ${lines} строк > ${MAX_SKILL_LINES} — вынесите справку в references/ (ADR 0138)`);
       const skillDir = path.join(skillsDir, skill.name);
       if (fs.existsSync(path.join(skillDir, 'UPSTREAM.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE'))) {
         errors.push(`${name}/${skill.name}: есть UPSTREAM.md, нет LICENSE`);
