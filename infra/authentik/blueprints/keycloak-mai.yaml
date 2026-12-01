@@ -53,6 +53,8 @@ entries:
       oidc_jwks_url: !Format ["%s/protocol/openid-connect/certs", !Env [MAI_KEYCLOAK_INTERNAL_URL, "http://host.docker.internal:8080/realms/mai-code"]]
       additional_scopes: ""
       user_matching_mode: email_link
+      # Группы, которые заранее создал пайплайн публикации (E4.5), связываются по имени, а не дублируются.
+      group_matching_mode: name_link
       authentication_flow: !Find [authentik_flows.flow, [slug, default-source-authentication]]
       enrollment_flow: !Find [authentik_flows.flow, [slug, default-source-enrollment]]
       group_property_mappings:

@@ -1,0 +1,101 @@
+# Публикация приложения в витрину MAI (E4.5, ADR 0140). Подключается в репозиторий приложения:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/crruton/MAI/<ref>/ci/marketplace-publish.gitlab-ci.yml
+#
+# В корне репозитория — mai-app.yaml (docs/MARKETPLACE.md) и Dockerfile.
+# MR: проверка манифеста и гейты. Слияние в основную ветку: деплой в k8s и публикация в Authentik —
+# после этого приложение в «My applications» у групп access.groups.
+#
+# Переменные группы или проекта (protected, masked):
+#   MAI_HARBOR_HOSTS        реестры организации через запятую (образ из другого — ошибка)
+#   MAI_MARKETPLACE_DOMAIN  домен витрины: приложение — <name>.<домен>
+#   KUBECONFIG_MARKETPLACE  файл kubeconfig сервисной учётки namespace mai-apps (тип File)
+#   AUTHENTIK_URL, AUTHENTIK_TOKEN  API Authentik (токен с правами на providers, applications, bindings)
+
+variables:
+  MAI_REPO: https://github.com/crruton/MAI.git
+  MAI_REF: main
+  MAI_MARKETPLACE_NAMESPACE: mai-apps
+
+stages: [marketplace-check, marketplace-gates, marketplace-deploy, marketplace-publish]
+
+.mai-marketplace:
+  image: node:24-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq git >/dev/null
+    - git clone --depth 1 --branch "$MAI_REF" "$MAI_REPO" /tmp/mai
+    - (cd /tmp/mai && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+
+marketplace:check:
+  extends: .mai-marketplace
+  stage: marketplace-check
+  script:
+    - node /tmp/mai/scripts/app-manifest-check.mjs mai-app.yaml
+    # Образ — следующим джобам (гейт сканирования).
+    - node -e "const y=require('/tmp/mai/node_modules/yaml');const m=y.parse(require('fs').readFileSync('mai-app.yaml','utf8'));console.log('APP_IMAGE='+m.image+'\nAPP_NAME='+m.name+'\nAPP_DATA_CLASS='+m.dataClass)" > marketplace.env
+  artifacts:
+    reports:
+      dotenv: marketplace.env
+
+marketplace:dockerfile:
+  stage: marketplace-gates
+  image: hadolint/hadolint:v2.12.0-debian
+  needs: [marketplace:check]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - hadolint --failure-threshold error Dockerfile
+
+marketplace:image-scan:
+  stage: marketplace-gates
+  image:
+    name: aquasec/trivy:0.58.1
+    entrypoint: [""]
+  needs: [marketplace:check]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    # CRITICAL — всегда стоп; для confidential и restricted — ещё и HIGH.
+    - SEV=CRITICAL; case "$APP_DATA_CLASS" in confidential|restricted) SEV=CRITICAL,HIGH;; esac
+    - trivy image --exit-code 1 --severity "$SEV" --ignore-unfixed "$APP_IMAGE"
+
+marketplace:deploy:
+  extends: .mai-marketplace
+  stage: marketplace-deploy
+  needs: [marketplace:check, marketplace:dockerfile, marketplace:image-scan]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - node /tmp/mai/scripts/marketplace-publish.mjs mai-app.yaml --k8s-out k8s --k8s-only
+    - apt-get install -y -qq curl >/dev/null && curl -sSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl" && chmod +x /usr/local/bin/kubectl
+    - kubectl --kubeconfig "$KUBECONFIG_MARKETPLACE" apply -f k8s/
+    - kubectl --kubeconfig "$KUBECONFIG_MARKETPLACE" -n "$MAI_MARKETPLACE_NAMESPACE" rollout status deployment/"$APP_NAME" --timeout=180s
+  environment:
+    name: marketplace/$APP_NAME
+
+marketplace:publish:
+  extends: .mai-marketplace
+  stage: marketplace-publish
+  needs: [marketplace:deploy]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+  script:
+    - node /tmp/mai/scripts/marketplace-publish.mjs mai-app.yaml
+
+# Снятие с публикации (E4.7): по расписанию в репозитории платформы — MAI_MARKETPLACE_EXPIRE=true.
+# Срок истёк — приложение убирается из Authentik и масштабируется до 0; близкий срок и пропавший
+# владелец — в лог (предупреждение).
+marketplace:expire:
+  extends: .mai-marketplace
+  stage: marketplace-publish
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $MAI_MARKETPLACE_EXPIRE == "true"
+  script:
+    - apt-get install -y -qq curl >/dev/null && curl -sSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl" && chmod +x /usr/local/bin/kubectl
+    - node /tmp/mai/scripts/marketplace-expire.mjs --apply
