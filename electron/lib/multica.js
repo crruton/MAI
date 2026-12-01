@@ -466,3 +466,6 @@ export function applyRoster(desired = {}, { target = {}, dryRun = true, cli = {}
     message: `Профиль → Multica: ${dryRun ? `к выполнению ${plan.steps.length}` : `выполнено ${applied.length} из ${plan.steps.length}`}${plan.unresolved.length ? `, не найдено ${plan.unresolved.length}` : ''}${errors.length ? `, ошибок ${errors.length}` : ''}${extraText ? `; ${extraText} (удаляются вручную)` : ''}`,
   };
 }
+
+/** Вызов CLI Multica для скриптов (воркер E2.6): stdout или исключение с текстом ошибки. */
+export const runCli = (args, options) => run(args, options);

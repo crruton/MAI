@@ -10,6 +10,10 @@
 
 ### Added
 
+- MAI выполняет задачи Multica (E2.6, ADR 0139): `npm run multica:worker -- --agent <агент>` берёт
+  задачи агента в `todo`, выполняет `mai -p` без окна в папке проекта, итог — комментарием, статус
+  `in_review` или `blocked`. Режим по умолчанию `dontAsk`, `bypass` запрещён. Тесты `test-multica-worker`
+  (16), дымовая `smoke-multica-worker` (5) на настоящем MAI — в CI.
 - Сценарии навыков каталога (E1.10, ADR 0137): 126 сценариев с эталоном — по 3 на каждый из
   42 навыков наборов ролей (`catalog/<пакет>/evals.json`). Гейт `test-skill-evals` в `npm test`:
   покрытие, эталон проходит, пустой ответ — нет. `npm run eval -- --catalog [--skills …]` и
