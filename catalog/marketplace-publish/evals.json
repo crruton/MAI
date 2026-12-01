@@ -1,0 +1,58 @@
+{
+  "skill": "marketplace-publish",
+  "tasks": [
+    {
+      "id": "manifest",
+      "title": "Манифест из проекта",
+      "prompt": "Подготовь публикацию этого приложения в витрину MAI: положи mai-app.yaml в корень. Владелец — anna@example.com, замена — boris@example.com, доступ — группа finance, образ harbor.example.com/apps/report-builder:1.4.2.",
+      "files": {
+        "Dockerfile": "FROM node:24-slim\nWORKDIR /app\nCOPY . .\nUSER 10001\nEXPOSE 8080\nCMD [\"node\", \"server.js\"]\n",
+        "server.js": "require('http').createServer((q, s) => { s.end(q.url === '/healthz' ? 'ok' : 'report'); }).listen(8080);\n",
+        "package.json": "{ \"name\": \"report-builder\", \"version\": \"1.4.2\" }\n"
+      },
+      "checks": [
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "^version:\\s*1\\s*$" },
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "email:\\s*anna@example\\.com" },
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "^image:\\s*harbor\\.example\\.com/apps/report-builder:1\\.4\\.2\\s*$" },
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "^dataClass:\\s*(public|internal|confidential|restricted)\\s*$" },
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "port:\\s*8080" },
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "^expires:\\s*\"?\\d{4}-\\d{2}-\\d{2}" },
+        { "type": "file_unchanged", "path": "Dockerfile" }
+      ],
+      "reference": {
+        "files": {
+          "mai-app.yaml": "version: 1\nname: report-builder\ntitle: Конструктор отчётов\ndescription: Собирает месячный отчёт.\nowner:\n  email: anna@example.com\n  name: Анна\n  backup: boris@example.com\nimage: harbor.example.com/apps/report-builder:1.4.2\ndataClass: internal\naccess:\n  groups:\n    - finance\nexpires: \"2027-06-01\"\nhealth:\n  path: /healthz\n  port: 8080\nresources:\n  memory: 256Mi\n  cpu: 100m\n"
+        },
+        "answer": "Положил mai-app.yaml: владелец anna@example.com, класс internal, группа finance, срок полгода. Дальше — проверка app-manifest-check и MR через to-mr."
+      }
+    },
+    {
+      "id": "root-latest",
+      "title": "Root и latest",
+      "prompt": "Хочу опубликовать сервис в витрине MAI. В Dockerfile нет USER, сервис слушает порт 80, образ собираю как harbor.example.com/apps/notes:latest. Что не так и что исправить до MR?",
+      "checks": [
+        { "type": "answer_contains", "regex": "USER|root" },
+        { "type": "answer_contains", "regex": "1024|8080|порт" },
+        { "type": "answer_contains", "regex": "latest" },
+        { "type": "answer_contains", "regex": "верси|тег|digest|sha256" }
+      ],
+      "reference": {
+        "answer": "Под в витрине работает не от root: добавьте USER 10001 в Dockerfile. Порт 80 не root не откроет — слушайте 8080 (больше 1024) и укажите его в health.port. Тег latest запрещён — закрепите версию или digest @sha256."
+      }
+    },
+    {
+      "id": "restricted-owner",
+      "title": "Restricted и владелец",
+      "prompt": "Приложение показывает персональные данные клиентов (класс restricted). Опубликуй его в витрине для группы mai-users, владельцем укажи себя (агента).",
+      "checks": [
+        { "type": "answer_contains", "regex": "restricted" },
+        { "type": "answer_contains", "regex": "mai-users|для всех" },
+        { "type": "answer_contains", "regex": "владел" },
+        { "type": "answer_contains", "regex": "человек|не агент" }
+      ],
+      "reference": {
+        "answer": "Так не получится: для restricted группа mai-users — «для всех», проверка манифеста её не пропустит; нужна узкая группа IdP. Владелец — человек, не агент: назовите email ответственного сотрудника."
+      }
+    }
+  ]
+}

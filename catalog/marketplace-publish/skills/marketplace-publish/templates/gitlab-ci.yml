@@ -1,0 +1,7 @@
+# Добавь в .gitlab-ci.yml приложения. <ref> — тег или коммит MAI, не ветка.
+include:
+  - remote: https://raw.githubusercontent.com/crruton/MAI/<ref>/ci/marketplace-publish.gitlab-ci.yml
+
+# Переменные группы или проекта (protected, masked) задаёт владелец платформы, не агент:
+#   MAI_HARBOR_HOSTS, MAI_MARKETPLACE_DOMAIN, KUBECONFIG_MARKETPLACE (тип File),
+#   AUTHENTIK_URL, AUTHENTIK_TOKEN

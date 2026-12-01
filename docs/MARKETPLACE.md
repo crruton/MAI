@@ -51,6 +51,13 @@ node scripts/marketplace-publish.mjs mai-app.yaml --k8s-out k8s   # --dry-run �
 Приложение видят только группы `access.groups`: смена групп сначала открывает новым, потом
 закрывает старым (у приложения без привязок Authentik показывает его всем).
 
+## Агент-поставщик (E4.6)
+
+Навык каталога `marketplace-publish` (роль developer) ведёт агента от проекта до MR: проверяет
+Dockerfile (не root, порт больше 1024, health), заполняет `mai-app.yaml` по шаблону, гоняет
+`app-manifest-check` и `marketplace-publish --dry-run`, подключает CI-шаблон и открывает MR навыком
+`to-mr`. Владельца-человека агент не выдумывает и токены CI не создаёт.
+
 ## Снятие с публикации (E4.7)
 
 По расписанию (`MAI_MARKETPLACE_EXPIRE=true`) — `node scripts/marketplace-expire.mjs --apply`:
