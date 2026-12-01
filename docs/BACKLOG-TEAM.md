@@ -68,6 +68,7 @@
 | 01.12.2026 | E1.11: предел SKILL.md 300 строк — ошибка проверки | ADR 0138, `catalog-check.js`, `test-catalog` (41) | все навыки каталога уже ≤ 300 строк — длинные исходники не переносились; порог был предупреждением с 500 |
 | 01.12.2026 | E2.6: MAI выполняет задачи Multica без окна | ADR 0139, `multica-worker.js`, `scripts/multica-worker.mjs`, `test-multica-worker` (16), `smoke-multica-worker` (5) | протокол демона Multica не описан — вместо custom runtime воркер на стороне MAI; с живым Multica не проверено |
 | 01.12.2026 | Q8.1–Q8.3: нестабильные тесты | `test-web`, `test-local-models` (5 прогонов подряд без падений), `test-shell` (7 на машине с repowise), UI-тест (3 × 349) | `process.exit()` сразу после fetch на Windows — та же причина, что у CLI `mai ship` |
+| 01.12.2026 | E4.4: схема манифеста приложения; E4.2 — ADR 0140 proposed | `app-manifest.js`, схема и пример в `infra/marketplace/`, `test-app-manifest` (18), `docs/MARKETPLACE.md` | схема от выбора IdP не зависит (группы OIDC); решение E4.2 — за пользователем |
 | 26.11.2026 | прогон `npm test` | — | вне этой работы: `test-web` и `test-local-models` иногда падают на выходе (`UV_HANDLE_CLOSING`, Node 24.19 на Windows); `test-shell` падает, если на машине установлен `repowise`. Оба дефекта есть на чистом `dev` — пункт Q8 |
 
 ---
@@ -346,7 +347,7 @@
 | E4.1 | Discovery: 5 приложений, которые агенты MAI уже сделали или могут сделать; кто их потребитель | P1 | 2 | список с владельцами и потребителями | — |
 | E4.2 | ADR «Authentik и Keycloak»: (а) Authentik — шлюз витрины, Keycloak — IdP, федерация OIDC; (б) всё на Authentik, supersedes 0093; (в) витрина на Keycloak | P1 | 1 | ADR accepted | — |
 | E4.3 | `infra/authentik`: compose и манифесты k8s рядом с `infra/keycloak`, лимиты памяти (DEPLOYMENT.md, раздел 11) | P1 | 2 | вход в Authentik через Keycloak MAI | E4.2 |
-| E4.4 | Схема манифеста приложения: владелец-человек, образ в Harbor, класс данных, группы доступа, срок жизни, health | P1 | 1 | JSON Schema и пример | E4.2 |
+| E4.4 ✓ | Схема манифеста приложения: владелец-человек, образ в Harbor, класс данных, группы доступа, срок жизни, health | P1 | 1 | JSON Schema и пример | E4.2 |
 | E4.5 | Пайплайн публикации: MR с манифестом → гейты (security, Dockerfile) → деплой (`infra/k8s`) → application и provider в Authentik через API | P1 | 5 | после слияния приложение есть в «My applications» | E4.3, E4.4 |
 | E4.6 | Агент-поставщик: навык `marketplace-publish` готовит манифест и MR из проекта MAI | P2 | 2 | агент публикует тестовое приложение от начала до конца | E4.5 |
 | E4.7 | Снятие с публикации: нет владельца или истёк срок → предупреждение → выключение | P2 | 1 | тест на просроченный манифест | E4.5 |

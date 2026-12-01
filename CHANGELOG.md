@@ -10,6 +10,10 @@
 
 ### Added
 
+- Витрина приложений (E4.4): схема манифеста `infra/marketplace/app-manifest.schema.json`, пример
+  `mai-app.example.yaml`, проверка `scripts/app-manifest-check.mjs` — владелец-человек, образ Harbor
+  без `latest`, класс данных, группы IdP, срок не дальше года, health. Страница `docs/MARKETPLACE.md`.
+  ADR 0140 (Authentik и Keycloak) — proposed. Тест `test-app-manifest` (18).
 - MAI выполняет задачи Multica (E2.6, ADR 0139): `npm run multica:worker -- --agent <агент>` берёт
   задачи агента в `todo`, выполняет `mai -p` без окна в папке проекта, итог — комментарием, статус
   `in_review` или `blocked`. Режим по умолчанию `dontAsk`, `bypass` запрещён. Тесты `test-multica-worker`
