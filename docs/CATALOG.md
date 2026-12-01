@@ -112,6 +112,7 @@ DevOps (`devops-context` — с чего начинать; корпоратив�
 | `tf-module-author`, `tf-plan-review`, `tf-drift-check` | Terraform: модуль, ревью плана, дрейф |
 | `ansible-role-author`, `harbor-cli` | роли Ansible, Harbor через CLI |
 | `ship-setup` | подключить MAI Ship: шаблоны политик апрува для четырёх типов репозиториев |
+| `marketplace-publish` | опубликовать приложение в витрине MAI: `mai-app.yaml`, CI-шаблон, MR ([витрина](MARKETPLACE.md)) |
 
 ## Наборы по ролям
 
@@ -119,7 +120,7 @@ DevOps (`devops-context` — с чего начинать; корпоратив�
 
 | Роль | Навыки |
 |---|---|
-| developer | code-review, debug, diagnosing-bugs, tdd, ponytail, to-mr, documentation, tech-debt, openspec, stop-slop |
+| developer | code-review, debug, diagnosing-bugs, tdd, ponytail, to-mr, documentation, tech-debt, openspec, stop-slop, marketplace-publish |
 | analyst | request-triage, product-discovery, customer-interview, product-prd, pbc, openspec, change-request, use-cases, grilling, system-design, stop-slop |
 | pm | request-triage, product-discovery, customer-interview, product-prd, task-breakdown, standup, release-notes, grilling, stop-slop |
 | qa | use-cases, testing-strategy, code-review, ponytail-review, diagnosing-bugs, incident-response |

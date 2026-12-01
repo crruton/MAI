@@ -10,6 +10,9 @@
 
 ### Added
 
+- Навык каталога `marketplace-publish` (E4.6, роль developer): агент готовит `mai-app.yaml`,
+  проверяет Dockerfile под требования витрины, подключает `ci/marketplace-publish.gitlab-ci.yml`
+  и открывает MR; шаблоны манифеста и `include`, 3 сценария eval.
 - Витрина: публикация, снятие и плитка каталога (E4.5, E4.7, E4.8, ADR 0140) —
   `scripts/marketplace-publish.mjs` (k8s: Deployment, Service, Ingress с лимитами и пробами;
   Authentik: proxy-провайдер, приложение, привязки к группам), CI-шаблон

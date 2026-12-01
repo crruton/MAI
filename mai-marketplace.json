@@ -259,6 +259,12 @@
       "version": "1.0.0",
       "description": "Подключить MAI Ship к GitLab-проекту — выбрать шаблон политики апрува под тип репозитория.",
       "source": "catalog/ship-setup"
+    },
+    {
+      "name": "marketplace-publish",
+      "version": "1.0.0",
+      "description": "Опубликовать приложение проекта в витрине MAI — манифест mai-app.yaml, CI-шаблон публикации и MR.",
+      "source": "catalog/marketplace-publish"
     }
   ],
   "roles": {
@@ -272,7 +278,8 @@
       "documentation",
       "tech-debt",
       "openspec",
-      "stop-slop"
+      "stop-slop",
+      "marketplace-publish"
     ],
     "analyst": [
       "request-triage",

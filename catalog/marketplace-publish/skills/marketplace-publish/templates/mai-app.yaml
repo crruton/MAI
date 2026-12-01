@@ -1,0 +1,23 @@
+# Манифест витрины MAI. Схема и правила — docs/MARKETPLACE.md в репозитории MAI.
+# Замени каждое <…>. Поля без значения не оставляй.
+version: 1
+name: <имя-латиницей>            # 3–40: a-z, 0-9, дефис; адрес — <name>.<домен витрины>
+title: <Название на плитке>      # 3–80 символов
+description: <Что делает и для кого, одно-два предложения>
+owner:
+  email: <email человека-владельца>   # человек, не агент и не группа
+  name: <Имя Фамилия>
+  backup: <email замены>              # не тот же, что владелец
+image: <harbor>/<проект>/<репозиторий>:<версия>   # не latest; лучше @sha256:…
+dataClass: internal              # public | internal | confidential | restricted
+access:
+  groups:
+    - <группа IdP>               # restricted — без групп «для всех» (mai-users, users, all…)
+expires: "<YYYY-MM-DD>"          # не дальше года от сегодня
+health:
+  path: /healthz
+  port: 8080                     # больше 1024: контейнер работает не от root
+resources:
+  memory: 256Mi
+  cpu: 100m
+source: <URL репозитория>
