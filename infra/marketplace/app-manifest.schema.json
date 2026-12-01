@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mai-code/schemas/app-manifest.schema.json",
+  "title": "Манифест приложения витрины MAI (mai-app.yaml, E4.4)",
+  "description": "Что публикуется в витрину: кто отвечает, какой образ, какие данные, кому доступно, до какого срока, как проверить живость. Проверка — electron/lib/app-manifest.js.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "title", "owner", "image", "dataClass", "access", "expires", "health"],
+  "properties": {
+    "version": { "const": 1 },
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,38}[a-z0-9]$", "description": "Имя приложения: адрес, ресурсы k8s, application в Authentik" },
+    "title": { "type": "string", "minLength": 3, "maxLength": 80, "description": "Название на плитке витрины" },
+    "description": { "type": "string", "maxLength": 500 },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["email"],
+      "description": "Человек, который отвечает за приложение. Не агент и не группа: нет владельца — приложение снимается (E4.7)",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "backup": { "type": "string", "format": "email", "description": "Замена на время отсутствия" }
+      }
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+(@sha256:[a-f0-9]{64}|:[A-Za-z0-9._-]+)$",
+      "description": "Образ в Harbor организации: <harbor>/<проект>/<репозиторий>:<тег> или @sha256. Тег latest запрещён"
+    },
+    "dataClass": {
+      "enum": ["public", "internal", "confidential", "restricted"],
+      "description": "Класс данных: от него зависят гейты публикации и кому можно открыть доступ"
+    },
+    "access": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groups"],
+      "properties": {
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,63}$" },
+          "description": "Группы IdP (OIDC claim groups), которым приложение видно и доступно"
+        }
+      }
+    },
+    "expires": { "type": "string", "format": "date", "description": "Срок жизни: не дальше года от сегодня; после — предупреждение и выключение (E4.7)" },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "port"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^/" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "timeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 60, "default": 5 }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "memory": { "type": "string", "pattern": "^[0-9]+(Mi|Gi)$", "default": "256Mi" },
+        "cpu": { "type": "string", "pattern": "^[0-9]+m?$", "default": "100m" }
+      }
+    },
+    "source": { "type": "string", "format": "uri", "description": "Репозиторий приложения" }
+  }
+}

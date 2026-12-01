@@ -1,0 +1,24 @@
+# Пример манифеста приложения витрины MAI (E4.4). Схема — app-manifest.schema.json,
+# проверка — node scripts/app-manifest-check.mjs <файл>.
+version: 1
+name: report-builder
+title: Конструктор отчётов
+description: Собирает месячный отчёт бухгалтерии из трёх выгрузок.
+owner:
+  email: anna@example.com
+  name: Анна Иванова
+  backup: boris@example.com
+image: harbor.example.com/apps/report-builder:1.4.2
+dataClass: internal
+access:
+  groups:
+    - finance
+    - mai-users
+expires: "2027-06-30"
+health:
+  path: /healthz
+  port: 8080
+resources:
+  memory: 256Mi
+  cpu: 100m
+source: https://github.com/example/report-builder

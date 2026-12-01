@@ -20,6 +20,7 @@
 - [Каталог навыков команды](CATALOG.md)
 - [Профиль команды](TEAM.md)
 - [MAI Ship для GitLab](SHIP.md)
+- [Витрина приложений](MARKETPLACE.md)
 - [Песочницы](SANDBOXES.md)
 - [Guardrails](GUARDRAILS.md)
 - [Repowise](REPOWISE.md)

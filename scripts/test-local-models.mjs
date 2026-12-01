@@ -60,6 +60,12 @@ p = providerFromLocal(f, { ollama: { baseURL: 'http://10.0.0.5:11434/v1' } });
 check('id занят другим адресом — ollama-2', p.id === 'ollama-2');
 check('colibri — своё имя', providerFromLocal({ id: 'colibri', name: 'colibri или vLLM', baseURL: 'http://127.0.0.1:8000/v1', models: ['qwen36'] }, {}).provider.name === 'colibri (локально)');
 
-for (const s of [ollama, empty, broken]) s.close();
+for (const s of [ollama, empty, broken]) {
+  s.closeAllConnections?.();
+  s.close();
+}
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
-process.exit(fail ? 1 : 0);
+// Q8.1: без process.exit() сразу после fetch — на Windows (Node 24) он ронял процесс с
+// UV_HANDLE_CLOSING. Даём циклу закрыть сокеты; запасной таймер процесс не держит.
+process.exitCode = fail ? 1 : 0;
+setTimeout(() => process.exit(fail ? 1 : 0), 10_000).unref();
