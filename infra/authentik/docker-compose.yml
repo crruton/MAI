@@ -26,6 +26,8 @@ x-authentik-env: &authentik-env
   MAI_KEYCLOAK_PUBLIC_URL: ${MAI_KEYCLOAK_PUBLIC_URL:-http://localhost:8080/realms/mai-code}
   MAI_KEYCLOAK_INTERNAL_URL: ${MAI_KEYCLOAK_INTERNAL_URL:-http://host.docker.internal:8080/realms/mai-code}
   MAI_KEYCLOAK_CLIENT_SECRET: ${MAI_KEYCLOAK_CLIENT_SECRET:-authentik-dev-client-secret}
+  # Плитка «Каталог навыков» (blueprints/skill-catalog.yaml, E4.8).
+  MAI_SKILL_CATALOG_URL: ${MAI_SKILL_CATALOG_URL:-https://github.com/crruton/MAI/tree/main/catalog}
 
 services:
   postgres:

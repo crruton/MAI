@@ -10,6 +10,13 @@
 
 ### Added
 
+- Витрина: публикация, снятие и плитка каталога (E4.5, E4.7, E4.8, ADR 0140) —
+  `scripts/marketplace-publish.mjs` (k8s: Deployment, Service, Ingress с лимитами и пробами;
+  Authentik: proxy-провайдер, приложение, привязки к группам), CI-шаблон
+  `ci/marketplace-publish.gitlab-ci.yml` (проверка, hadolint, Trivy, деплой, публикация, снятие по
+  расписанию), `scripts/marketplace-expire.mjs` (истёк срок → из витрины и replicas 0), blueprint
+  плитки «Каталог навыков». Проверено вживую в Docker. Тесты `test-marketplace-publish` (15),
+  `test-marketplace-expire` (9), `test-marketplace-ci` (9).
 - Authentik — шлюз витрины (E4.3, ADR 0140): `infra/authentik` (server, worker, Postgres с
   лимитами памяти, образ 2025.10.1), blueprint источника OIDC «Keycloak MAI» — роли realm становятся
   группами Authentik; клиент `authentik` в realm `mai-code`; живая проверка входа

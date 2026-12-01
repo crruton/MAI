@@ -94,7 +94,12 @@ async function main() {
   if (!u?.username) throw new Error(`в Authentik не вошли: ${JSON.stringify(me).slice(0, 200)}`);
   const groups = (u.groups || []).map((g) => g.name);
   console.log(`Вошли в Authentik как ${u.username} (${u.email || 'без email'}); группы: ${groups.join(', ') || 'нет'}`);
-  return { ok: true, username: u.username, email: u.email, groups };
+  // Что видно пользователю в «My applications» (E4.8 и далее — приложения витрины).
+  const apps = await (await req(`${AK}/api/v3/core/applications/?page_size=100`, { headers: { accept: 'application/json' } })).json();
+  const visible = (apps.results || []).map((a) => `${a.name} → ${a.launch_url || a.meta_launch_url || '—'}`);
+  console.log(`Витрина: ${visible.length ? visible.join('; ') : 'пусто'}`);
+  if (args.includes('--expect-app') && !(apps.results || []).some((a) => a.slug === opt('--expect-app', ''))) throw new Error(`в витрине нет приложения ${opt('--expect-app', '')}`);
+  return { ok: true, username: u.username, email: u.email, groups, apps: (apps.results || []).map((a) => a.slug) };
 }
 
 main().then(

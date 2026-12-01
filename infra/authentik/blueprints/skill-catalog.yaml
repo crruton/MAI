@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Плитка «Каталог навыков» в витрине (E4.8, ADR 0140): ссылка на catalog/ MAI вместо копии
+# каталога в витрине. Приложение без provider — только ссылка; видно всем, кто вошёл.
+version: 1
+metadata:
+  name: MAI — плитка «Каталог навыков»
+entries:
+  - model: authentik_core.application
+    identifiers:
+      slug: mai-skill-catalog
+    attrs:
+      name: Каталог навыков
+      slug: mai-skill-catalog
+      group: MAI
+      meta_launch_url: !Env [MAI_SKILL_CATALOG_URL, "https://github.com/crruton/MAI/tree/main/catalog"]
+      meta_description: Навыки команды для MAI Code, Claude Code и Multica — наборы по ролям, версии, владельцы.
+      meta_publisher: MAI
+      open_in_new_tab: true
+      policy_engine_mode: any
