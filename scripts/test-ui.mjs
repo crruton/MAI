@@ -2020,9 +2020,12 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 500));
     const prow = await win.webContents.executeJavaScript(`document.querySelector('.project-row')?.textContent || ''`);
     check('проект в списке: папки, вид, коннекторы', /Отчётность/.test(prow) && /\/p\/reports \+ ещё 1/.test(prow) && /Задача/.test(prow) && /gmail/.test(prow), prow);
+    const kindFrom = kindCalls.length;
     await win.webContents.executeJavaScript(`document.querySelector('.project-open').click()`);
-    await new Promise((r) => setTimeout(r, 500));
-    check('«Открыть» — проект в main и вид «Задача» для нового чата', projCalls.some((c) => c.type === 'activate' && c.id === 'pr1') && kindCalls.some((c) => c.kind === 'task' && !c.sessionId), JSON.stringify({ projCalls, kindCalls: kindCalls.slice(-2) }));
+    // Q8.3: ждём сами вызовы, а не фиксированную паузу — под нагрузкой 500 мс не хватало.
+    const opened = () => projCalls.some((c) => c.type === 'activate' && c.id === 'pr1') && kindCalls.slice(kindFrom).some((c) => c.kind === 'task' && !c.sessionId);
+    for (let waited = 0; !opened() && waited < 5000; waited += 100) await new Promise((r) => setTimeout(r, 100));
+    check('«Открыть» — проект в main и вид «Задача» для нового чата', opened(), JSON.stringify({ projCalls, kindCalls: kindCalls.slice(kindFrom) }));
     await win.webContents.executeJavaScript(`document.querySelector('.project-new').click()`);
     await new Promise((r) => setTimeout(r, 300));
     await win.webContents.executeJavaScript(`document.querySelector('.project-pick').click()`);

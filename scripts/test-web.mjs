@@ -122,4 +122,7 @@ if (process.env.MAI_LIVE_WEB === '1') {
 }
 
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
-process.exit(fail ? 1 : 0);
+// Q8.1: без process.exit() сразу после fetch — на Windows (Node 24) он ронял процесс с
+// UV_HANDLE_CLOSING. Даём циклу закрыть сокеты; запасной таймер процесс не держит.
+process.exitCode = fail ? 1 : 0;
+setTimeout(() => process.exit(fail ? 1 : 0), 10_000).unref();

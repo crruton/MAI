@@ -3,8 +3,20 @@
  * когда repowise не установлен. Раньше префикс добавлялся всегда, и каждая
  * команда падала с «не является внутренней командой».
  */
-import { shellTools, execute } from '../electron/lib/tools/shell.js';
-import { DEFAULT_GUARDRAILS } from '../electron/lib/guardrails.js';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Q8.2: тест проверяет случай «repowise не установлен» — убираем его из PATH до загрузки модуля
+// (проверка наличия кэшируется при первом вызове). Иначе на машине с repowise тест краснел.
+const PATH_KEY = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', '.ps1', ''] : [''];
+process.env[PATH_KEY] = String(process.env[PATH_KEY] || '')
+  .split(path.delimiter)
+  .filter((dir) => !exts.some((e) => fs.existsSync(path.join(dir, `repowise${e}`))))
+  .join(path.delimiter);
+
+const { shellTools, execute } = await import('../electron/lib/tools/shell.js');
+const { DEFAULT_GUARDRAILS } = await import('../electron/lib/guardrails.js');
 
 let pass = 0;
 let fail = 0;
