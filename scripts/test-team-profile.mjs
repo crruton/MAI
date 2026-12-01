@@ -54,7 +54,7 @@ bad((p) => { p.mcpServers.fs.env = { GITHUB_TOKEN: 'ghp_' + 'a1'.repeat(18) }; }
 bad((p) => { p.description = 'ключ sk-' + 'x'.repeat(40); }, /похоже на секрет/, 'ключ API где угодно в профиле');
 bad((p) => { p.mcpServers.empty = {}; }, /нужен command или url/, 'MCP без command и url');
 bad((p) => { p.marketplaces[0].url = 'file:///etc'; }, /git-адрес/, 'каталог не по git-адресу');
-bad((p) => { p.multica.url = 'http://x'; }, /только workspaceId/, 'в multica лишние поля');
+bad((p) => { p.multica.url = 'http://x'; }, /multica.url: в профиле — workspaceId, members, projects, squads, prune/, 'в multica лишние поля');
 bad((p) => { p.multica.workspaceId = '--x'; }, /workspaceId/, 'workspaceId-флаг');
 bad((p) => { p.agents = '../secret.md'; }, /agents/, 'agents вне .md-пути');
 bad((p) => { p.name = 'Команда!'; }, /name/, 'неверное имя');

@@ -2272,6 +2272,7 @@ app.whenReady().then(async () => {
     await wait(700);
     const pullBtn = await ui(`Boolean(document.querySelector('.modal-backdrop .multica-pull'))`);
     check('в панели Multica — «Статусы → tasks.md»', pullBtn);
+    check('в панели Multica — «Состав из профиля» (E2.4)', await ui(`document.querySelector('.modal-backdrop .multica-roster')?.textContent === 'Состав из профиля'`));
     await ui(`document.querySelector('.modal-backdrop .multica-pull').click()`);
     await wait(500);
     const pullToasts = await ui(`[...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' | ')`);

@@ -348,6 +348,21 @@ ADR 0089. `openspec.js` — `parseTaskMarker`, `statusUpdatesFromIssues`,
 IPC `multica:pullStatuses` (ADMIN); `multica-sync.mjs --pull`. В app.js —
 кнопка `.multica-pull` в панели Multica.
 
+ADR 0135: `splitStatusNote` (пометка `· _Multica: …_` отрезается в `listChanges`, у задачи — `note`
+и `outgoing` — строки `> @multica:`), `taskStatesFromIssues`, `plannedState`, `applyTaskStates`,
+`renderCommentsFile`, `markSent`. `multica-target.js` — `issueCommentListArgs`, `issueCommentAddArgs`.
+`pullStatuses` пишет пометки и `multica-comments.md`; `syncOpenSpec` отправляет исходящие
+комментарии. Оба принимают `cli.run` (подмена CLI).
+
+### Состав workspace из профиля
+
+ADR 0136. `multica-roster.js` — `validateRoster` (в `validateProfile`), `normalizeMembers`,
+`normalizeAgents`, `normalizeSquads`, `normalizeSquadMembers`, `planRoster(desired, current)` →
+`{ steps, unresolved, extra }`, аргументы CLI (`inviteArgs`, `projectCreateArgs`, `squadCreateArgs`,
+`squadMemberAddArgs`, `squadMemberRemoveArgs`). `multica.applyRoster(desired, { target, dryRun, cli })`.
+IPC `multica:roster({ projectDir, dryRun })` (ADMIN) → `multica.roster` в preload; кнопка
+`.multica-roster` в панели Multica.
+
 ### Workspace и проект Multica
 
 ADR 0112. `multica-target.js` (без Electron) — `resolveTarget` (личный файл →

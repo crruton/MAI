@@ -3261,6 +3261,14 @@ ipcMain.handle('multica:pullStatuses', (_e, projectDir) => {
   const dir = projectDir || loadSettings().projectDir;
   return multica.pullStatuses(dir, { target: multicaTarget(dir) });
 });
+// Состав workspace из профиля команды (E2.4, ADR 0136): dryRun — план, иначе приглашения и squads.
+ipcMain.handle('multica:roster', (_e, payload = {}) => {
+  requireRole('admin');
+  const dir = payload.projectDir || loadSettings().projectDir;
+  const desired = teamProfile().multica || {};
+  if (!desired.members?.length && !desired.projects?.length && !desired.squads?.length) return { ok: false, error: 'в профиле команды нет multica.members, projects или squads' };
+  return multica.applyRoster(desired, { target: multicaTarget(dir), dryRun: payload.dryRun !== false });
+});
 
 // ---------- Docker-песочницы ----------
 

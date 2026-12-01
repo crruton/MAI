@@ -187,6 +187,7 @@ export const IPC_PERMISSIONS = {
   'multica:syncDocs': DEVELOPER,
   // Статусы Multica → tasks.md (F14).
   'multica:pullStatuses': DEVELOPER,
+  'multica:roster': ADMIN, // E2.4: приглашения и squads по профилю команды
   // Signoff: тесты и статус коммита в GitHub (N1).
   'signoff:run': ADMIN,
   // Отчёт «куда уходят данные» (N2): только чтение.
