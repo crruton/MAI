@@ -1,0 +1,88 @@
+name: mai-code-authentik
+
+# Authentik — шлюз витрины приложений, вход через Keycloak MAI (ADR 0140, E4.3).
+# Лимиты памяти обязательны — docs/DEPLOYMENT.md, раздел 11. Redis с 2025.10 не нужен.
+# Keycloak (infra/keycloak) должен быть запущен: Authentik ходит к нему через host.docker.internal.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-authentik-env: &authentik-env
+  AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-authentik-dev-secret-key-change-me-0123456789}
+  AUTHENTIK_POSTGRESQL__HOST: postgres
+  AUTHENTIK_POSTGRESQL__NAME: authentik
+  AUTHENTIK_POSTGRESQL__USER: authentik
+  AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD:-authentik-dev-password}
+  AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-change-me}
+  AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:-authentik-dev-api-token}
+  AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL:-akadmin@mai-code.local}
+  AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+  AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+  AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+  # Источник OIDC «Keycloak MAI» (blueprints/keycloak-mai.yaml).
+  MAI_KEYCLOAK_PUBLIC_URL: ${MAI_KEYCLOAK_PUBLIC_URL:-http://localhost:8080/realms/mai-code}
+  MAI_KEYCLOAK_INTERNAL_URL: ${MAI_KEYCLOAK_INTERNAL_URL:-http://host.docker.internal:8080/realms/mai-code}
+  MAI_KEYCLOAK_CLIENT_SECRET: ${MAI_KEYCLOAK_CLIENT_SECRET:-authentik-dev-client-secret}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: mai-code-authentik-db
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    logging: *logging
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${AUTHENTIK_DB_PASSWORD:-authentik-dev-password}
+    volumes:
+      - authentik-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  server:
+    image: ghcr.io/goauthentik/server:2025.10.1
+    container_name: mai-code-authentik
+    restart: unless-stopped
+    command: server
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    logging: *logging
+    environment: *authentik-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9000:9000"
+
+  worker:
+    image: ghcr.io/goauthentik/server:2025.10.1
+    container_name: mai-code-authentik-worker
+    restart: unless-stopped
+    command: worker
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 512
+    logging: *logging
+    environment: *authentik-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./blueprints:/blueprints/custom:ro
+
+volumes:
+  authentik-db:

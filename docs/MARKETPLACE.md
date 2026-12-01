@@ -1,8 +1,9 @@
 # Витрина приложений MAI
 
 Дата актуальности: 01.12.2026. Эпик E4 [бэклога](BACKLOG-TEAM.md). Архитектура входа —
-[ADR 0140](adr/0140-authentik-i-keycloak.md) (proposed: Authentik — шлюз витрины, Keycloak MAI —
-IdP). Пайплайн публикации (E4.5) и `infra/authentik` (E4.3) — ещё не сделаны.
+[ADR 0140](adr/0140-authentik-i-keycloak.md) (accepted: Authentik — шлюз витрины, Keycloak MAI —
+IdP). Authentik с входом через Keycloak MAI — [`infra/authentik`](../infra/authentik/README.md) (E4.3);
+пайплайн публикации (E4.5) — ещё не сделан.
 
 ## Манифест приложения
 

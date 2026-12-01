@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Источник OIDC «Keycloak MAI» (ADR 0140, E4.3): вход в Authentik учёткой Keycloak MAI,
+# роли realm (claim groups) → группы Authentik — по ним доступ к приложениям витрины (E4.4).
+version: 1
+metadata:
+  name: MAI — вход через Keycloak
+  labels:
+    blueprints.goauthentik.io/description: Keycloak MAI как источник входа и групп
+entries:
+  # Сначала стандартные потоки, на которые ссылаются !Find ниже: при первом старте порядок
+  # применения blueprint'ов не гарантирован, без этого источник не создавался (статус error).
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-source-authentication.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-source-enrollment.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-authentication-flow.yaml
+      required: true
+
+  - model: authentik_sources_oauth.oauthsourcepropertymapping
+    id: keycloak-groups
+    identifiers:
+      name: "MAI: группы из Keycloak"
+    attrs:
+      name: "MAI: группы из Keycloak"
+      expression: |
+        # Вызывается на каждую группу из claim groups (роли realm Keycloak); group_id — её имя.
+        # Возвращает атрибуты группы Authentik: та же метка, что в access.groups манифеста (E4.4).
+        return {"name": str(group_id)}
+
+  - model: authentik_sources_oauth.oauthsource
+    id: keycloak-mai
+    identifiers:
+      slug: keycloak-mai
+    attrs:
+      name: Keycloak MAI
+      slug: keycloak-mai
+      provider_type: openidconnect
+      consumer_key: authentik
+      consumer_secret: !Env [MAI_KEYCLOAK_CLIENT_SECRET, authentik-dev-client-secret]
+      # Браузер ходит на публичный адрес, сервер Authentik — на внутренний.
+      authorization_url: !Format ["%s/protocol/openid-connect/auth", !Env [MAI_KEYCLOAK_PUBLIC_URL, "http://localhost:8080/realms/mai-code"]]
+      access_token_url: !Format ["%s/protocol/openid-connect/token", !Env [MAI_KEYCLOAK_INTERNAL_URL, "http://host.docker.internal:8080/realms/mai-code"]]
+      profile_url: !Format ["%s/protocol/openid-connect/userinfo", !Env [MAI_KEYCLOAK_INTERNAL_URL, "http://host.docker.internal:8080/realms/mai-code"]]
+      oidc_jwks_url: !Format ["%s/protocol/openid-connect/certs", !Env [MAI_KEYCLOAK_INTERNAL_URL, "http://host.docker.internal:8080/realms/mai-code"]]
+      additional_scopes: ""
+      user_matching_mode: email_link
+      authentication_flow: !Find [authentik_flows.flow, [slug, default-source-authentication]]
+      enrollment_flow: !Find [authentik_flows.flow, [slug, default-source-enrollment]]
+      group_property_mappings:
+        - !KeyOf keycloak-groups
+
+  # Кнопка «Keycloak MAI» на странице входа Authentik.
+  - model: authentik_stages_identification.identificationstage
+    identifiers:
+      name: default-authentication-identification
+    attrs:
+      sources:
+        - !KeyOf keycloak-mai
