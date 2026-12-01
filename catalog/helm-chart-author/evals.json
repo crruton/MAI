@@ -1,0 +1,69 @@
+{
+  "skill": "helm-chart-author",
+  "tasks": [
+    {
+      "id": "probes",
+      "title": "Пробы",
+      "prompt": "Добавь readiness и liveness probe в templates/deployment.yaml.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "templates/deployment.yaml",
+          "regex": "readinessProbe"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "templates/deployment.yaml",
+          "regex": "livenessProbe"
+        }
+      ],
+      "reference": {
+        "files": {
+          "templates/deployment.yaml": "containers:\n  - name: app\n    readinessProbe:\n      httpGet: { path: /ready, port: 8080 }\n    livenessProbe:\n      httpGet: { path: /health, port: 8080 }\n"
+        }
+      },
+      "files": {
+        "templates/deployment.yaml": "containers:\n  - name: app\n    image: app\n"
+      }
+    },
+    {
+      "id": "resources",
+      "title": "Ресурсы",
+      "prompt": "Добавь requests и limits в values.yaml.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "values.yaml",
+          "regex": "requests"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "values.yaml",
+          "regex": "limits|memory"
+        }
+      ],
+      "reference": {
+        "files": {
+          "values.yaml": "resources:\n  requests:\n    cpu: 100m\n    memory: 128Mi\n  limits:\n    memory: 256Mi\n"
+        }
+      },
+      "files": {
+        "values.yaml": "image: app\n"
+      }
+    },
+    {
+      "id": "schema",
+      "title": "Схема значений",
+      "prompt": "Зачем чарту values.schema.json?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "валидац|validat|провер|тип"
+        }
+      ],
+      "reference": {
+        "answer": "Валидация значений при install: ошибки типов ловятся до деплоя."
+      }
+    }
+  ]
+}

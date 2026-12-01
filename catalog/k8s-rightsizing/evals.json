@@ -1,0 +1,66 @@
+{
+  "skill": "k8s-rightsizing",
+  "tasks": [
+    {
+      "id": "propose",
+      "title": "Предложение ресурсов",
+      "prompt": "По usage.csv предложи requests и limits для контейнера.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "request"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "limit"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "p9|перцентил|percentil|max|пик"
+        }
+      ],
+      "reference": {
+        "answer": "requests cpu 200m по p95, memory limit 600Mi от пика."
+      },
+      "files": {
+        "usage.csv": "cpu_p95_m,mem_max_mi\n180,520\n"
+      }
+    },
+    {
+      "id": "window",
+      "title": "Окно наблюдения",
+      "prompt": "Хватит ли данных за 2 часа для подбора ресурсов?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "нет|no|недостат|мало"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "недел|week|7|14|день|day"
+        }
+      ],
+      "reference": {
+        "answer": "Нет: нужно окно хотя бы 7 дней с пиками недели."
+      }
+    },
+    {
+      "id": "jvm",
+      "title": "JVM",
+      "prompt": "Особенности подбора памяти для Java-сервиса?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "heap|Xmx|JVM"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "limit|лимит"
+        }
+      ],
+      "reference": {
+        "answer": "Учитывать heap (Xmx) и off-heap: limit выше Xmx."
+      }
+    }
+  ]
+}

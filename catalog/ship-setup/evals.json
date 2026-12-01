@@ -1,0 +1,70 @@
+{
+  "skill": "ship-setup",
+  "tasks": [
+    {
+      "id": "template",
+      "title": "Шаблон политики",
+      "prompt": "Подключи MAI Ship к репозиторию документации: выбери шаблон политики и положи .mai-code/ship.yaml.",
+      "checks": [
+        {
+          "type": "file_contains",
+          "path": ".mai-code/ship.yaml",
+          "regex": "enabled|review"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "docs|документац"
+        }
+      ],
+      "reference": {
+        "files": {
+          ".mai-code/ship.yaml": "enabled: true\nreview:\n  level: quick\n"
+        },
+        "answer": "Шаблон docs (документация)."
+      },
+      "files": {
+        "README.md": "# Docs\n"
+      }
+    },
+    {
+      "id": "observe",
+      "title": "Режим observe",
+      "prompt": "В каком режиме начинать MAI Ship и когда переходить в enforce?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "observe"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "enforce"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "согласи|agreement|95"
+        }
+      ],
+      "reference": {
+        "answer": "Начинать в observe; в enforce — при согласии ≥ 95% по отчёту."
+      }
+    },
+    {
+      "id": "service",
+      "title": "Сервис",
+      "prompt": "Какой шаблон политики выбрать для backend-сервиса с миграциями БД и почему?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "сервис|service"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "миграц|migration|require_human|человек"
+        }
+      ],
+      "reference": {
+        "answer": "Шаблон service: миграции требуют человека (require_human)."
+      }
+    }
+  ]
+}

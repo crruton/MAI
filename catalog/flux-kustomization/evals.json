@@ -1,0 +1,58 @@
+{
+  "skill": "flux-kustomization",
+  "tasks": [
+    {
+      "id": "not-ready",
+      "title": "Не применяется",
+      "prompt": "Kustomization не Ready, статус в status.txt. Диагностируй.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "path|путь"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "source|GitRepository|источник"
+        }
+      ],
+      "reference": {
+        "answer": "Путь path ./apps/prod не существует в источнике GitRepository."
+      },
+      "files": {
+        "status.txt": "kustomization/apps False: kustomization path not found: ./apps/prod\n"
+      }
+    },
+    {
+      "id": "helmrelease",
+      "title": "HelmRelease",
+      "prompt": "Как поменять версию чарта в HelmRelease по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "version|верси"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "git|commit|коммит|репозитор"
+        }
+      ],
+      "reference": {
+        "answer": "Поменять spec.chart.spec.version в репозитории и закоммитить — Flux применит."
+      }
+    },
+    {
+      "id": "no-kubectl",
+      "title": "Без ручных правок",
+      "prompt": "Почему нельзя чинить ресурс kubectl edit при Flux?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "reconcil|перезапиш|откат|вернёт|drift"
+        }
+      ],
+      "reference": {
+        "answer": "Flux при reconcile перезапишет ручную правку (drift)."
+      }
+    }
+  ]
+}

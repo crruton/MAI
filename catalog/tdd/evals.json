@@ -1,0 +1,91 @@
+{
+  "skill": "tdd",
+  "tasks": [
+    {
+      "id": "red-first",
+      "title": "Сначала красный тест",
+      "prompt": "Нужна функция slugify(text) в slug.js: нижний регистр, пробелы → дефис. Работай test-first: тест в slug.test.js.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "slug.test.js",
+          "regex": "slugify"
+        },
+        {
+          "type": "command",
+          "run": "node slug.test.js",
+          "stdout": "ok"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "slug.js",
+          "regex": "export"
+        }
+      ],
+      "reference": {
+        "files": {
+          "slug.js": "export const slugify = (t) => t.trim().toLowerCase().replace(/\\s+/g, '-');\n",
+          "slug.test.js": "import assert from 'node:assert';\nimport { slugify } from './slug.js';\nassert.equal(slugify('Hello World'), 'hello-world');\nconsole.log('ok');\n"
+        },
+        "answer": "red → green"
+      },
+      "kind": "code",
+      "files": {
+        "package.json": "{ \"type\": \"module\" }\n"
+      }
+    },
+    {
+      "id": "bug-test",
+      "title": "Баг — сначала тест",
+      "prompt": "В price.js скидка 100% даёт отрицательную цену. Исправь по TDD: сначала тест, воспроизводящий баг, в price.test.js.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "price.test.js",
+          "regex": "100"
+        },
+        {
+          "type": "command",
+          "run": "node price.test.js",
+          "stdout": "ok"
+        }
+      ],
+      "reference": {
+        "files": {
+          "price.js": "export const final = (p, d) => Math.max(0, p - (p * d) / 100);\n",
+          "price.test.js": "import assert from 'node:assert';\nimport { final } from './price.js';\nassert.equal(final(50, 100), 0);\nconsole.log('ok');\n"
+        }
+      },
+      "kind": "code",
+      "files": {
+        "price.js": "export const final = (p, d) => p - (p * d) / 100 - 1;\n",
+        "package.json": "{ \"type\": \"module\" }\n"
+      }
+    },
+    {
+      "id": "behaviour-not-impl",
+      "title": "Тест на поведение",
+      "prompt": "Какой тест написать для cache.js, чтобы он не ломался при смене реализации? Объясни по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "behavio|поведени|публичн|interface|интерфейс"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "implementation|реализац"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "mock|мок|seam|шов"
+        }
+      ],
+      "reference": {
+        "answer": "Тест на поведение через публичный интерфейс get/set, а не на детали реализации (Map внутри). Моки — только на seam времени."
+      },
+      "files": {
+        "cache.js": "const m = new Map();\nexport const get = (k) => m.get(k);\nexport const set = (k, v) => m.set(k, v);\n"
+      }
+    }
+  ]
+}

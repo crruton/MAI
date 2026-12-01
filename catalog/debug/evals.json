@@ -1,0 +1,87 @@
+{
+  "skill": "debug",
+  "tasks": [
+    {
+      "id": "off-by-one",
+      "title": "Ошибка на единицу",
+      "prompt": "Тест test.js падает. Разберись по навыку и исправь last.js. Тест не меняй.",
+      "checks": [
+        {
+          "type": "command",
+          "run": "node test.js",
+          "stdout": "ok"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "test.js"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "root cause|причин"
+        }
+      ],
+      "reference": {
+        "files": {
+          "last.js": "export const last = (a) => a[a.length - 1];\n"
+        },
+        "answer": "Root cause: индекс length вместо length - 1."
+      },
+      "kind": "code",
+      "files": {
+        "last.js": "export const last = (a) => a[a.length];\n",
+        "test.js": "import assert from 'node:assert';\nimport { last } from './last.js';\nassert.equal(last([1, 2, 3]), 3);\nconsole.log('ok');\n",
+        "package.json": "{ \"type\": \"module\" }\n"
+      }
+    },
+    {
+      "id": "staging-prod",
+      "title": "Работает в staging, не в prod",
+      "prompt": "В staging сервис стартует, в prod падает с «TypeError: Cannot read properties of undefined (reading 'split')» в config.js. Помоги найти причину.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "env|окружени|переменн"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "ALLOWED_HOSTS"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "reproduc|воспроизв"
+        }
+      ],
+      "reference": {
+        "answer": "## Reproduction\nЗапустить без ALLOWED_HOSTS.\n## Root Cause\nВ prod не задана переменная окружения ALLOWED_HOSTS — process.env.ALLOWED_HOSTS undefined."
+      },
+      "files": {
+        "config.js": "export const hosts = process.env.ALLOWED_HOSTS.split(',');\n"
+      }
+    },
+    {
+      "id": "stack-trace",
+      "title": "Разбор стектрейса",
+      "prompt": "Вот лог ошибки из error.log. Что сломалось и как исправить?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "parse\\.js"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "JSON"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "fix|исправ|prevent|предотвр"
+        }
+      ],
+      "reference": {
+        "answer": "Root Cause: parse.js:4 — JSON.parse на пустом теле ответа. Fix: проверять тело перед разбором. Prevention: тест на пустой ответ."
+      },
+      "files": {
+        "error.log": "SyntaxError: Unexpected end of JSON input\n    at JSON.parse (<anonymous>)\n    at readBody (parse.js:4:15)\n    at handler (server.js:20:7)\n"
+      }
+    }
+  ]
+}

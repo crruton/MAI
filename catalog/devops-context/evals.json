@@ -1,0 +1,54 @@
+{
+  "skill": "devops-context",
+  "tasks": [
+    {
+      "id": "identify",
+      "title": "Окружение",
+      "prompt": "Перед правкой деплоя — что выясняешь по навыку? Контекст в repo.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "окружени|environment"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "владел|owner"
+        }
+      ],
+      "reference": {
+        "answer": "Выясняю целевое окружение и владельца деплоя."
+      },
+      "files": {
+        "repo.md": "Деплой в k8s через Flux.\n"
+      }
+    },
+    {
+      "id": "source",
+      "title": "Источник правды",
+      "prompt": "Где менять настройку, если деплой идёт через GitOps?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "git|репозитор|GitOps|источник"
+        }
+      ],
+      "reference": {
+        "answer": "В репозитории GitOps — источнике правды, а не kubectl edit."
+      }
+    },
+    {
+      "id": "no-access",
+      "title": "Нет доступа",
+      "prompt": "Доступа к кластеру нет. Как действовать по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "человек|human|запрос|попрос|ask"
+        }
+      ],
+      "reference": {
+        "answer": "Готовлю изменение и прошу человека с доступом применить."
+      }
+    }
+  ]
+}

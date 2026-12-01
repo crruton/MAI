@@ -1,0 +1,81 @@
+{
+  "skill": "product-prd",
+  "tasks": [
+    {
+      "id": "stories",
+      "title": "User stories",
+      "prompt": "Напиши PRD в prd.md для фичи из feature.md: эпик и user stories с приоритетами.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "prd.md",
+          "regex": "US-"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "prd.md",
+          "regex": "P0|P1"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "prd.md",
+          "regex": "Эпик|Epic"
+        }
+      ],
+      "reference": {
+        "files": {
+          "prd.md": "# PRD: Экспорт\n## Эпик A. Экспорт\n### US-A1 (P0) — выгрузка CSV\n"
+        }
+      },
+      "files": {
+        "feature.md": "Экспорт отчёта в CSV и Excel.\n"
+      }
+    },
+    {
+      "id": "checklist",
+      "title": "Чек-лист качества",
+      "prompt": "Проверь prd.md по чек-листу качества навыка и перечисли, что не так.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "критери|acceptance|приёмк|метрик"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "не хватает|нет|missing|отсутств"
+        }
+      ],
+      "reference": {
+        "answer": "Нет критериев приёмки у US-A1 и метрики успеха."
+      },
+      "files": {
+        "prd.md": "# PRD\n### US-A1 (P0) — выгрузка\nПользователь выгружает отчёт.\n"
+      }
+    },
+    {
+      "id": "version",
+      "title": "Версия PRD",
+      "prompt": "Внеси в prd.md изменение «добавить Excel» и отрази версию.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "prd.md",
+          "regex": "Excel"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "prd.md",
+          "regex": "верси|version|v\\d"
+        }
+      ],
+      "reference": {
+        "files": {
+          "prd.md": "# PRD: Экспорт\nВерсия 1.1: добавлен Excel.\n"
+        }
+      },
+      "files": {
+        "prd.md": "# PRD: Экспорт\nВерсия 1.0\nCSV.\n"
+      }
+    }
+  ]
+}

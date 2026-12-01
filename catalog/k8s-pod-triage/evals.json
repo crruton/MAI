@@ -1,0 +1,64 @@
+{
+  "skill": "k8s-pod-triage",
+  "tasks": [
+    {
+      "id": "crashloop",
+      "title": "CrashLoopBackOff",
+      "prompt": "Под в CrashLoopBackOff, вывод в describe.txt. Диагностируй.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "OOMKilled|памят|memory"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "limit|лимит"
+        }
+      ],
+      "reference": {
+        "answer": "OOMKilled: превышен limit памяти 256Mi."
+      },
+      "files": {
+        "describe.txt": "State: Waiting CrashLoopBackOff\nLast State: Terminated Reason: OOMKilled\nLimits: memory: 256Mi\n"
+      }
+    },
+    {
+      "id": "pending",
+      "title": "Pending",
+      "prompt": "Под Pending, события в events.txt. Почему?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Insufficient|недостат|ресурс|cpu"
+        }
+      ],
+      "reference": {
+        "answer": "Insufficient cpu: на узлах не хватает ресурсов под requests."
+      },
+      "files": {
+        "events.txt": "0/3 nodes are available: 3 Insufficient cpu.\n"
+      }
+    },
+    {
+      "id": "imagepull",
+      "title": "Образ не тянется",
+      "prompt": "Ошибка из events.txt — что проверить?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "image|образ|тег|tag"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "secret|доступ|pull|registry|реестр"
+        }
+      ],
+      "reference": {
+        "answer": "Проверить тег образа и imagePullSecret для реестра."
+      },
+      "files": {
+        "events.txt": "Failed to pull image \"registry/app:v9\": not found\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "skill": "ci-pipeline-author",
+  "tasks": [
+    {
+      "id": "cache",
+      "title": "Кэш зависимостей",
+      "prompt": "Добавь кэш npm в .gitlab-ci.yml.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": ".gitlab-ci.yml",
+          "regex": "cache:"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": ".gitlab-ci.yml",
+          "regex": "package-lock|key"
+        }
+      ],
+      "reference": {
+        "files": {
+          ".gitlab-ci.yml": "test:\n  cache:\n    key:\n      files: [package-lock.json]\n    paths: [.npm/]\n  script: npm ci --cache .npm && npm test\n"
+        }
+      },
+      "files": {
+        ".gitlab-ci.yml": "test:\n  script: npm ci && npm test\n"
+      }
+    },
+    {
+      "id": "needs",
+      "title": "DAG",
+      "prompt": "Ускорь пайплайн из .gitlab-ci.yml: lint и test не зависят друг от друга.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": ".gitlab-ci.yml",
+          "regex": "needs:"
+        }
+      ],
+      "reference": {
+        "files": {
+          ".gitlab-ci.yml": "lint:\n  needs: []\n  script: npm run lint\ntest:\n  needs: []\n  script: npm test\n"
+        }
+      },
+      "files": {
+        ".gitlab-ci.yml": "stages: [lint, test]\nlint:\n  stage: lint\n  script: npm run lint\ntest:\n  stage: test\n  script: npm test\n"
+      }
+    },
+    {
+      "id": "interruptible",
+      "title": "Отмена устаревших",
+      "prompt": "Как по навыку отменять устаревшие пайплайны в ветке?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "interruptible"
+        }
+      ],
+      "reference": {
+        "answer": "interruptible: true у джоб и авто-отмена избыточных пайплайнов."
+      }
+    }
+  ]
+}

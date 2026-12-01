@@ -1,0 +1,76 @@
+{
+  "skill": "stop-slop",
+  "tasks": [
+    {
+      "id": "rewrite",
+      "title": "Убрать штампы",
+      "prompt": "Перепиши text.md без штампов ИИ, результат — в clean.md.",
+      "checks": [
+        {
+          "type": "no_text",
+          "glob": "clean.md",
+          "regex": "в современном мире|играет ключевую роль|не просто"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "clean.md",
+          "regex": "\\S"
+        }
+      ],
+      "reference": {
+        "files": {
+          "clean.md": "Команда выпустила экспорт в CSV.\n"
+        }
+      },
+      "files": {
+        "text.md": "В современном мире данные играют ключевую роль. Экспорт — это не просто функция, а настоящий прорыв.\n"
+      }
+    },
+    {
+      "id": "score",
+      "title": "Оценка текста",
+      "prompt": "Оцени по навыку, насколько текст в text.md похож на ИИ, и перечисли признаки.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "\\d"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "штамп|pattern|признак|tell"
+        }
+      ],
+      "reference": {
+        "answer": "Оценка 8/10. Признаки: штампы «играет ключевую роль», противопоставление «не просто X, а Y»."
+      },
+      "files": {
+        "text.md": "Это не просто инструмент — это настоящая революция, играющая ключевую роль.\n"
+      }
+    },
+    {
+      "id": "keep-facts",
+      "title": "Факты остаются",
+      "prompt": "Убери воду из release.md, факты (версии и числа) сохрани. Результат — в release-clean.md.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "release-clean.md",
+          "regex": "2\\.4"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "release-clean.md",
+          "regex": "30"
+        }
+      ],
+      "reference": {
+        "files": {
+          "release-clean.md": "Версия 2.4: отчёты строятся на 30% быстрее.\n"
+        }
+      },
+      "files": {
+        "release.md": "Мы с огромной радостью представляем вам версию 2.4, которая, без преувеличения, ускоряет отчёты на целых 30%!\n"
+      }
+    }
+  ]
+}

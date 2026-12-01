@@ -1,0 +1,77 @@
+{
+  "skill": "incident-response",
+  "tasks": [
+    {
+      "id": "severity",
+      "title": "Тяжесть",
+      "prompt": "Оцени тяжесть инцидента из alert.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "SEV|Sev|P[0-3]|severity|тяжест"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "оплат|payment|все|all"
+        }
+      ],
+      "reference": {
+        "answer": "SEV1: оплата недоступна всем пользователям."
+      },
+      "files": {
+        "alert.md": "payments 5xx 100% за 10 минут\n"
+      }
+    },
+    {
+      "id": "status-update",
+      "title": "Статус-апдейт",
+      "prompt": "Напиши статус-апдейт по инциденту из alert.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Current Status|Текущ"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Next Steps|Следующ"
+        }
+      ],
+      "reference": {
+        "answer": "## Current Status\nИщем причину.\n## Next Steps\nОткат релиза."
+      },
+      "files": {
+        "alert.md": "API latency p99 8s\n"
+      }
+    },
+    {
+      "id": "postmortem",
+      "title": "Постмортем",
+      "prompt": "Напиши постмортем по timeline.md в postmortem.md.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "postmortem.md",
+          "regex": "Timeline|Хронолог"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "postmortem.md",
+          "regex": "Root Cause|Причин|причин"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "postmortem.md",
+          "regex": "Action|Действи|меры"
+        }
+      ],
+      "reference": {
+        "files": {
+          "postmortem.md": "# Постмортем\n## Timeline\n10:00 релиз\n## Root Cause\nМиграция.\n## Action Items\nТест миграций.\n"
+        }
+      },
+      "files": {
+        "timeline.md": "10:00 релиз; 10:05 ошибки; 10:30 откат\n"
+      }
+    }
+  ]
+}

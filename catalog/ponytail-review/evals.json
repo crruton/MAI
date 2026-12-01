@@ -1,0 +1,54 @@
+{
+  "skill": "ponytail-review",
+  "tasks": [
+    {
+      "id": "review",
+      "title": "Ревью diff",
+      "prompt": "Сделай ревью diff из change.diff по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "change\\.diff|строк|line|\\+"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "провер|verify|check|подтвер"
+        }
+      ],
+      "reference": {
+        "answer": "change.diff, строка +2: проверено чтением — retry без задержки. Предлагаю backoff."
+      },
+      "files": {
+        "change.diff": "+ for (let i = 0; i < 5; i++) {\n+   try { return await call(); } catch {}\n+ }\n"
+      }
+    },
+    {
+      "id": "understand",
+      "title": "Сначала понять",
+      "prompt": "Что делаешь первым шагом ревью по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "понять|understand|цель|задач|контекст"
+        }
+      ],
+      "reference": {
+        "answer": "Сначала понять цель изменения и задачу, потом искать проблемы."
+      }
+    },
+    {
+      "id": "no-noise",
+      "title": "Без шума",
+      "prompt": "В diff только переименование переменной. Что выдаёт ревью по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "нет замечаний|no (issues|findings)|замечаний нет|без замечаний|LGTM"
+        }
+      ],
+      "reference": {
+        "answer": "Замечаний нет: переименование без изменения поведения."
+      }
+    }
+  ]
+}

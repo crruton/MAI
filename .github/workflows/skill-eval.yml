@@ -1,0 +1,72 @@
+name: skill-eval
+
+# Сценарии навыков каталога (E1.10, ADR 0137). Гейт без модели — в `npm test` (ci): у каждого
+# навыка ролей ≥ 3 сценариев, эталон проходит, пустой ответ — нет. Здесь — прогон изменённых
+# навыков на модели: секреты SKILL_EVAL_BASE_URL, SKILL_EVAL_API_KEY и переменная
+# SKILL_EVAL_MODEL. Без них прогон пропускается. Падение сценария делает проверку красной.
+
+on:
+  push:
+    branches: [dev]
+    paths: ['catalog/**', 'scripts/eval.mjs', 'scripts/eval-lib.mjs']
+  pull_request:
+    paths: ['catalog/**', 'scripts/eval.mjs', 'scripts/eval-lib.mjs']
+  workflow_dispatch:
+    inputs:
+      skills:
+        description: Навыки через запятую (пусто — изменённые)
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Гейт сценариев без модели
+        run: node scripts/test-skill-evals.mjs
+
+      - name: Изменённые навыки
+        id: skills
+        run: |
+          if [ -n "${{ inputs.skills }}" ]; then echo "list=${{ inputs.skills }}" >> "$GITHUB_OUTPUT"; exit 0; fi
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          git cat-file -e "$base" 2>/dev/null || base=HEAD~1
+          list=$(git diff --name-only "$base" HEAD -- catalog | awk -F/ 'NF>2 {print $2}' | sort -u | paste -sd, -)
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+      - name: Прогон на модели
+        if: steps.skills.outputs.list != ''
+        env:
+          SKILL_EVAL_BASE_URL: ${{ secrets.SKILL_EVAL_BASE_URL }}
+          SKILL_EVAL_API_KEY: ${{ secrets.SKILL_EVAL_API_KEY }}
+          SKILL_EVAL_MODEL: ${{ vars.SKILL_EVAL_MODEL }}
+          ELECTRON_DISABLE_SANDBOX: '1'
+          MAI_NO_SANDBOX: '1'
+        run: |
+          if [ -z "$SKILL_EVAL_BASE_URL" ] || [ -z "$SKILL_EVAL_API_KEY" ] || [ -z "$SKILL_EVAL_MODEL" ]; then
+            echo "Нет секретов модели — прогон пропущен (навыки: ${{ steps.skills.outputs.list }})"; exit 0
+          fi
+          data=$(mktemp -d)
+          node -e "const fs=require('fs');fs.writeFileSync(process.argv[1]+'/settings.json',JSON.stringify({providers:{gw:{name:'gw',baseURL:process.env.SKILL_EVAL_BASE_URL,apiKey:process.env.SKILL_EVAL_API_KEY,models:[{id:process.env.SKILL_EVAL_MODEL,label:process.env.SKILL_EVAL_MODEL}]}},activeModel:'gw/'+process.env.SKILL_EVAL_MODEL}));fs.writeFileSync(process.argv[1]+'/profiles.json',JSON.stringify({profiles:[{name:'ci',model:'gw/'+process.env.SKILL_EVAL_MODEL,mode:'acceptEdits',allow:[]}]}))" "$data"
+          xvfb-run -a node scripts/eval.mjs --catalog --skills "${{ steps.skills.outputs.list }}" --profiles "$data/profiles.json" --user-data-dir "$data" --out eval-reports --timeout 300
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skill-eval
+          path: eval-reports/
+          if-no-files-found: ignore

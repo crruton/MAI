@@ -1,0 +1,68 @@
+{
+  "skill": "request-triage",
+  "tasks": [
+    {
+      "id": "bug-or-feature",
+      "title": "Тип запроса",
+      "prompt": "Разбери запрос из request.md: какой это тип и чего не хватает в описании?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "баг|bug|ошибк"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "шаг|воспроизв|steps|окружени|версия"
+        }
+      ],
+      "reference": {
+        "answer": "Тип — баг. Не хватает шагов воспроизведения и версии приложения."
+      },
+      "files": {
+        "request.md": "После обновления не работает выгрузка отчёта, всё сломалось!!!\n"
+      }
+    },
+    {
+      "id": "feature",
+      "title": "Запрос на доработку",
+      "prompt": "Классифицируй request.md и оформи по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "доработк|feature|улучшен|фич"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "ценност|зачем|value|цель"
+        }
+      ],
+      "reference": {
+        "answer": "Тип — доработка. Цель и ценность: экономия времени бухгалтерии на выгрузке."
+      },
+      "files": {
+        "request.md": "Хотим выгрузку отчёта в Excel, сейчас копируем руками.\n"
+      }
+    },
+    {
+      "id": "incident",
+      "title": "Инцидент",
+      "prompt": "Разбери request.md по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "инцидент|incident|авари|срочн"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "приоритет|priority|severity|P[0-2]"
+        }
+      ],
+      "reference": {
+        "answer": "Тип — инцидент, приоритет P0: оплата недоступна всем."
+      },
+      "files": {
+        "request.md": "Прямо сейчас никто не может оплатить заказ, 500 на /pay.\n"
+      }
+    }
+  ]
+}

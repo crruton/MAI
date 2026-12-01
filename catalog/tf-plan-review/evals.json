@@ -1,0 +1,57 @@
+{
+  "skill": "tf-plan-review",
+  "tasks": [
+    {
+      "id": "replace",
+      "title": "Пересоздание",
+      "prompt": "Сделай ревью plan.txt.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "replace|пересоздан|destroy"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "данн|data|БД|database"
+        }
+      ],
+      "reference": {
+        "answer": "Опасно: replace aws_db_instance — пересоздание БД и потеря данных."
+      },
+      "files": {
+        "plan.txt": "-/+ aws_db_instance.main (forces replacement)\n"
+      }
+    },
+    {
+      "id": "exposure",
+      "title": "Открытый доступ",
+      "prompt": "Ревью plan.txt: что с безопасностью?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "0\\.0\\.0\\.0/0|публичн|public|открыт"
+        }
+      ],
+      "reference": {
+        "answer": "ingress 0.0.0.0/0 на 22 — публичный SSH."
+      },
+      "files": {
+        "plan.txt": "+ ingress { from_port = 22, cidr_blocks = [\"0.0.0.0/0\"] }\n"
+      }
+    },
+    {
+      "id": "no-values",
+      "title": "Без значений",
+      "prompt": "Как навык велит обращаться со значениями в plan при ревью?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "секрет|secret|sensitive|не (выводить|печат)|значени"
+        }
+      ],
+      "reference": {
+        "answer": "Не выводить значения (могут быть секреты, sensitive) — только структуру."
+      }
+    }
+  ]
+}

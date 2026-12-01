@@ -1,0 +1,65 @@
+{
+  "skill": "grilling",
+  "tasks": [
+    {
+      "id": "plan",
+      "title": "Допрос плана",
+      "prompt": "Мой план — в plan.md. Устрой допрос по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "\\?"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "почему|why|что если|what if|как"
+        }
+      ],
+      "reference": {
+        "answer": "Почему микросервисы для команды из 2 человек? Что если нагрузка не вырастет?"
+      },
+      "files": {
+        "plan.md": "Переписать монолит на 12 микросервисов за месяц.\n"
+      }
+    },
+    {
+      "id": "one-at-time",
+      "title": "По одному вопросу",
+      "prompt": "Допроси решение «храним сессии в Redis». Задавай вопросы по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "\\?"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Redis|сесси"
+        }
+      ],
+      "reference": {
+        "answer": "Что происходит с сессиями, если Redis перезапустится?"
+      }
+    },
+    {
+      "id": "weak-point",
+      "title": "Слабое место",
+      "prompt": "Найди самое слабое место плана из plan.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "слаб|weak|риск|risk"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "\\?"
+        }
+      ],
+      "reference": {
+        "answer": "Самое слабое место — нет плана отката. Как вернётесь, если миграция упадёт?"
+      },
+      "files": {
+        "plan.md": "Мигрируем БД в пятницу вечером, отката не планируем.\n"
+      }
+    }
+  ]
+}

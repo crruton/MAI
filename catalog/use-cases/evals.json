@@ -1,0 +1,72 @@
+{
+  "skill": "use-cases",
+  "tasks": [
+    {
+      "id": "test-cases",
+      "title": "Тест-кейсы",
+      "prompt": "Составь тест-кейсы для формы входа (login.md) в tests.md.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "tests.md",
+          "regex": "TC-\\d"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "tests.md",
+          "regex": "Ожидаем|Expected|ожидаем"
+        }
+      ],
+      "reference": {
+        "files": {
+          "tests.md": "## TC-1: верный пароль\nОжидаемо: вход выполнен.\n## TC-2: неверный пароль\nОжидаемо: ошибка.\n"
+        }
+      },
+      "files": {
+        "login.md": "Форма: email, пароль, кнопка «Войти».\n"
+      }
+    },
+    {
+      "id": "coverage",
+      "title": "Покрытие",
+      "prompt": "Какие классы проверок нужны форме из login.md? Опиши покрытие.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Покрыти|покрыти|coverage"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "негатив|negative|граничн|boundary"
+        }
+      ],
+      "reference": {
+        "answer": "## Покрытие\nПозитивные, негативные и граничные значения (пустой email)."
+      },
+      "files": {
+        "login.md": "email, пароль\n"
+      }
+    },
+    {
+      "id": "bug-confirm",
+      "title": "Подтверждение бага",
+      "prompt": "Тестировщик сообщил баг из bug.md. Как подтвердить его по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "воспроизв|reproduc|шаг"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "окружени|environment|версия"
+        }
+      ],
+      "reference": {
+        "answer": "Воспроизвести по шагам на том же окружении и версии, приложить результат."
+      },
+      "files": {
+        "bug.md": "Иногда не сохраняется профиль.\n"
+      }
+    }
+  ]
+}

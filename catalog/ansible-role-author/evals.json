@@ -1,0 +1,62 @@
+{
+  "skill": "ansible-role-author",
+  "tasks": [
+    {
+      "id": "idempotent",
+      "title": "Идемпотентность",
+      "prompt": "Перепиши tasks/main.yml роли так, чтобы повторный запуск не давал changed.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "tasks/main.yml",
+          "regex": "creates|changed_when|state:"
+        },
+        {
+          "type": "no_text",
+          "glob": "tasks/main.yml",
+          "regex": "shell: echo"
+        }
+      ],
+      "reference": {
+        "files": {
+          "tasks/main.yml": "- name: Каталог\n  ansible.builtin.file:\n    path: /opt/app\n    state: directory\n"
+        }
+      },
+      "files": {
+        "tasks/main.yml": "- name: Каталог\n  shell: echo mkdir -p /opt/app && mkdir -p /opt/app\n"
+      }
+    },
+    {
+      "id": "handlers",
+      "title": "Перезапуск",
+      "prompt": "Как по навыку перезапускать сервис при смене конфига в роли?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "handler|notify"
+        }
+      ],
+      "reference": {
+        "answer": "Через handler: задача шаблона делает notify: restart app."
+      }
+    },
+    {
+      "id": "defaults",
+      "title": "Входы роли",
+      "prompt": "Где описать входные переменные роли и почему?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "defaults"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "README|документ|описан"
+        }
+      ],
+      "reference": {
+        "answer": "В defaults/main.yml с описанием в README роли."
+      }
+    }
+  ]
+}

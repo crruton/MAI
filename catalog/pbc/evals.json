@@ -1,0 +1,66 @@
+{
+  "skill": "pbc",
+  "tasks": [
+    {
+      "id": "cut",
+      "title": "Разрез PRD",
+      "prompt": "Разрежь PRD из prd.md на PBC и создай индекс docs/pbc/README.md.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "docs/pbc/README.md",
+          "regex": "PBC|pbc"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "docs/pbc/README.md",
+          "regex": "\\|"
+        }
+      ],
+      "reference": {
+        "files": {
+          "docs/pbc/README.md": "# PBC\n| PBC | Назначение | Статус |\n|---|---|---|\n| orders | Заказы | черновик |\n"
+        }
+      },
+      "files": {
+        "prd.md": "# PRD\n- оформление заказа\n- оплата\n- уведомления\n"
+      }
+    },
+    {
+      "id": "context",
+      "title": "Bounded context",
+      "prompt": "Опиши PBC «оплата»: назначение и границы (bounded context).",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Назначение|назначени|purpose"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Bounded context|границ"
+        }
+      ],
+      "reference": {
+        "answer": "## 1. Назначение и ценность\nПриём оплаты.\n## 2. Bounded context (границы)\nНе входит: доставка."
+      }
+    },
+    {
+      "id": "order",
+      "title": "Порядок реализации",
+      "prompt": "В каком порядке реализовать PBC orders, payments, notifications? Обоснуй.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "orders|заказ"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "зависи|depend|порядок|order"
+        }
+      ],
+      "reference": {
+        "answer": "Порядок: orders → payments → notifications, т. к. payments зависит от orders."
+      }
+    }
+  ]
+}

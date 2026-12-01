@@ -6,6 +6,7 @@
  *   npm run eval                                   — все задачи, профили из evals/profiles.json
  *   npm run eval -- --tasks fix-bug,csv-summary    — выбранные задачи
  *   npm run eval -- --profiles мои-профили.json --out отчёты/
+ *   npm run eval -- --catalog [--skills tdd,to-mr]  — сценарии навыков каталога (E1.10, ADR 0137)
  *
  * Профиль: { name, model, mode, allow: [правила], kind? }. Каждая задача — в
  * чистой временной папке; проверки — по файлам и ответу (evals/tasks.json).
@@ -16,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { writeFiles, gradeTask, validateTasks, reportMarkdown } from './eval-lib.mjs';
+import { writeFiles, gradeTask, validateTasks, reportMarkdown, loadCatalogEvals, skillPrompt } from './eval-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -32,8 +33,11 @@ const timeoutSec = Number(flag('--timeout', '600'));
 // Для проверки самого раннера в CI: своя папка данных приложения.
 const userDataDir = flag('--user-data-dir');
 
-const data = JSON.parse(fs.readFileSync(tasksFile, 'utf8'));
-const errors = validateTasks(data);
+// --catalog: сценарии навыков из catalog/*/evals.json вместо evals/tasks.json.
+const catalogMode = args.includes('--catalog');
+const catalog = catalogMode ? loadCatalogEvals(root, { skills: flag('--skills').split(',').filter(Boolean) }) : null;
+const data = catalog ? { tasks: catalog.tasks } : JSON.parse(fs.readFileSync(tasksFile, 'utf8'));
+const errors = catalog ? catalog.errors : validateTasks(data);
 if (errors.length) {
   console.error(`Набор задач с ошибками:\n${errors.join('\n')}`);
   process.exit(2);
@@ -51,7 +55,7 @@ function runAgent(task, profile, dir) {
   const argv = [
     path.join(root, 'bin', 'mai.mjs'),
     ...(userDataDir ? [`--user-data-dir=${userDataDir}`] : []),
-    '-p', task.prompt,
+    '-p', task.skillDir ? skillPrompt(task) : task.prompt,
     '--output', 'json',
     '--mode', task.mode || profile.mode || 'acceptEdits',
     '--kind', task.kind || profile.kind || 'code',

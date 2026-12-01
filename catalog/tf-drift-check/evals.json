@@ -1,0 +1,62 @@
+{
+  "skill": "tf-drift-check",
+  "tasks": [
+    {
+      "id": "cause",
+      "title": "Причина дрейфа",
+      "prompt": "По plan.txt определи причину дрейфа.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "ручн|manual|консол|вне terraform|external|внешн"
+        }
+      ],
+      "reference": {
+        "answer": "Изменение сделано вручную вне Terraform (external change)."
+      },
+      "files": {
+        "plan.txt": "~ aws_security_group.web\n  ~ ingress: cidr 10.0.0.0/8 -> 0.0.0.0/0 (changed outside of Terraform)\n"
+      }
+    },
+    {
+      "id": "no-apply",
+      "title": "Без apply",
+      "prompt": "Можно ли сразу сделать terraform apply, чтобы убрать дрейф?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "нет|no|не (стоит|нужно)"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "причин|cause|сначала"
+        }
+      ],
+      "reference": {
+        "answer": "Нет: сначала понять причину дрейфа, потом выбрать сверку."
+      }
+    },
+    {
+      "id": "three",
+      "title": "Три источника",
+      "prompt": "Что сравнивается при проверке дрейфа?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "state|состояни"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "конфиг|config|код|code"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "реальн|live|инфраструкт"
+        }
+      ],
+      "reference": {
+        "answer": "Код (config), state и реальная инфраструктура (live)."
+      }
+    }
+  ]
+}

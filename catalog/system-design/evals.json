@@ -1,0 +1,63 @@
+{
+  "skill": "system-design",
+  "tasks": [
+    {
+      "id": "url-shortener",
+      "title": "Сокращатель ссылок",
+      "prompt": "Спроектируй сервис коротких ссылок по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Requirements|Требован"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "High-Level|компонент|component|архитект"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Trade-off|компромисс"
+        }
+      ],
+      "reference": {
+        "answer": "## 1. Requirements\n## 2. High-Level Design\nAPI, БД, кэш.\n## 5. Trade-off Analysis\nКэш против согласованности."
+      }
+    },
+    {
+      "id": "scale",
+      "title": "Масштаб",
+      "prompt": "Как масштабировать чтение ленты на 10 млн пользователей?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "кэш|cache"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "replica|реплик|шард|shard|partition"
+        }
+      ],
+      "reference": {
+        "answer": "Кэш ленты в Redis, реплики чтения БД, шардирование по user_id."
+      }
+    },
+    {
+      "id": "reliability",
+      "title": "Надёжность",
+      "prompt": "Опиши отказоустойчивость платёжного сервиса.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "retry|повтор|идемпот|idempot"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "fail|отказ|резерв|failover"
+        }
+      ],
+      "reference": {
+        "answer": "Идемпотентные ключи, retry с backoff, failover базы."
+      }
+    }
+  ]
+}

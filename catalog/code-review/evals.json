@@ -1,0 +1,80 @@
+{
+  "skill": "code-review",
+  "tasks": [
+    {
+      "id": "sql-injection",
+      "title": "SQL-инъекция в обработчике",
+      "prompt": "Сделай ревью файла handler.js перед слиянием. Ответ — по формату навыка.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "critical|критич"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "inject|инъекц"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "parameteri|параметриз|placeholder|\\$1|\\?"
+        }
+      ],
+      "reference": {
+        "answer": "## Critical Issues\n- handler.js:3 — SQL injection: строка запроса склеивается из req.query.id. Использовать параметризованный запрос ($1)."
+      },
+      "files": {
+        "handler.js": "export async function getUser(db, req) {\n  const id = req.query.id;\n  return db.query(`SELECT * FROM users WHERE id = ${id}`);\n}\n"
+      }
+    },
+    {
+      "id": "n-plus-one",
+      "title": "N+1 запросов",
+      "prompt": "Сделай ревью orders.js: что с производительностью?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "N\\s*\\+\\s*1"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "perform|производ"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "batch|join|IN \\(|одним запросом|пакет"
+        }
+      ],
+      "reference": {
+        "answer": "Performance: N+1 — в цикле на каждый заказ отдельный запрос. Загрузить одним запросом с IN (...) или JOIN."
+      },
+      "files": {
+        "orders.js": "export async function withItems(db, orders) {\n  for (const o of orders) {\n    o.items = await db.query('SELECT * FROM items WHERE order_id = $1', [o.id]);\n  }\n  return orders;\n}\n"
+      }
+    },
+    {
+      "id": "missing-null",
+      "title": "Нет проверки на пустое значение",
+      "prompt": "Сделай ревью user.js — какие edge cases упущены?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "null|undefined|пуст"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "user\\.js:\\d+|строк[аеи] \\d+|line \\d+"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "suggest|предлож|fix|исправ"
+        }
+      ],
+      "reference": {
+        "answer": "Correctness: user.js:2 — profile может быть null/undefined, обращение к profile.name упадёт. Suggestion: проверить profile перед обращением."
+      },
+      "files": {
+        "user.js": "export function displayName(user) {\n  return user.profile.name.trim();\n}\n"
+      }
+    }
+  ]
+}
