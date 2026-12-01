@@ -1,0 +1,79 @@
+{
+  "skill": "openspec",
+  "tasks": [
+    {
+      "id": "proposal",
+      "title": "Предложение изменения",
+      "prompt": "Создай изменение OpenSpec add-export: openspec/changes/add-export/proposal.md с разделами Why и What Changes.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/proposal.md",
+          "regex": "Why"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/proposal.md",
+          "regex": "What Changes"
+        }
+      ],
+      "reference": {
+        "files": {
+          "openspec/changes/add-export/proposal.md": "## Why\nНужен экспорт.\n## What Changes\n- Экспорт в CSV.\n"
+        }
+      }
+    },
+    {
+      "id": "tasks",
+      "title": "Список задач",
+      "prompt": "Для изменения add-export составь openspec/changes/add-export/tasks.md чекбоксами.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/tasks.md",
+          "regex": "^- \\[ \\]"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/tasks.md",
+          "regex": "\\d+\\.\\d+"
+        }
+      ],
+      "reference": {
+        "files": {
+          "openspec/changes/add-export/tasks.md": "## 1. Экспорт\n- [ ] 1.1 Кнопка экспорта\n- [ ] 1.2 CSV-формат\n"
+        }
+      },
+      "files": {
+        "openspec/changes/add-export/proposal.md": "## Why\nЭкспорт отчёта.\n## What Changes\n- CSV.\n"
+      }
+    },
+    {
+      "id": "delta-spec",
+      "title": "Дельта спецификации",
+      "prompt": "Опиши требование экспорта в openspec/changes/add-export/specs/export/spec.md как ADDED Requirements со сценарием.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/specs/export/spec.md",
+          "regex": "ADDED Requirements"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/specs/export/spec.md",
+          "regex": "Scenario|Сценарий"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/add-export/specs/export/spec.md",
+          "regex": "WHEN"
+        }
+      ],
+      "reference": {
+        "files": {
+          "openspec/changes/add-export/specs/export/spec.md": "## ADDED Requirements\n### Requirement: Экспорт CSV\n#### Scenario: выгрузка\n- **WHEN** пользователь нажимает «Экспорт»\n- **THEN** скачивается CSV\n"
+        }
+      }
+    }
+  ]
+}

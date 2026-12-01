@@ -1,0 +1,74 @@
+{
+  "skill": "architecture",
+  "tasks": [
+    {
+      "id": "adr",
+      "title": "ADR",
+      "prompt": "Напиши ADR в adr.md: Kafka или RabbitMQ для очереди заказов (контекст — context.md).",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "adr.md",
+          "regex": "Context|Контекст"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "adr.md",
+          "regex": "Decision|Решени"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "adr.md",
+          "regex": "Consequences|Последств"
+        }
+      ],
+      "reference": {
+        "files": {
+          "adr.md": "# ADR\n## Context\n## Decision\nRabbitMQ.\n## Options Considered\nKafka, RabbitMQ.\n## Consequences\n"
+        }
+      },
+      "files": {
+        "context.md": "200 заказов в минуту, команда знает RabbitMQ.\n"
+      }
+    },
+    {
+      "id": "tradeoffs",
+      "title": "Компромиссы",
+      "prompt": "Сравни PostgreSQL и MongoDB для каталога товаров по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Trade-off|компромисс"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Option|Вариант"
+        }
+      ],
+      "reference": {
+        "answer": "## Options Considered\nOption A: PostgreSQL. Option B: MongoDB.\n## Trade-off Analysis\nСхема против гибкости."
+      }
+    },
+    {
+      "id": "evaluate",
+      "title": "Оценка ADR",
+      "prompt": "Оцени ADR из adr.md: чего не хватает?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "альтернатив|options|вариант"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "последств|consequence"
+        }
+      ],
+      "reference": {
+        "answer": "Не хватает рассмотренных вариантов (options) и последствий (consequences)."
+      },
+      "files": {
+        "adr.md": "# ADR\nРешили взять Kafka.\n"
+      }
+    }
+  ]
+}

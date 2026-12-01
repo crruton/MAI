@@ -1,0 +1,62 @@
+{
+  "skill": "tf-module-author",
+  "tasks": [
+    {
+      "id": "variables",
+      "title": "Типизированные входы",
+      "prompt": "Добавь в variables.tf тип и описание переменной instance_count.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "variables.tf",
+          "regex": "type\\s*=\\s*number"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "variables.tf",
+          "regex": "description"
+        }
+      ],
+      "reference": {
+        "files": {
+          "variables.tf": "variable \"instance_count\" {\n  type        = number\n  description = \"Число инстансов\"\n}\n"
+        }
+      },
+      "files": {
+        "variables.tf": "variable \"instance_count\" {}\n"
+      }
+    },
+    {
+      "id": "moved",
+      "title": "Переименование ресурса",
+      "prompt": "Ресурс переименован из aws_s3_bucket.a в aws_s3_bucket.logs. Как не пересоздать?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "moved"
+        }
+      ],
+      "reference": {
+        "answer": "Блок moved { from = aws_s3_bucket.a, to = aws_s3_bucket.logs }."
+      }
+    },
+    {
+      "id": "validate",
+      "title": "Проверка",
+      "prompt": "Как проверить модуль перед MR по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "fmt|validate"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "plan"
+        }
+      ],
+      "reference": {
+        "answer": "terraform fmt, validate, затем plan."
+      }
+    }
+  ]
+}

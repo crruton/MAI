@@ -1,0 +1,69 @@
+{
+  "skill": "docker-compose-author",
+  "tasks": [
+    {
+      "id": "healthcheck",
+      "title": "Healthcheck и порядок",
+      "prompt": "Сделай так, чтобы app в compose.yaml стартовал после готовности db.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "compose.yaml",
+          "regex": "healthcheck"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "compose.yaml",
+          "regex": "service_healthy"
+        }
+      ],
+      "reference": {
+        "files": {
+          "compose.yaml": "services:\n  db:\n    image: postgres:16\n    healthcheck:\n      test: [CMD, pg_isready]\n  app:\n    image: app\n    depends_on:\n      db:\n        condition: service_healthy\n"
+        }
+      },
+      "files": {
+        "compose.yaml": "services:\n  db:\n    image: postgres:16\n  app:\n    image: app\n    depends_on: [db]\n"
+      }
+    },
+    {
+      "id": "secrets",
+      "title": "Секреты",
+      "prompt": "Уберите пароль из compose.yaml.",
+      "checks": [
+        {
+          "type": "no_text",
+          "glob": "compose.yaml",
+          "regex": "POSTGRES_PASSWORD: secret"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "compose.yaml",
+          "regex": "\\$\\{|env_file|secrets:"
+        }
+      ],
+      "reference": {
+        "files": {
+          "compose.yaml": "services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n"
+        }
+      },
+      "files": {
+        "compose.yaml": "services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: secret\n"
+      }
+    },
+    {
+      "id": "volumes",
+      "title": "Данные",
+      "prompt": "Как сохранить данные БД между пересозданиями контейнера?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "volume|том"
+        }
+      ],
+      "reference": {
+        "answer": "Именованный volume для /var/lib/postgresql/data."
+      }
+    }
+  ]
+}

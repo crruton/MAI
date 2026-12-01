@@ -1,0 +1,70 @@
+{
+  "skill": "testing-strategy",
+  "tasks": [
+    {
+      "id": "pyramid",
+      "title": "Пирамида тестов",
+      "prompt": "Предложи стратегию тестирования API заказов.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "unit|модульн"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "integration|интеграц"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "e2e|end-to-end|сквозн"
+        }
+      ],
+      "reference": {
+        "answer": "Unit для расчётов, integration с БД, немного e2e для оформления заказа."
+      }
+    },
+    {
+      "id": "plan",
+      "title": "Тест-план",
+      "prompt": "Напиши тест-план в plan.md для формы оплаты.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "plan.md",
+          "regex": "риск|Risk|приоритет"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "plan.md",
+          "regex": "unit|integration|e2e|модул"
+        }
+      ],
+      "reference": {
+        "files": {
+          "plan.md": "# Тест-план\nРиски: двойное списание.\nUnit, integration, e2e.\n"
+        }
+      }
+    },
+    {
+      "id": "what-cover",
+      "title": "Что покрыть",
+      "prompt": "Что покрыть тестами в calc.js в первую очередь?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "граничн|edge|boundary|0|отрицат"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "calc|скидк|налог"
+        }
+      ],
+      "reference": {
+        "answer": "Граничные значения скидки (0 и 100%) и отрицательные суммы в calc."
+      },
+      "files": {
+        "calc.js": "export const total = (p, discount, tax) => (p - p * discount) * (1 + tax);\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "skill": "change-request",
+  "tasks": [
+    {
+      "id": "statement",
+      "title": "Постановка",
+      "prompt": "Оформи запрос на изменение по cr.md: постановка и проверка.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Постановк|постановк"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Провер|провер|критери"
+        }
+      ],
+      "reference": {
+        "answer": "## Постановка\nДобавить поле ИНН.\n## Проверка\nКритерий: поле валидируется."
+      },
+      "files": {
+        "cr.md": "Клиент просит поле ИНН в карточке контрагента.\n"
+      }
+    },
+    {
+      "id": "to-openspec",
+      "title": "В OpenSpec",
+      "prompt": "Переведи запрос из cr.md в изменение OpenSpec (proposal).",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/**/proposal.md",
+          "regex": "Why|Зачем"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "openspec/changes/**/proposal.md",
+          "regex": "ИНН"
+        }
+      ],
+      "reference": {
+        "files": {
+          "openspec/changes/add-inn/proposal.md": "## Why\nНужен ИНН.\n## What Changes\nПоле ИНН.\n"
+        }
+      },
+      "files": {
+        "cr.md": "Поле ИНН в карточке контрагента.\n"
+      }
+    },
+    {
+      "id": "verify",
+      "title": "Верификация",
+      "prompt": "Как навык требует проверить, что изменение из cr.md сделано?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Верификац|верифик|провер"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "тест|test|сценари|кейс"
+        }
+      ],
+      "reference": {
+        "answer": "## Верификация\nТест-кейс: ввести 10 цифр ИНН — сохраняется; 9 — ошибка."
+      },
+      "files": {
+        "cr.md": "Валидация ИНН.\n"
+      }
+    }
+  ]
+}

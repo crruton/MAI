@@ -1,0 +1,69 @@
+{
+  "skill": "standup",
+  "tasks": [
+    {
+      "id": "from-log",
+      "title": "Стендап из коммитов",
+      "prompt": "Сделай стендап по git.log.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Yesterday|Вчера"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Today|Сегодня"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Blockers|Блокер"
+        }
+      ],
+      "reference": {
+        "answer": "## Yesterday\nКэш отчётов.\n## Today\nТесты.\n## Blockers\nНет."
+      },
+      "files": {
+        "git.log": "a1 Add report cache\nb2 Fix flaky test\n"
+      }
+    },
+    {
+      "id": "blocker",
+      "title": "Блокер",
+      "prompt": "Вчера ждал доступ к стенду весь день. Сделай стендап.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Blockers|Блокер"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "доступ|access|стенд"
+        }
+      ],
+      "reference": {
+        "answer": "## Blockers\nНет доступа к стенду."
+      }
+    },
+    {
+      "id": "short",
+      "title": "Коротко",
+      "prompt": "Сделай стендап по notes.md — коротко.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Yesterday|Вчера"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Today|Сегодня"
+        }
+      ],
+      "reference": {
+        "answer": "## Yesterday\nPR 12.\n## Today\nPR 13."
+      },
+      "files": {
+        "notes.md": "вчера: ревью PR 12; сегодня: PR 13\n"
+      }
+    }
+  ]
+}

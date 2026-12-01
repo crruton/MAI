@@ -1,0 +1,73 @@
+{
+  "skill": "to-mr",
+  "tasks": [
+    {
+      "id": "mr-description",
+      "title": "Описание MR",
+      "prompt": "Оформи описание MR по diff в change.diff. Ответь только текстом описания.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Summary"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Evidence"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Merge Danger"
+        }
+      ],
+      "reference": {
+        "answer": "## Summary\nРетрай клиента fetch.\n## Evidence\nnpm test — ok.\n## Merge Danger\nСущественных рисков не выявлено."
+      },
+      "files": {
+        "change.diff": "+ export async function fetchWithRetry(url, n = 3) {\n+   for (let i = 0; i < n; i++) { try { return await fetch(url); } catch {} }\n+ }\n"
+      }
+    },
+    {
+      "id": "danger-migration",
+      "title": "Опасность миграции",
+      "prompt": "В diff (change.diff) есть миграция БД. Составь описание MR и отметь опасности слияния.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Merge Danger"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "migrat|миграц"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "rollback|откат|lock|блокир"
+        }
+      ],
+      "reference": {
+        "answer": "## Merge Danger\nМиграция: ALTER TABLE с NOT NULL на большой таблице — блокировка; план отката — DROP COLUMN."
+      },
+      "files": {
+        "change.diff": "+ ALTER TABLE orders ADD COLUMN region text NOT NULL;\n"
+      }
+    },
+    {
+      "id": "no-evidence",
+      "title": "Нет доказательств",
+      "prompt": "Изменение не проверено: тесты не запускались. Как навык требует оформить MR в таком случае?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Evidence"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "не (провер|запуск)|not (run|verified)|не выполн"
+        }
+      ],
+      "reference": {
+        "answer": "## Evidence\nТесты не запускались — не проверено. MR остаётся Draft до прогона."
+      }
+    }
+  ]
+}

@@ -169,3 +169,53 @@ export function reportMarkdown({ results, profiles, tasks, startedAt }) {
   }
   return `${lines.join('\n')}\n`;
 }
+
+/*
+ * Сценарии навыков каталога (E1.10, ADR 0137): `catalog/<пакет>/evals.json` —
+ * `{ "skill": "<имя>", "tasks": [ { id, title, kind, prompt, files, checks, reference } ] }`.
+ * `reference` — эталон (`files`, `answer`): проверки обязаны проходить на нём и не проходить
+ * на пустом ответе — иначе сценарий ничего не проверяет.
+ */
+export const MIN_SCENARIOS = 3;
+
+/** Навыки из наборов ролей каталога (mai-marketplace.json → roles). */
+export function roleSkills(root) {
+  const index = JSON.parse(fs.readFileSync(path.join(root, 'mai-marketplace.json'), 'utf8'));
+  return [...new Set(Object.values(index.roles || {}).flat())].sort();
+}
+
+/** Сценарии каталога: задачи с id `<навык>-<id>`, полем skill и папкой навыка. */
+export function loadCatalogEvals(root, { skills = [] } = {}) {
+  const tasks = [];
+  const errors = [];
+  const coverage = {};
+  const catalog = path.join(root, 'catalog');
+  for (const pkg of fs.readdirSync(catalog, { withFileTypes: true })) {
+    if (!pkg.isDirectory()) continue;
+    const file = path.join(catalog, pkg.name, 'evals.json');
+    if (!fs.existsSync(file)) continue;
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (err) {
+      errors.push(`${pkg.name}/evals.json: ${err.message}`);
+      continue;
+    }
+    const skill = String(data.skill || pkg.name);
+    if (skills.length && !skills.includes(skill)) continue;
+    const skillDir = path.join(catalog, pkg.name, 'skills', skill);
+    if (!fs.existsSync(path.join(skillDir, 'SKILL.md'))) errors.push(`${pkg.name}/evals.json: нет навыка ${skill}`);
+    const list = (data.tasks || []).map((t) => ({ ...t, id: `${skill}-${t.id}`, skill, skillDir, kind: t.kind || 'task' }));
+    errors.push(...validateTasks({ tasks: list }).map((e) => `${pkg.name}/evals.json: ${e}`));
+    for (const t of list) if (!t.reference) errors.push(`${pkg.name}/evals.json: ${t.id}: нет reference`);
+    coverage[skill] = list.length;
+    tasks.push(...list);
+  }
+  return { tasks, errors, coverage };
+}
+
+/** Текст задачи агенту: навык целиком, затем задача (временная папка не доверена — навыки проекта не грузятся). */
+export function skillPrompt(task) {
+  const body = fs.readFileSync(path.join(task.skillDir, 'SKILL.md'), 'utf8');
+  return `Работай по навыку «${task.skill}» — его текст ниже.\n\n<skill>\n${body}\n</skill>\n\nЗадача: ${task.prompt}`;
+}

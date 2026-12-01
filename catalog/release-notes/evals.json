@@ -1,0 +1,73 @@
+{
+  "skill": "release-notes",
+  "tasks": [
+    {
+      "id": "notes",
+      "title": "Заметки к релизу",
+      "prompt": "Напиши заметки к релизу по changes.md в release.md для пользователей.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "release.md",
+          "regex": "экспорт|Экспорт"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "release.md",
+          "regex": "^#|^-"
+        }
+      ],
+      "reference": {
+        "files": {
+          "release.md": "# Версия 2.4\n- Экспорт в Excel.\n- Исправлен вход.\n"
+        }
+      },
+      "files": {
+        "changes.md": "feat: excel export\nfix: login redirect\nchore: bump deps\n"
+      }
+    },
+    {
+      "id": "no-internal",
+      "title": "Без внутренностей",
+      "prompt": "По changes.md напиши заметки к релизу. chore-изменения пользователям не нужны.",
+      "checks": [
+        {
+          "type": "no_text",
+          "glob": "release.md",
+          "regex": "chore|bump"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "release.md",
+          "regex": "вход|login|Вход"
+        }
+      ],
+      "reference": {
+        "files": {
+          "release.md": "# 2.4\n- Исправлен вход.\n"
+        }
+      },
+      "files": {
+        "changes.md": "fix: login\nchore: bump deps\n"
+      }
+    },
+    {
+      "id": "sources",
+      "title": "Источники",
+      "prompt": "Из каких источников навык собирает заметки к релизу и где их границы?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "коммит|commit|MR|PR|тег|tag"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "границ|верси|range|диапазон"
+        }
+      ],
+      "reference": {
+        "answer": "Источники: MR и коммиты между тегами v2.3..v2.4 — это границы релиза."
+      }
+    }
+  ]
+}

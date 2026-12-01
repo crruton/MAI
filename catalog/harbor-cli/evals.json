@@ -1,0 +1,59 @@
+{
+  "skill": "harbor-cli",
+  "tasks": [
+    {
+      "id": "robot",
+      "title": "Робот-учётка",
+      "prompt": "Как CI должен входить в Harbor по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "robot|робот"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "минимальн|least|прав|permission"
+        }
+      ],
+      "reference": {
+        "answer": "Через robot-аккаунт с минимальными правами (pull/push одного проекта)."
+      }
+    },
+    {
+      "id": "inspect",
+      "title": "Артефакты",
+      "prompt": "Как посмотреть теги образа app в проекте team через harbor CLI?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "harbor"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "artifact|repository|tag"
+        }
+      ],
+      "reference": {
+        "answer": "harbor artifact list team/app — теги артефактов."
+      }
+    },
+    {
+      "id": "no-admin",
+      "title": "Без admin",
+      "prompt": "Можно ли дать CI учётку admin Harbor? Ответь по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "нет|no|не (стоит|нужно|надо)"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "robot|робот|минимальн"
+        }
+      ],
+      "reference": {
+        "answer": "Нет: только robot с минимальными правами."
+      }
+    }
+  ]
+}

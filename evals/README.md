@@ -18,6 +18,16 @@ npm run eval -- --tasks fix-bug,csv-summary --profiles мои-профили.jso
 - `profiles.json` — профили: модель, режим, правила `allow`.
 - Отчёт — `evals/reports/eval-<время>.md` и `.json` (в git не попадают).
 
+## Навыки каталога (E1.10, ADR 0137)
+
+У каждого навыка из наборов ролей — `catalog/<пакет>/evals.json`: 3 сценария с эталоном. Гейт
+`node scripts/test-skill-evals.mjs` (в `npm test`) требует, чтобы эталон проходил проверки, а
+пустой ответ — нет. Прогон на модели:
+
+```bash
+npm run eval -- --catalog --skills tdd,to-mr
+```
+
 ## Ревьюер MAI Ship
 
 `ship-review/cases.json` — 30 кейсов с дефектами из истории репозитория (E3.D5, ADR 0132).

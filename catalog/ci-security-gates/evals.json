@@ -1,0 +1,61 @@
+{
+  "skill": "ci-security-gates",
+  "tasks": [
+    {
+      "id": "secret-scan",
+      "title": "Поиск секретов",
+      "prompt": "Добавь в .gitlab-ci.yml поиск секретов.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": ".gitlab-ci.yml",
+          "regex": "Secret-Detection|secret|gitleaks"
+        }
+      ],
+      "reference": {
+        "files": {
+          ".gitlab-ci.yml": "include:\n  - template: Security/Secret-Detection.gitlab-ci.yml\n"
+        }
+      },
+      "files": {
+        ".gitlab-ci.yml": "test:\n  script: npm test\n"
+      }
+    },
+    {
+      "id": "suppress",
+      "title": "Подавление находки",
+      "prompt": "Как по навыку подавить ложную находку сканера?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "обоснован|reason|причин|justif"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "срок|expir|дата|owner|владел"
+        }
+      ],
+      "reference": {
+        "answer": "Подавление с обоснованием, владельцем и сроком пересмотра."
+      }
+    },
+    {
+      "id": "scope",
+      "title": "Охват",
+      "prompt": "Какие сканеры нужны Node-сервису в Docker?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "dependency|зависимост|SCA"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "image|образ|container"
+        }
+      ],
+      "reference": {
+        "answer": "Сканирование зависимостей (SCA), образа контейнера и секретов."
+      }
+    }
+  ]
+}

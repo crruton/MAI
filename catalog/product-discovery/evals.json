@@ -1,0 +1,68 @@
+{
+  "skill": "product-discovery",
+  "tasks": [
+    {
+      "id": "hypothesis",
+      "title": "Гипотеза",
+      "prompt": "Сформулируй по навыку гипотезу и как её проверить для идеи из idea.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "гипотез|hypothes"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "провер|метрик|metric|эксперимент"
+        }
+      ],
+      "reference": {
+        "answer": "## Гипотеза\nЕсли добавить напоминания, повторные заказы вырастут на 10%.\n## Как проверим\nA/B на 2 недели, метрика — доля повторных заказов."
+      },
+      "files": {
+        "idea.md": "Напоминать клиентам о повторном заказе.\n"
+      }
+    },
+    {
+      "id": "risks",
+      "title": "Риски и допущения",
+      "prompt": "Перечисли риски и допущения идеи из idea.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "риск|risk"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "допущен|assumption"
+        }
+      ],
+      "reference": {
+        "answer": "## Риски и допущения\nДопущение: клиенты хотят напоминания. Риск: раздражение и отписки."
+      },
+      "files": {
+        "idea.md": "Push-уведомления о скидках каждый день.\n"
+      }
+    },
+    {
+      "id": "prioritize",
+      "title": "Приоритизация",
+      "prompt": "Приоритизируй идеи из ideas.md по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "приорит|priorit|RICE|ICE|оценк"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "1\\.|первым|first"
+        }
+      ],
+      "reference": {
+        "answer": "Приоритизация (ICE): 1. Поиск по каталогу — высокий охват."
+      },
+      "files": {
+        "ideas.md": "- поиск по каталогу\n- тёмная тема\n- экспорт в PDF\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "skill": "tech-debt",
+  "tasks": [
+    {
+      "id": "audit",
+      "title": "Аудит долга",
+      "prompt": "Проведи аудит техдолга по notes.md и выдай приоритизированный список.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "priorit|приорит"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "categor|категор|code|архитект|test"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "effort|усили|impact|влияни"
+        }
+      ],
+      "reference": {
+        "answer": "Категории: code, test. Приоритизация по impact и effort: 1) нет тестов платежей — высокий impact."
+      },
+      "files": {
+        "notes.md": "- платежи без тестов\n- дублирование валидации в 3 местах\n- устаревший axios 0.x\n"
+      }
+    },
+    {
+      "id": "quick-wins",
+      "title": "Быстрые победы",
+      "prompt": "Из списка долга в notes.md выбери, что сделать в этом спринте и почему.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "спринт|sprint|сейчас|first|сначала"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "dependency|зависим|axios|valid"
+        }
+      ],
+      "reference": {
+        "answer": "Сначала — обновить axios (низкие усилия, риск безопасности), затем свести валидацию."
+      },
+      "files": {
+        "notes.md": "- обновить axios 0.x (2 ч)\n- переписать модуль отчётов (2 нед)\n- свести валидацию (1 д)\n"
+      }
+    },
+    {
+      "id": "justify",
+      "title": "Обоснование для бизнеса",
+      "prompt": "Объясни продакт-менеджеру, зачем тратить спринт на рефакторинг модуля оплаты.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "риск|risk"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "скорост|velocity|время|time|инцидент|incident"
+        }
+      ],
+      "reference": {
+        "answer": "Риск инцидентов в оплате и скорость изменений: каждая доработка сейчас занимает в 3 раза больше времени."
+      }
+    }
+  ]
+}

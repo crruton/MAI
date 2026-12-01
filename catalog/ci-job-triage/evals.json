@@ -1,0 +1,68 @@
+{
+  "skill": "ci-job-triage",
+  "tasks": [
+    {
+      "id": "oom",
+      "title": "Падение по памяти",
+      "prompt": "Джоба упала, лог — в job.log. Диагностируй по навыку.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "OOM|памят|memory|137"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Diagnosis|Диагноз|причин"
+        }
+      ],
+      "reference": {
+        "answer": "Diagnosis: exit 137 — OOM, памяти джобы не хватило."
+      },
+      "files": {
+        "job.log": "Killed\nERROR: Job failed: exit code 137\n"
+      }
+    },
+    {
+      "id": "flaky",
+      "title": "Нестабильный тест",
+      "prompt": "По history.md реши: инфраструктура или код?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "flaky|нестабил|повтор|retry"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "код|code|тест"
+        }
+      ],
+      "reference": {
+        "answer": "Нестабильный тест в коде: падает на разных раннерах, повтор проходит."
+      },
+      "files": {
+        "history.md": "run1 fail test_x runner-a\nrun2 ok runner-b\nrun3 fail test_x runner-c\n"
+      }
+    },
+    {
+      "id": "runner",
+      "title": "Сбой раннера",
+      "prompt": "Лог в job.log. Чинить код или перезапускать?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "раннер|runner|инфраструкт|infra"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "retry|перезапус"
+        }
+      ],
+      "reference": {
+        "answer": "Сбой раннера (инфраструктура): перезапустить джобу, код не трогать."
+      },
+      "files": {
+        "job.log": "ERROR: Job failed (system failure): pod disrupted\n"
+      }
+    }
+  ]
+}

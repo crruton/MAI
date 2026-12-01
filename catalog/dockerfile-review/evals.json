@@ -1,0 +1,69 @@
+{
+  "skill": "dockerfile-review",
+  "tasks": [
+    {
+      "id": "root",
+      "title": "Пользователь root",
+      "prompt": "Сделай ревью Dockerfile.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "root|USER"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "секрет|secret|ARG|ENV"
+        }
+      ],
+      "reference": {
+        "answer": "Контейнер работает от root — добавить USER. Секрет в ENV TOKEN — убрать."
+      },
+      "files": {
+        "Dockerfile": "FROM node:24\nENV TOKEN=abc123\nCOPY . .\nRUN npm install\nCMD node app.js\n"
+      }
+    },
+    {
+      "id": "cache-order",
+      "title": "Порядок слоёв",
+      "prompt": "Ускорь сборку Dockerfile за счёт кэша слоёв.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "Dockerfile",
+          "regex": "COPY package"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "Dockerfile",
+          "regex": "npm ci"
+        }
+      ],
+      "reference": {
+        "files": {
+          "Dockerfile": "FROM node:24-slim\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nCMD [\"node\", \"app.js\"]\n"
+        }
+      },
+      "files": {
+        "Dockerfile": "FROM node:24\nCOPY . .\nRUN npm install\nCMD node app.js\n"
+      }
+    },
+    {
+      "id": "base",
+      "title": "Базовый образ",
+      "prompt": "Какой базовый образ выбрать для Node-приложения и почему?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "slim|alpine|distroless"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "размер|size|уязвим|vulnerab"
+        }
+      ],
+      "reference": {
+        "answer": "node:24-slim или distroless: меньше размер и поверхность уязвимостей."
+      }
+    }
+  ]
+}

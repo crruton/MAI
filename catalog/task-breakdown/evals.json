@@ -1,0 +1,73 @@
+{
+  "skill": "task-breakdown",
+  "tasks": [
+    {
+      "id": "tasks",
+      "title": "Разбить на задачи",
+      "prompt": "Разбей фичу из feature.md на задачи по шаблону навыка в tasks.md.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "tasks.md",
+          "regex": "Цель|цель"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "tasks.md",
+          "regex": "Definition of Done|DoD"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "tasks.md",
+          "regex": "Не входит|не входит"
+        }
+      ],
+      "reference": {
+        "files": {
+          "tasks.md": "## Задача 1. API экспорта\n### Цель\nВыгрузка.\n### Не входит\nUI.\n### Definition of Done\nТест проходит.\n"
+        }
+      },
+      "files": {
+        "feature.md": "Экспорт отчёта в CSV: API и кнопка.\n"
+      }
+    },
+    {
+      "id": "deps",
+      "title": "Зависимости",
+      "prompt": "Укажи зависимости и порядок для задач из tasks.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Зависит|зависит|depend"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "Порядок|порядок|сначала|order"
+        }
+      ],
+      "reference": {
+        "answer": "Порядок: API → UI. UI зависит от API."
+      },
+      "files": {
+        "tasks.md": "- UI кнопки\n- API экспорта\n"
+      }
+    },
+    {
+      "id": "estimate",
+      "title": "Оценка",
+      "prompt": "Оцени задачи из tasks.md.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "Оценк|оценк|estimate|\\d+\\s*(ч|д|h|d|sp)"
+        }
+      ],
+      "reference": {
+        "answer": "Оценка: API — 1 д, UI — 4 ч."
+      },
+      "files": {
+        "tasks.md": "- API экспорта\n- UI кнопки\n"
+      }
+    }
+  ]
+}

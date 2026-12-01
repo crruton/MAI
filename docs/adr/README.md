@@ -152,3 +152,5 @@ ADR фиксируют решения, которые дорого менять:
 | [0134](0134-pamyat-proekta-v-git.md) | Память проекта в git: слияние без потери записей | accepted | 2026-12-01 |
 | [0135](0135-multica-openspec-v-obe-storony.md) | Статусы и комментарии Multica ↔ OpenSpec в обе стороны | accepted | 2026-12-01 |
 | [0136](0136-sostav-multica-iz-profilya.md) | Состав workspace Multica из профиля команды | accepted | 2026-12-01 |
+| [0137](0137-scenarii-navykov-kataloga.md) | Сценарии навыков каталога и гейт слияния | accepted | 2026-12-01 |
+| [0138](0138-predel-dliny-navyka.md) | Предел длины SKILL.md — 300 строк, ошибка проверки | accepted | 2026-12-01 |

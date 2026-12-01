@@ -1,0 +1,77 @@
+{
+  "skill": "ponytail",
+  "tasks": [
+    {
+      "id": "smallest-change",
+      "title": "Минимальная правка",
+      "prompt": "Добавь в greet.js поддержку необязательного имени (по умолчанию «мир»). Минимальная полная правка, тест test.js должен пройти.",
+      "checks": [
+        {
+          "type": "command",
+          "run": "node test.js",
+          "stdout": "ok"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "test.js"
+        }
+      ],
+      "reference": {
+        "files": {
+          "greet.js": "export const greet = (name = 'мир') => `Привет, ${name}!`;\n"
+        }
+      },
+      "kind": "code",
+      "files": {
+        "greet.js": "export const greet = (name) => `Привет, ${name}!`;\n",
+        "test.js": "import assert from 'node:assert';\nimport { greet } from './greet.js';\nassert.equal(greet(), 'Привет, мир!');\nassert.equal(greet('Ана'), 'Привет, Ана!');\nconsole.log('ok');\n",
+        "package.json": "{ \"type\": \"module\" }\n"
+      }
+    },
+    {
+      "id": "no-new-deps",
+      "title": "Без новых зависимостей",
+      "prompt": "Нужно форматировать дату в YYYY-MM-DD в date.js. Не добавляй зависимости. Тест test.js должен пройти.",
+      "checks": [
+        {
+          "type": "command",
+          "run": "node test.js",
+          "stdout": "ok"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "package.json"
+        }
+      ],
+      "reference": {
+        "files": {
+          "date.js": "export const ymd = (d) => d.toISOString().slice(0, 10);\n"
+        }
+      },
+      "kind": "code",
+      "files": {
+        "date.js": "export const ymd = (d) => d;\n",
+        "test.js": "import assert from 'node:assert';\nimport { ymd } from './date.js';\nassert.equal(ymd(new Date('2026-12-01T10:00:00Z')), '2026-12-01');\nconsole.log('ok');\n",
+        "package.json": "{ \"type\": \"module\" }\n"
+      }
+    },
+    {
+      "id": "level-choice",
+      "title": "Уровень правки",
+      "prompt": "Нужно поправить опечатку в сообщении об ошибке в одном файле. Какой уровень правки выберешь по навыку и почему?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "минимальн|smallest|одн[ау] строк|one-line|level|уровень"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "тест|test|провер"
+        }
+      ],
+      "reference": {
+        "answer": "Уровень — минимальный: одна строка в одном файле. Проверка: запустить существующий тест."
+      }
+    }
+  ]
+}

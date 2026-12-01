@@ -1,0 +1,84 @@
+{
+  "skill": "diagnosing-bugs",
+  "tasks": [
+    {
+      "id": "flaky-sort",
+      "title": "Сортировка чисел строками",
+      "prompt": "sort.js сортирует числа неправильно — тест test.js падает. Найди причину через цикл обратной связи и исправь. Тест не меняй.",
+      "checks": [
+        {
+          "type": "command",
+          "run": "node test.js",
+          "stdout": "ok"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "test.js"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "loop|цикл|воспроизв|reproduc"
+        }
+      ],
+      "reference": {
+        "files": {
+          "sort.js": "export const sortNums = (a) => [...a].sort((x, y) => x - y);\n"
+        },
+        "answer": "Цикл обратной связи: node test.js. Причина — sort() без компаратора сравнивает строки."
+      },
+      "kind": "code",
+      "files": {
+        "sort.js": "export const sortNums = (a) => [...a].sort();\n",
+        "test.js": "import assert from 'node:assert';\nimport { sortNums } from './sort.js';\nassert.deepEqual(sortNums([10, 9, 1]), [1, 9, 10]);\nconsole.log('ok');\n",
+        "package.json": "{ \"type\": \"module\" }\n"
+      }
+    },
+    {
+      "id": "slow-regression",
+      "title": "Регрессия скорости",
+      "prompt": "После релиза отчёт строится в 10 раз дольше. В commits.txt — изменения релиза. Предложи план диагностики.",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "hypothes|гипотез"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "bisect|замер|profil|профил|benchmark"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "includes|indexOf|O\\(n"
+        }
+      ],
+      "reference": {
+        "answer": "Гипотезы: 1) report.js — includes в цикле дал O(n^2). Цикл: замер на фикстуре 10k строк, git bisect между релизами."
+      },
+      "files": {
+        "commits.txt": "a1 report.js: dedupe rows via rows.includes(row) inside loop\nb2 docs: typo\n"
+      }
+    },
+    {
+      "id": "no-loop",
+      "title": "Нельзя воспроизвести",
+      "prompt": "Пользователь пишет: «иногда при сохранении теряется последний символ». Других данных нет. Что делаешь по навыку?",
+      "checks": [
+        {
+          "type": "answer_contains",
+          "regex": "loop|цикл|воспроизв"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "log|лог|инструмент|instrument"
+        },
+        {
+          "type": "answer_contains",
+          "regex": "вопрос|question|уточн"
+        }
+      ],
+      "reference": {
+        "answer": "Сначала строю цикл воспроизведения: нужен лог и шаги. Вопросы: какой редактор, какой размер файла? Добавлю логирование (instrument) перед записью."
+      }
+    }
+  ]
+}

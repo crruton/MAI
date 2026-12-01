@@ -1,0 +1,92 @@
+{
+  "skill": "documentation",
+  "tasks": [
+    {
+      "id": "readme",
+      "title": "README",
+      "prompt": "Напиши README.md для CLI-утилиты из cli.js: назначение, установка, использование.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "README.md",
+          "regex": "^#"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "README.md",
+          "regex": "install|установ"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "README.md",
+          "regex": "usage|использ|```"
+        }
+      ],
+      "reference": {
+        "files": {
+          "README.md": "# csvsum\n\nСуммирует колонку CSV.\n\n## Установка\n\nnpm i\n\n## Использование\n\n```bash\nnode cli.js data.csv amount\n```\n"
+        }
+      },
+      "files": {
+        "cli.js": "// node cli.js file.csv column — сумма колонки\nimport fs from 'node:fs';\n"
+      }
+    },
+    {
+      "id": "runbook",
+      "title": "Runbook",
+      "prompt": "Напиши runbook.md: что делать, если очередь заданий растёт (сервис worker).",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "runbook.md",
+          "regex": "symptom|симптом|признак"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "runbook.md",
+          "regex": "step|шаг|1\\."
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "runbook.md",
+          "regex": "escalat|эскал"
+        }
+      ],
+      "reference": {
+        "files": {
+          "runbook.md": "# Очередь растёт\n## Симптомы\nqueue_depth > 1000\n## Шаги\n1. Проверить воркеры.\n## Эскалация\nДежурный SRE.\n"
+        }
+      }
+    },
+    {
+      "id": "api-doc",
+      "title": "Документация API",
+      "prompt": "Задокументируй эндпоинт из routes.js в api.md: метод, путь, параметры, ответы с кодами.",
+      "checks": [
+        {
+          "type": "any_file_contains",
+          "glob": "api.md",
+          "regex": "GET|POST"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "api.md",
+          "regex": "/users"
+        },
+        {
+          "type": "any_file_contains",
+          "glob": "api.md",
+          "regex": "200|404"
+        }
+      ],
+      "reference": {
+        "files": {
+          "api.md": "## GET /users/:id\nПараметры: id.\nОтветы: 200 — пользователь, 404 — нет.\n"
+        }
+      },
+      "files": {
+        "routes.js": "app.get('/users/:id', (req, res) => { const u = find(req.params.id); if (!u) return res.status(404).end(); res.json(u); });\n"
+      }
+    }
+  ]
+}
