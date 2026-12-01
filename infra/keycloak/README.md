@@ -6,6 +6,8 @@
 docker compose -f infra/keycloak/docker-compose.yml up -d
 ```
 
+Порт 8080 занят — `$env:KC_PORT = "8081"` перед запуском.
+
 Проверка:
 
 ```powershell

@@ -68,6 +68,26 @@
       },
       "redirectUris": ["http://127.0.0.1/*"],
       "webOrigins": ["+"]
+    },
+    {
+      "clientId": "authentik",
+      "name": "Authentik — витрина приложений",
+      "description": "Источник входа «Keycloak MAI» в Authentik (ADR 0140, E4.3). Секрет — MAI_KEYCLOAK_CLIENT_SECRET; dev-значение сменить перед публикацией.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "authentik-dev-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:9000/source/oauth/callback/keycloak-mai/"],
+      "webOrigins": ["http://localhost:9000"],
+      "protocolMappers": [
+        { "name": "groups (роли realm)", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper", "consentRequired": false,
+          "config": { "multivalued": "true", "claim.name": "groups", "jsonType.label": "String", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true" } }
+      ]
     }
   ]
 }

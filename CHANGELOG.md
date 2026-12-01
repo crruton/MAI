@@ -10,6 +10,11 @@
 
 ### Added
 
+- Authentik — шлюз витрины (E4.3, ADR 0140): `infra/authentik` (server, worker, Postgres с
+  лимитами памяти, образ 2025.10.1), blueprint источника OIDC «Keycloak MAI» — роли realm становятся
+  группами Authentik; клиент `authentik` в realm `mai-code`; живая проверка входа
+  `infra/authentik/check-login.mjs` (на чистых томах: `admin` → группа `admin`). Тест
+  `test-authentik-infra` (17).
 - Витрина приложений (E4.4): схема манифеста `infra/marketplace/app-manifest.schema.json`, пример
   `mai-app.example.yaml`, проверка `scripts/app-manifest-check.mjs` — владелец-человек, образ Harbor
   без `latest`, класс данных, группы IdP, срок не дальше года, health. Страница `docs/MARKETPLACE.md`.
@@ -446,6 +451,10 @@
 
 ### Fixed
 
+- Keycloak (`infra/keycloak`) не стартовал: `-XX:+UseSerialGC` в `JAVA_OPTS_APPEND` давал второй
+  сборщик мусора к заданному образом («Multiple garbage collectors selected»). Публичный адрес
+  `KC_HOSTNAME` и `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` — сервисы в Docker обращаются к Keycloak по
+  внутреннему адресу без 401 из-за чужого issuer; порт хоста — `KC_PORT`.
 - Тесты (Q8): `test-web` и `test-local-models` больше не падают при выходе на Windows (`UV_HANDLE_CLOSING`)
   — выход через `process.exitCode`, соединения серверов закрываются; `test-shell` не зависит от
   установленного `repowise` (убирается из PATH теста); в UI-тесте «Открыть» проекта — ожидание

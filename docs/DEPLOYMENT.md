@@ -273,6 +273,7 @@ npm.cmd run docker:mem:check    # код 1 при контейнере без л
 |---|---|
 | Приложение (`infra/docker-compose.yml`) | 1,25 ГБ |
 | Keycloak | 1,25 ГБ |
+| Authentik (`infra/authentik`, ADR 0140) | 2,0 ГБ |
 | Multica | 1,25 ГБ |
 | Observability | 4,0 ГБ |
 | **Все четыре сразу** | **7,75 ГБ** |

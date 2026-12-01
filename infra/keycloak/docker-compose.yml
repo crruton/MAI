@@ -51,10 +51,16 @@ services:
       KC_DB_PASSWORD: ${KC_DB_PASSWORD:-keycloak-dev-password}
       KC_HTTP_PORT: 8080
       KC_HOSTNAME_STRICT: "false"
+      # Публичный адрес фиксирует issuer токенов; запросы от сервисов в Docker (Authentik через
+      # host.docker.internal) принимаются по другому адресу — иначе userinfo отвечает 401 (E4.3).
+      KC_HOSTNAME: ${KC_HOSTNAME:-http://localhost:${KC_PORT:-8080}}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       # JVM видит лимит контейнера и не резервирует память под весь хост.
-      JAVA_OPTS_APPEND: -XX:MaxRAMPercentage=70 -XX:+UseSerialGC
+      # Сборщик мусора не задаём: он уже есть в JAVA_OPTS образа, второй — «Multiple garbage collectors».
+      JAVA_OPTS_APPEND: -XX:MaxRAMPercentage=70
     ports:
-      - "127.0.0.1:8080:8080"
+      # Порт хоста — KC_PORT (8080 занят — другой; Authentik: MAI_KEYCLOAK_*_URL с тем же портом).
+      - "127.0.0.1:${KC_PORT:-8080}:8080"
     volumes:
       - ./realm-mai-code.json:/opt/keycloak/data/import/realm-mai-code.json:ro
 
