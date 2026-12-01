@@ -120,6 +120,24 @@ npm.cmd run multica:sync
 
 «Синхронизировать OpenSpec» отправит её комментарием в задачу и пометит `> @multica ✓ …`.
 
+## Состав workspace из профиля команды (ADR 0136)
+
+В профиле команды (`mai-team.json`) можно описать участников, проекты и squads:
+
+```json
+"multica": {
+  "workspaceId": "team",
+  "members": [{ "email": "anna@example.com", "role": "admin" }],
+  "projects": [{ "title": "MAI", "repos": ["https://github.com/org/mai"] }],
+  "squads": [{ "name": "backend", "leader": "mai-dev", "members": [{ "agent": "mai-dev" }, { "member": "anna@example.com" }] }]
+}
+```
+
+Панель **Multica** → **Состав из профиля** (admin) показывает план — кого пригласить, какие
+проекты и squads создать, кого добавить в squads — и применяет его после подтверждения.
+Лишних участников и проекты CLI удалять не умеет: они перечисляются в отчёте. Убрать лишних
+из squads — `"prune": true`.
+
 ## Workspace и проект для репозитория
 
 Задачи одного репозитория идут в один workspace и проект Multica у всей команды

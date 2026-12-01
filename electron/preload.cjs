@@ -206,6 +206,7 @@ contextBridge.exposeInMainWorld('mai', {
     issues: (limit) => invoke('multica:issues', limit),
     syncDocs: (projectDir) => invoke('multica:syncDocs', projectDir),
     pullStatuses: (projectDir) => invoke('multica:pullStatuses', projectDir),
+    roster: (payload) => invoke('multica:roster', payload),
     target: (projectDir) => invoke('multica:target', projectDir),
     workspaces: () => invoke('multica:workspaces'),
     projects: (workspaceId) => invoke('multica:projects', workspaceId),

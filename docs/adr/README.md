@@ -151,3 +151,4 @@ ADR фиксируют решения, которые дорого менять:
 | [0133](0133-ispolzovanie-navykov.md) | Использование навыков: локальная сводка и метрика OTel | accepted | 2026-12-01 |
 | [0134](0134-pamyat-proekta-v-git.md) | Память проекта в git: слияние без потери записей | accepted | 2026-12-01 |
 | [0135](0135-multica-openspec-v-obe-storony.md) | Статусы и комментарии Multica ↔ OpenSpec в обе стороны | accepted | 2026-12-01 |
+| [0136](0136-sostav-multica-iz-profilya.md) | Состав workspace Multica из профиля команды | accepted | 2026-12-01 |

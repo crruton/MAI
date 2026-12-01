@@ -10,6 +10,10 @@
 
 ### Added
 
+- Состав workspace Multica из профиля команды (E2.4, ADR 0136): в `mai-team.json` → `multica` —
+  `members`, `projects`, `squads`, `prune`; панель Multica → «Состав из профиля» (admin) показывает
+  план и после подтверждения приглашает участников, создаёт проекты и squads, добавляет участников
+  squads. IPC `multica:roster`. Тест `test-multica-roster` (23), UI-тест (349).
 - Multica ↔ OpenSpec в обе стороны (E2.5, ADR 0135): «Статусы → tasks.md» пишет в строку задачи
   пометку «в работе», «на ревью», «заблокирована», «отменена» или «переоткрыта в Multica» (галочка
   не снимается), комментарии открытых задач — в `multica-comments.md`; строка `> @multica: текст`

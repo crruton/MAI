@@ -8,7 +8,7 @@
  *     "marketplaces": [{ "name": "mai-team", "url": "https://github.com/org/catalog.git" }],
  *     "mcpServers": { "docs": { "type": "http", "url": "https://mcp.example.com/mcp" } },
  *     "agents": "AGENTS.md",
- *     "multica": { "workspaceId": "…" }
+ *     "multica": { "workspaceId": "…", "members": […], "projects": […], "squads": […] }  (ADR 0136)
  *   }
  *
  * Адрес профиля задаёт организация (`managed-settings.json` → `teamProfile`) или admin в
@@ -21,6 +21,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { scanText } from './catalog-check.js';
 import { removeTree } from './remove-tree.js';
+import { validateRoster } from './multica-roster.js';
 
 export const PROFILE_FILE = 'mai-team.json';
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -101,7 +102,10 @@ export function validateProfile(data) {
     const m = data.multica;
     if (!m || typeof m !== 'object') errors.push('multica — объект');
     else {
-      for (const key of Object.keys(m)) if (key !== 'workspaceId') errors.push(`multica.${key}: в профиле только workspaceId`);
+      // Состав workspace (E2.4, ADR 0136): участники, проекты, squads.
+      const allowed = ['workspaceId', 'members', 'projects', 'squads', 'prune'];
+      for (const key of Object.keys(m)) if (!allowed.includes(key)) errors.push(`multica.${key}: в профиле — ${allowed.join(', ')}`);
+      errors.push(...validateRoster(m));
       if (m.workspaceId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(m.workspaceId))) errors.push('multica.workspaceId: id или slug');
     }
   }

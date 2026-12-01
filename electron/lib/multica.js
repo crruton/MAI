@@ -6,6 +6,7 @@ import { loadSettings } from './config.js';
 import { listChanges, taskMarker, statusUpdatesFromIssues, taskStatesFromIssues, applyTaskStates, renderCommentsFile, markSent } from './openspec.js';
 import { targetArgs, issueListArgs, issueCreateArgs, issueUpdateArgs, issueStatusArgs, issueCommentListArgs, issueCommentAddArgs, normalizeWorkspaces, normalizeProjects, pickList } from './multica-target.js';
 import { planIssueSync } from './ship/mr-issue.js';
+import { planRoster, normalizeMembers, normalizeAgents, normalizeSquads, normalizeSquadMembers, memberListArgs, agentListArgs, squadListArgs, squadMemberListArgs, inviteArgs, projectCreateArgs, squadCreateArgs, squadMemberAddArgs, squadMemberRemoveArgs } from './multica-roster.js';
 
 export { resolveTarget, saveProjectTarget } from './multica-target.js';
 import { pushSkills } from './multica-skills.js';
@@ -405,5 +406,63 @@ export function pullStatuses(projectDir, { dryRun = false, target = {}, cli = {}
     commentFiles: files,
     commentErrors,
     message: `Multica → OpenSpec: отмечено ${report.marked.length}, пометок ${report.noted.length}${report.reopened.length ? `, переоткрыто ${report.reopened.length}` : ''}, уже актуально ${report.already.length}${cancelled.length ? `, отменено в Multica ${cancelled.length}` : ''}${report.missing.length ? `, не найдено ${report.missing.length}` : ''}${files.length ? `, файлов комментариев ${files.length}` : ''}`,
+  };
+}
+
+/**
+ * Состав workspace из профиля команды (E2.4, ADR 0136): текущие участники, агенты, проекты и
+ * squads → план → шаги по порядку (приглашения, проекты, squads, участники squads).
+ * dryRun — только план. `cli.run` — подмена CLI в тестах.
+ */
+export function applyRoster(desired = {}, { target = {}, dryRun = true, cli = {} } = {}) {
+  const exec = cli.run || run;
+  const read = (args) => json(args, { timeout: 30_000 }, exec);
+  let current;
+  try {
+    const squads = normalizeSquads(read(squadListArgs(target)));
+    for (const s of squads) s.members = normalizeSquadMembers(read(squadMemberListArgs(s.id, target)));
+    current = {
+      members: normalizeMembers(read(memberListArgs(target))),
+      agents: normalizeAgents(read(agentListArgs(target))),
+      projects: normalizeProjects(read([...targetArgs(target), 'project', 'list', '--output', 'json'])),
+      squads,
+    };
+  } catch (err) {
+    return { ok: false, error: `состав workspace не прочитан: ${err.message}`, steps: [], applied: [], errors: [], unresolved: [], extra: {} };
+  }
+  const plan = planRoster(desired, current);
+  const applied = [];
+  const errors = [];
+  if (!dryRun) {
+    const created = new Map();
+    for (const step of plan.steps) {
+      try {
+        if (step.kind === 'invite') exec(inviteArgs(step, target), { timeout: 20_000 });
+        else if (step.kind === 'project') exec(projectCreateArgs(step, target), { timeout: 20_000 });
+        else if (step.kind === 'squad') {
+          const out = json(squadCreateArgs(step, target), { timeout: 20_000 }, exec);
+          const id = String(out?.id || out?.squad?.id || '');
+          if (id) created.set(step.name.toLowerCase(), id);
+        } else {
+          const squadId = step.squadId || created.get(step.squad.toLowerCase());
+          if (!squadId) throw new Error(`squad «${step.squad}» не создан`);
+          exec((step.kind === 'squad-add' ? squadMemberAddArgs : squadMemberRemoveArgs)({ ...step, squadId }, target), { timeout: 20_000 });
+        }
+        applied.push(step.label);
+      } catch (err) {
+        errors.push(`${step.label}: ${err.message}`.slice(0, 300));
+      }
+    }
+  }
+  const extra = plan.extra;
+  const extraText = [extra.members.length ? `лишних участников ${extra.members.length}` : '', extra.projects.length ? `лишних проектов ${extra.projects.length}` : '', extra.squads.length ? `лишних squads ${extra.squads.length}` : ''].filter(Boolean).join(', ');
+  return {
+    ok: !errors.length,
+    steps: plan.steps.map((s) => s.label),
+    applied,
+    errors,
+    unresolved: plan.unresolved,
+    extra,
+    message: `Профиль → Multica: ${dryRun ? `к выполнению ${plan.steps.length}` : `выполнено ${applied.length} из ${plan.steps.length}`}${plan.unresolved.length ? `, не найдено ${plan.unresolved.length}` : ''}${errors.length ? `, ошибок ${errors.length}` : ''}${extraText ? `; ${extraText} (удаляются вручную)` : ''}`,
   };
 }

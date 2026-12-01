@@ -6690,6 +6690,27 @@ async function openMultica() {
           }
         },
       }),
+      // Состав workspace из профиля команды (E2.4): сначала план, применение — после подтверждения.
+      el('button', {
+        class: 'btn multica-roster',
+        type: 'button',
+        text: 'Состав из профиля',
+        title: 'Пригласить участников, создать проекты и squads из mai-team.json (только admin)',
+        onclick: async () => {
+          try {
+            const plan = await api.multica.roster({ projectDir: state.projectDir, dryRun: true });
+            if (!plan.ok && plan.error) return toast(`Multica: ${plan.error}`, 'err');
+            const lines = [...plan.steps, ...plan.unresolved.map((u) => `не найдено: ${u}`)];
+            if (!plan.steps.length) return toast(`Состав workspace совпадает с профилем${plan.unresolved.length ? `; не найдено: ${plan.unresolved.join('; ').slice(0, 200)}` : ''}`, 'ok');
+            if (!window.confirm(`Привести workspace к профилю команды?\n\n${lines.slice(0, 20).join('\n')}${lines.length > 20 ? `\n… ещё ${lines.length - 20}` : ''}`)) return;
+            const res = await api.multica.roster({ projectDir: state.projectDir, dryRun: false });
+            toast(res.message || 'готово', res.ok ? 'ok' : 'err');
+            if (res.errors?.length) toast(res.errors.join('; ').slice(0, 300), 'err');
+          } catch (err) {
+            toast(`Multica: ${err.message}`, 'err');
+          }
+        },
+      }),
     ],
   });
 }
