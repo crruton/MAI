@@ -477,6 +477,9 @@
 
 ### Fixed
 
+- `package-lock.json` в CI: lock, записанный npm 11, не читался `npm ci` из npm 10 (override `minimatch`
+  внутри `test-exclude` у c8). Вложенный override `test-exclude` → `minimatch` 11.0.9, `glob` 14.0.7
+  (закрывает две уязвимости `glob`); `cross-spawn` 7.1.2 (critical). Lock принимают npm 10 и 11.
 - Keycloak (`infra/keycloak`) не стартовал: `-XX:+UseSerialGC` в `JAVA_OPTS_APPEND` давал второй
   сборщик мусора к заданному образом («Multiple garbage collectors selected»). Публичный адрес
   `KC_HOSTNAME` и `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` — сервисы в Docker обращаются к Keycloak по
