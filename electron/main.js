@@ -5,17 +5,17 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadSettings, saveSettings, publicSettings, dataDir, providerUserAgent, migrateSecrets, secretBox } from './lib/config.js';
+import { loadSettings, saveSettings, publicSettings, dataDir, migrateSecrets, secretBox } from './lib/config.js';
 import { titleBarOptions, windowColors, normalizeTheme } from './lib/window.js';
 import { masStatus, masTranscribe, masConfig } from './lib/mas.js';
 import { voiceConfig, providerVoiceStatus, providerTranscribe } from './lib/voice.js';
-import { listModels, resolveModel, modelContext } from './lib/models.js';
+import { resolveModel, modelContext } from './lib/models.js';
 import { startRuntime, describeRuntime, probeRuntime, permissionPlan, exportRuntimes, importRuntimes } from './lib/runtimes.js';
 import { createSession, deleteSession, getSession, listSessions, saveSession, setSessionMode, setSessionDirs, setSessionKind, setSessionRun, markInterrupted, addSessionRules, removeSessionRules, renameSession, forkSession, importSession, expiredSessions } from './lib/sessions.js';
 import { runAgent, compactSession, describeContext, suggestTitle, suggestLesson } from './lib/agent.js';
 import { DEFAULT_CONTEXT } from './lib/context.js';
 import { createRecorder, rewindPlan, rewindFiles, checkpointTurns, removeCheckpoints } from './lib/checkpoints.js';
-import { collectHooks, createHookRunner, HOOK_EVENTS } from './lib/hooks.js';
+import { collectHooks, createHookRunner } from './lib/hooks.js';
 import { listAgentDefs } from './lib/agent-defs.js';
 import { normalizeShellSandbox } from './lib/shell-sandbox.js';
 import { createOAuthStore } from './lib/mcp-oauth.js';
@@ -24,7 +24,6 @@ import { normalizeRoots } from './lib/workroots.js';
 import { listConnectors, connectorServerConfig } from './lib/connectors.js';
 import { sessionResults, previewResult, resultFile } from './lib/results.js';
 import { createScheduleStore, isDue, nextRunAt, describeSchedule } from './lib/scheduler.js';
-import { modelCapabilities } from './lib/capabilities.js';
 import { createTracer, NO_TRACER } from './lib/tracer.js';
 import { createBufferedTracer, localTraceKey, mrTraceIds } from './lib/ship/trace.js';
 import { createProjectStore } from './lib/projects.js';
@@ -35,47 +34,21 @@ import { readManaged, readProjectLevels, mergeLevels, updateLocalRules, projectS
 import { listPackages, packageDirs, packageHooks, packageMcpServers } from './lib/packages.js';
 import { userLine } from './lib/attribution.js';
 import { profileSource, profileDir, refreshProfile, readProfile, mergeMarketplaces } from './lib/team-profile.js';
-import { uniqueSkills } from './lib/skills.js';
 import { wrapData } from './lib/injection.js';
 import { localConnectors } from './lib/local-connectors.js';
 import { createNotifier } from './lib/notify.js';
 import { currentBranch } from './lib/git-guard.js';
 import { repoRoot, realPath, createWorktree, listWorktrees, removeWorktree, worktreeId } from './lib/worktree.js';
-import { createSkill, deleteSkill, listSkills, readAgents, writeAgents, agentsFile, globalAgentsFile, teamAgentsFile, installBundledSkills, skillVersion } from './lib/skills.js';
+import { listSkills, teamAgentsFile, installBundledSkills, skillVersion } from './lib/skills.js';
 import { scanUpdates, scanDue, installArgs } from './lib/update-scan.js';
 import { trackVersion, planCleanup, applyCleanup, formatBytes } from './lib/cleaner.js';
 import { readMemoryState, saveMemory, saveMemoryFile, memoryVersion, restoreMemory } from './lib/memory.js';
 import { McpManager } from './lib/mcp.js';
-import { loadPlugins, pluginDirs } from './lib/plugins.js';
+import { loadPlugins } from './lib/plugins.js';
 import { disposePluginHosts, retirePluginHosts } from './lib/plugin-host.js';
 import { createSyncQueue } from './lib/sync-queue.js';
-import {
-  onArtifactWrite,
-  listArtifacts,
-  readArtifact,
-  writeArtifact,
-  artifactHistory,
-  readVersion,
-  restoreArtifact,
-  deleteArtifact,
-  diffArtifact,
-  importExisting,
-  searchArtifacts,
-  exportArtifact,
-  stats as artifactStats,
-  artifactsRoot,
-} from './lib/artifacts.js';
-import {
-  loadBoards,
-  saveBoards,
-  saveBoardSection,
-  generateViews,
-  saveBaseline,
-  scanQuality,
-  correctionPrompt,
-  recordCorrection,
-  updateCorrection,
-} from './lib/boards.js';
+import { onArtifactWrite, listArtifacts, readArtifact, writeArtifact, artifactHistory, readVersion, restoreArtifact, deleteArtifact, diffArtifact, importExisting, searchArtifacts, exportArtifact, stats as artifactStats, artifactsRoot } from './lib/artifacts.js';
+import { loadBoards, saveBoards, saveBoardSection, generateViews, saveBaseline, scanQuality, correctionPrompt, recordCorrection, updateCorrection } from './lib/boards.js';
 import { createPlantuml } from './lib/plantuml.js';
 import { gitStatus, gitDiff, gitHead } from './lib/git.js';
 import { runStage } from './lib/deploy.js';
@@ -101,7 +74,9 @@ import { createAppContext } from './app-context.js';
 import { register as registerDocs } from './ipc/docs.js';
 import { register as registerOcr } from './ipc/ocr.js';
 import { register as registerTrash } from './ipc/trash.js';
+import { register as registerExtensions } from './ipc/extensions.js';
 import { register as registerPackages, ownMarketplaces } from './ipc/packages.js';
+import { register as registerProviders } from './ipc/providers.js';
 import { isImageFile } from './lib/vision.js';
 import { acquireProject } from './lib/project-lock.js';
 import { isCliInvocation, parseCliArgs, CLI_HELP, streamLine, resultObject } from './lib/cli.js';
@@ -109,7 +84,6 @@ import { isSelfCheck, selfCheckOut, runSelfCheck } from './lib/self-check.js';
 import { applySystemCa } from './lib/system-ca.js';
 import { runSignoff, testCommandFor } from './lib/signoff.js';
 import { dataBoundaryReport } from './lib/data-boundary.js';
-import { detectLocalModels, providerFromLocal } from './lib/local-models.js';
 import { spawnShell, killTree as killProcessTree } from './lib/proc.js';
 import { BUILTIN_COMMANDS, listCustomCommands, expandTemplate, searchFiles, resolveMentions, promptArgs, resolveResourceMentions } from './lib/commands.js';
 import { buildExport, fileNameFor, chatToMarkdown, FORMATS } from './lib/export/index.js';
@@ -753,99 +727,6 @@ ipcMain.handle('auth:logout', () => logout());
 // Разрешаем менять её без admin, иначе guest не сможет вернуться назад.
 // В режиме Keycloak роль приходит из токена и здесь не меняется.
 ipcMain.handle('auth:setRole', (_e, role) => setLocalRole(role));
-
-ipcMain.handle('models:list', async (_e, force) => {
-  try {
-    const { models, errors } = await listModels({ force });
-    return { ok: true, models, errors };
-  } catch (err) {
-    console.error('[models]', err?.message, err?.cause?.message || '');
-    return { ok: false, error: err.message };
-  }
-});
-
-// ---------- провайдеры ----------
-
-ipcMain.handle('providers:list', () => publicSettings().providers);
-
-ipcMain.handle('providers:save', async (_e, { id, provider }) => {
-  requireAdmin();
-  const key = String(id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-  if (!key) return { ok: false, error: 'Нужен идентификатор провайдера' };
-  if (!provider?.baseURL) return { ok: false, error: 'Нужен Base URL' };
-
-  const settings = loadSettings();
-  const providers = { ...settings.providers };
-  const previous = providers[key] || {};
-  const nextKey = provider.apiKey && provider.apiKey !== '***' ? provider.apiKey : previous.apiKey || '';
-
-  providers[key] = {
-    name: provider.name || key,
-    baseURL: String(provider.baseURL).replace(/\/$/, ''),
-    apiKey: nextKey,
-    models: (provider.models || []).filter((m) => m?.id),
-  };
-
-  saveSettings({ providers });
-  return { ok: true, providers: publicSettings().providers };
-});
-
-ipcMain.handle('providers:remove', async (_e, id) => {
-  requireAdmin();
-  const settings = loadSettings();
-  if (Object.keys(settings.providers).length <= 1) {
-    return { ok: false, error: 'Нельзя удалить последнего провайдера' };
-  }
-  const providers = { ...settings.providers };
-  delete providers[id];
-  const patch = { providers };
-  if (String(settings.activeModel).startsWith(`${id}/`)) {
-    const first = Object.keys(providers)[0];
-    patch.activeModel = `${first}/${providers[first].models?.[0]?.id || 'default'}`;
-  }
-  saveSettings(patch);
-  return { ok: true, providers: publicSettings().providers };
-});
-
-ipcMain.handle('providers:test', async (_e, id) => {
-  const settings = loadSettings();
-  const provider = settings.providers[id];
-  if (!provider) return { ok: false, error: 'Провайдер не найден' };
-  try {
-    const res = await fetch(`${provider.baseURL}/models`, {
-      headers: {
-        ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
-        ...(() => {
-          const ua = providerUserAgent(id, provider);
-          return ua ? { 'User-Agent': ua } : {};
-        })(),
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-    const text = await res.text();
-    if (!res.ok) return { ok: false, status: res.status, error: text.slice(0, 300) };
-    const body = JSON.parse(text);
-    return { ok: true, status: res.status, count: (body.data || []).length };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-// Локальные модели (N4, ADR 0100): найти сервер на этой машине и добавить в один клик.
-ipcMain.handle('localModels:detect', () => detectLocalModels({ providers: loadSettings().providers }));
-ipcMain.handle('localModels:add', async (_e, payload = {}) => {
-  requireAdmin();
-  const found = (await detectLocalModels({ providers: loadSettings().providers })).find((f) => f.id === payload.id);
-  if (!found) return { ok: false, error: 'Сервер больше не отвечает — запустите его и нажмите «Найти» ещё раз' };
-  if (!found.models.length) return { ok: false, error: `${found.name} запущен, но моделей нет — загрузите модель` };
-  const settings = loadSettings();
-  const { id, provider } = providerFromLocal(found, settings.providers);
-  const patch = { providers: { ...settings.providers, [id]: provider } };
-  // Первая модель — активной, только если об этом попросили.
-  if (payload.activate) patch.activeModel = `${id}/${provider.models[0].id}`;
-  saveSettings(patch);
-  return { ok: true, id, models: provider.models.length, activeModel: patch.activeModel || '', providers: publicSettings().providers };
-});
 
 // ---------- рантаймы ----------
 
@@ -2472,17 +2353,6 @@ function sessionDirsView(sessionId) {
 
 ipcMain.handle('session:dirs', (_e, sessionId) => sessionDirsView(sessionId));
 
-/** Возможности модели для окна (CC13.1): показывать ли переключатель глубины, зрение и т. п. */
-ipcMain.handle('models:caps', (_e, key) => {
-  try {
-    const settings = loadSettings();
-    const resolved = resolveModel(settings, key || settings.activeModel);
-    return modelCapabilities(resolved.modelId, resolved.provider);
-  } catch {
-    return null;
-  }
-});
-
 /** «Код / Задача» (CW1.1, ADR 0046). Без чата — значение по умолчанию для новых. */
 ipcMain.handle('session:setKind', (_e, payload = {}) => {
   const kind = payload.kind === 'task' ? 'task' : 'code';
@@ -2557,26 +2427,6 @@ ipcMain.handle('results:show', (_e, payload = {}) => {
 function marketplaces() {
   return mergeMarketplaces(ownMarketplaces(), teamProfile().marketplaces);
 }
-
-/** Типы субагентов для `/agents` (CC8.2). */
-ipcMain.handle('agents:defs', (_e, projectDir) => {
-  const dir = projectDir || loadSettings().projectDir;
-  return listAgentDefs(dir, dataDir(), { includeProject: isTrusted(dir), extraDirs: packageDirs(packagesFor(dir), 'agents') }).map(({ name, description, tools, source }) => ({ name, description, tools, source }));
-});
-
-/** Хуки для `/hooks`: события, matcher, команда, источник (CC3.3). */
-ipcMain.handle('hooks:list', (_e, projectDir) => {
-  const dir = projectDir || loadSettings().projectDir;
-  const trusted = isTrusted(dir);
-  const config = collectHooks({ settingsHooks: loadSettings().hooks, projectDir: dir, trusted, packageHooks: [...managedHooks(), ...packageHooks(packagesFor(dir))] });
-  const rows = [];
-  for (const event of HOOK_EVENTS) {
-    for (const group of config[event] || []) {
-      for (const hook of group.hooks) rows.push({ event, matcher: group.matcher || '*', command: hook.command, timeout: hook.timeout, source: hook.source });
-    }
-  }
-  return { rows, trusted, projectFile: path.join(dir || '', '.mai-code', 'hooks.json') };
-});
 
 /** Ручная компакция (`/compact [что учесть]`, CC5.3). Только когда агент не работает. */
 ipcMain.handle('chat:compact', async (event, payload = {}) => {
@@ -2691,18 +2541,6 @@ ipcMain.handle('chat:approval', (event, payload = {}) => {
   return true;
 });
 
-// ---------- AGENTS.md ----------
-
-ipcMain.handle('agents:read', (_e, projectDir) => {
-  const data = readAgents(projectDir);
-  return { ...data, projectFile: agentsFile(projectDir), globalFile: globalAgentsFile() };
-});
-
-ipcMain.handle('agents:write', (_e, { file, content }) => {
-  requireRole('lead');
-  return writeAgents(file, content);
-});
-
 // ---------- память ----------
 
 ipcMain.handle('memory:read', (_e, projectDir) => readMemoryState(projectDir));
@@ -2738,40 +2576,6 @@ ipcMain.handle('memory:version', (_e, payload) =>
 ipcMain.handle('memory:restore', (_e, payload) => {
   requireRole('developer');
   return restoreMemory(projectOf(payload), payload.scope, payload.version);
-});
-
-// ---------- навыки ----------
-
-// Дубли (CC10.5): у второго и дальше с тем же именем — кто его перекрывает.
-ipcMain.handle('skills:list', (_e, projectDir) => {
-  const seen = new Map();
-  return listSkills(projectDir).map(({ name, description, scope, file }) => {
-    const key = String(name).toLowerCase();
-    const overriddenBy = seen.get(key) || '';
-    if (!overriddenBy) seen.set(key, scope);
-    return { name, description, scope, file, ...(overriddenBy ? { overriddenBy } : {}) };
-  });
-});
-ipcMain.handle('skills:create', (_e, { projectDir, ...data }) => {
-  requireRole('lead');
-  return createSkill(projectDir, data);
-});
-ipcMain.handle('skills:delete', (_e, file) => {
-  requireRole('lead');
-  return deleteSkill(file);
-});
-// Использование навыков (E1.12, ADR 0133): только чтение локальных сессий папки.
-ipcMain.handle('skills:usage', async (_e, payload = {}) => {
-  const dir = payload.projectDir || loadSettings().projectDir;
-  if (!dir) return { ok: false, error: 'проект не выбран' };
-  const { skillUsage } = await import('./lib/skill-usage.js');
-  const days = Math.max(1, Math.min(365, Number(payload.days) || 30));
-  const skills = listSkills(dir, { includeProject: isTrusted(dir), extraDirs: packageDirs(packagesFor(dir), 'skills') });
-  const since = Date.now() - days * 86_400_000;
-  // Последние 300 чатов папки за период: чтение сессий не должно подвешивать окно.
-  const metas = listSessions({ projectDir: dir }).filter((m) => (Date.parse(m.updatedAt || '') || 0) >= since).slice(0, 300);
-  const sessions = metas.map((m) => getSession(m.id)).filter(Boolean);
-  return { ok: true, ...skillUsage({ sessions, skills: uniqueSkills(skills), days }) };
 });
 
 // ---------- Сканер обновлений (N6, ADR 0102) ----------
@@ -3187,64 +2991,6 @@ ipcMain.handle('mcp:remove', async (_e, name, projectDir) => {
   saveSettings({ mcpServers: servers });
   await mcp.disconnect(name);
   return true;
-});
-
-// ---------- плагины ----------
-
-ipcMain.handle('plugins:list', async (_e, projectDir) => {
-  const { loaded } = await loadPluginsFor(projectDir);
-  return { plugins: loaded, dirs: pluginDirs(projectDir) };
-});
-ipcMain.handle('plugins:openFolder', async (_e, projectDir) => {
-  const dir = pluginDirs(projectDir)[0];
-  fs.mkdirSync(dir, { recursive: true });
-  await shell.openPath(dir);
-  return dir;
-});
-ipcMain.handle('plugins:createExample', async (_e, projectDir) => {
-  const dir = pluginDirs(projectDir)[0];
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'example-plugin.js');
-  if (!fs.existsSync(file)) {
-    fs.writeFileSync(
-      file,
-      `// Пример плагина MAI Code. Файл лежит в <проект>/.mai-code/plugins/.
-// Плагин может добавить инструмент агенту и/или переписать историю сообщений.
-// Плагин исполняется в отдельном процессе (ADR 0030): без доступа к Electron,
-// окнам и переменным окружения с ключами. Файлы проекта доступны.
-
-export default {
-  name: 'example-plugin',
-
-  tools: [
-    {
-      // Класс действия (ADR 0027): read | write | exec | network | external.
-      // Без поля инструмент считается внешним, и пользователя спросят.
-      kind: 'read',
-      schema: {
-        type: 'function',
-        function: {
-          name: 'project_time',
-          description: 'Показать текущие дату и время на машине пользователя',
-          parameters: { type: 'object', properties: {} },
-        },
-      },
-      async run() {
-        return new Date().toLocaleString('ru-RU');
-      },
-    },
-  ],
-
-  // Необязательный хук: можно дописать контекст в историю перед запросом.
-  // Хук может быть async и должен вернуть массив сообщений.
-  // transformMessages(messages) { return messages; },
-};
-`,
-      'utf8',
-    );
-  }
-  await shell.openPath(dir);
-  return file;
 });
 
 // ---------- артефакты ----------
@@ -4099,5 +3845,5 @@ ipcMain.handle('app:focusMain', () => {
 });
 
 // Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
-const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces });
-for (const register of [registerDocs, registerOcr, registerTrash, registerPackages]) register(ipcMain, ipcContext);
+const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces, managedHooks, loadPluginsFor });
+for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions]) register(ipcMain, ipcContext);

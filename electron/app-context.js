@@ -12,9 +12,11 @@
  * @property {object} mcp — менеджер MCP-серверов (McpManager)
  * @property {(projectDir: string) => object} mcpConfigs — конфигурации MCP для папки
  * @property {() => object[]} marketplaces — каталоги пакетов с учётом профиля команды (ADR 0118)
+ * @property {() => object[]} managedHooks — хуки организации из managed-settings
+ * @property {(projectDir: string) => Promise<object>} loadPluginsFor — плагины папки (ADR 0030)
  */
 
-const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces'];
+const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces', 'managedHooks', 'loadPluginsFor'];
 
 /** @returns {AppContext} */
 export function createAppContext(parts) {
