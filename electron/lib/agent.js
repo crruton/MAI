@@ -8,6 +8,7 @@ import { createGateway, modelTurn } from './agent-turn.js';
 import { createSubagentTools } from './agent-subagents.js';
 import { reviewVerdict } from './agent-review.js';
 import { buildRequest as buildRequestMessages, createNotices } from './agent-request.js';
+import { executeCall, recordResult } from './agent-tool-calls.js';
 import { fsTools } from './tools/fs.js';
 import { shellTools, backgroundTools, setShellPreference, currentShellLabel } from './tools/shell.js';
 import { skillTools } from './tools/skills.js';
@@ -20,18 +21,17 @@ import { diagnosticsTools } from './tools/diagnostics.js';
 import { pdfTools } from './tools/pdf.js';
 import { ocrTools } from './tools/ocr.js';
 import { ocrImage } from './ocr.js';
-import { runDiagnostics, formatDiagnostics } from './diagnostics.js';
 import { splitTools, deferredPrompt, searchTools, TOOL_SEARCH_SCHEMA } from './tool-search.js';
 import { webTools } from './tools/web.js';
 import { interactiveTools } from './tools/interactive.js';
 import { todoTools } from './tools/todo.js';
-import { nestedInstructions, projectInstructions } from './instructions.js';
+import { projectInstructions } from './instructions.js';
 import { isReadOnlyDef, NEVER_FOR_SUBAGENT } from './agent-defs.js';
 import { listSkills, uniqueSkills, readAgents, readMemory } from './skills.js';
 import { memoryForPrompt } from './memory-limits.js';
 import { modePrompt } from './permissions.js';
-import { effectiveMode, mergeRules, classifyTool, browserSiteRules } from './policy.js';
-import { normalizeRoots, describeRoots, resolveIn } from './workroots.js';
+import { effectiveMode, mergeRules, browserSiteRules } from './policy.js';
+import { normalizeRoots, describeRoots } from './workroots.js';
 import { isTransient, needsFallback, retryDelay, describeError, sleep, RETRY_DELAYS } from './retry.js';
 import { modelCapabilities } from './capabilities.js';
 import { NO_TRACER } from './tracer.js';
@@ -40,10 +40,10 @@ import { safeSlice } from './text-safe.js';
 import { withTextSafety } from './safe-client.js';
 import { projectPrompt, connectorAllowed } from './projects.js';
 import { effectiveSandbox } from './shell-sandbox.js';
-import { isDataTool, detectInjection, wrapData, DATA_RULE } from './injection.js';
-import { runToolCall, toolEntry } from './tool-runner.js';
+import { isDataTool, wrapData, DATA_RULE } from './injection.js';
+import { toolEntry } from './tool-runner.js';
 import os from 'node:os';
-import { isImageRejected, isImageFile } from './vision.js';
+import { isImageRejected } from './vision.js';
 import { addUsage } from './usage.js';
 import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction } from './context.js';
 
@@ -331,7 +331,7 @@ export function describeContext({ settings, projectDir, mode, trusted = true, mc
   return contextBreakdown({ system, tools, history, window });
 }
 
-function parseArgs(raw) {
+export function parseArgs(raw) {
   try {
     return JSON.parse(raw || '{}');
   } catch {
@@ -490,14 +490,14 @@ async function runAgentInner({
   // Изменённые за прогон файлы — ревизор проверит их сам (F5).
   const touched = new Set();
   // Признаки prompt injection в прочитанном (CC2.10): до конца прогона «Авто» спрашивает про действия.
-  let taint = null;
+  const injection = { taint: null };
   const currentMode = () => effectiveMode(policy?.getMode ? policy.getMode() : permissionMode || settings.permissionMode, role);
   const policyCtx = {
     role,
     getMode: currentMode,
     // Правила навыков (allowed-tools, CC10.4) — только на этот прогон, поверх обычных.
     getRules: () => mergeRules(policy?.getRules ? policy.getRules() : mergeRules(settings.permissions), { allow: skillGrants }, browserSiteRules(settings.browserSites)),
-    getTaint: () => taint,
+    getTaint: () => injection.taint,
   };
 
   const builtin = [...fsTools, ...notebookTools, ...diagnosticsTools, ...documentTools, ...pdfTools, ...ocrTools, ...shellTools, ...backgroundTools, ...(settings.webTools === false ? [] : webTools), ...(settings.browser ? browserTools : []), ...skillTools, ...memoryTools, ...repoTools, ...interactiveTools, ...todoTools].map((t) =>
@@ -880,133 +880,14 @@ async function runAgentInner({
       ask,
       skillDirs,
     };
-    const execCall = async (call) => {
-      // Знаки [СКРЫТО:…] в аргументах — обратно в значения (N3): файл не испортится.
-      const args = parseArgs(secretFilter.unmask(call.function.arguments));
-      let outcome;
-      if (signal.aborted) {
-        // Ответ на каждый tool_call обязателен, иначе следующий запрос получит 400.
-        outcome = { ok: false, content: 'Остановлено пользователем до выполнения.' };
-      } else {
-        emit({ type: 'tool_call', id: call.id, name: call.function.name, args });
-        const entry = tools.find((t) => t.name === call.function.name) || allTools.find((t) => t.name === call.function.name);
-        if (!entry) {
-          outcome = { ok: false, content: `Ошибка: инструмент ${call.function.name} недоступен в текущем режиме или не существует` };
-        } else {
-          // Живой вывод команды в карточку (CC7.4) и «Стоп», который останавливает процесс.
-          const callCtx = {
-            ...toolCtx,
-            signal,
-            progress: (text) => emit({ type: 'tool_progress', id: call.id, text: String(text).slice(0, 8000) }),
-            todos: (todos) => emit({ type: 'todos', todos }),
-            grantRules: (rules, skill) => {
-              const fresh = rules.filter((r) => !skillGrants.includes(r));
-              if (!fresh.length) return;
-              skillGrants.push(...fresh);
-              emit({ type: 'notice', level: 'info', text: `Навык «${skill}» разрешил на этот прогон: ${fresh.join(', ')}` });
-              audit?.({ at: new Date().toISOString(), tool: 'load_skill', source: 'skill', cls: 'read', subject: skill, decision: 'grant', rules: fresh });
-            },
-            // Чекпоинт правки — к последнему сообщению пользователя (CC6.1).
-            beforeWrite: (file) => {
-              try {
-                let turn = -1;
-                for (let k = history.length - 1; k >= 0; k -= 1) {
-                  if (history[k].role === 'user') {
-                    turn = k;
-                    break;
-                  }
-                }
-                checkpoint?.record(file, turn);
-              } catch {
-                /* чекпоинт не должен ломать правку */
-              }
-            },
-          };
-          // Спан инструмента (F22): класс, решение PolicyEngine, подтверждение, время.
-          // Имя навыка — для метрик использования навыков (E1.12); файл навыка — не загрузка.
-          const skillName = entry.name === 'load_skill' && !args?.file ? String(args?.name || '').toLowerCase().slice(0, 80) : '';
-          const toolSpan = tracer.start('agent.tool', { 'agent.tool': entry.name, 'agent.tool.class': entry.cls, 'agent.tool.source': entry.source, ...(skillName ? { 'agent.skill': skillName } : {}) }, runSpan);
-          callCtx.span = toolSpan;
-          try {
-            outcome = await runToolCall({ entry, args, ctx: callCtx, policy: policyCtx, approve, audit, hooks });
-            toolSpan.end({
-              'agent.decision': outcome.decision?.action,
-              'agent.decision.source': outcome.decision?.source,
-              'agent.decision.risk': outcome.decision?.risk,
-              'agent.approved': outcome.approved,
-              'agent.tool.ok': outcome.ok !== false,
-            });
-          } catch (err) {
-            toolSpan.end({}, err?.message || String(err));
-            throw err;
-          }
-          // Автопроверка после правки (CC1.11): ошибки — сразу в результат правки.
-          if (settings.autoDiagnostics && trusted && outcome?.ok !== false && entry.cls === 'write' && typeof args?.path === 'string' && /\.((c|m)?(j|t)sx?|pyi?)$/i.test(args.path) && !signal.aborted) {
-            try {
-              const file = resolveIn(toolCtx.roots, args.path, { allowOutside: Boolean(settings.allowOutsideProject) });
-              const result = await runDiagnostics(projectDir, { file, signal, timeoutMs: 60_000 });
-              if (result.items.some((i) => i.severity === 'error')) {
-                outcome = { ...outcome, content: `${outcome.content}\n\n[Диагностика после правки]\n${formatDiagnostics({ ...result, items: result.items.filter((i) => i.severity === 'error') }, projectDir)}` };
-              }
-            } catch {
-              /* проверка не должна ломать правку */
-            }
-          }
-        }
-      }
-      return { call, args, outcome };
-    };
+    // Вызовы инструментов шага (agent-tool-calls.js).
+    const env = { allTools, approve, audit, checkpoint, emit, hooks, injection, loadedInstructions, policyCtx, projectDir, runSpan, secretFilter, settings, signal, skillGrants, snapshot, toolCtx, tools, touched, tracer, trusted, history: () => history };
+    const execCall = (call) => executeCall(call, env);
     // Несколько субагентов только для чтения в одном шаге — параллельно (CC8.4).
     // Остальное — по очереди: подтверждения и правки не должны пересекаться.
     const calls = assistantMessage.tool_calls;
     const parallel = calls.length > 1 && calls.every((c) => c.function.name === 'agent' && isReadOnlyDef(defOf(parseArgs(c.function.arguments))));
-    const post = (item) => {
-      const { call, args } = item;
-      let { outcome } = item;
-      // Вложенный AGENTS.md папки, которую агент тронул впервые (CC4.1) — к результату.
-      if (trusted && outcome.ok && typeof args?.path === 'string') {
-        try {
-          const nested = nestedInstructions(projectDir, path.resolve(projectDir, args.path), loadedInstructions);
-          if (nested.length) {
-            outcome = {
-              ...outcome,
-              content: `${outcome.content}\n\n${nested.map((n) => `[Правила из ${n.rel} — действуют для файлов этой папки]\n${n.text}`).join('\n\n')}`,
-            };
-            emit({ type: 'notice', text: `Загружены правила: ${nested.map((n) => n.rel).join(', ')}` });
-          }
-        } catch {
-          /* инструкции не должны ломать шаг */
-        }
-      }
-      if (!taint && isDataTool(call.function.name)) {
-        const hit = detectInjection(outcome.content);
-        if (hit) {
-          taint = { ...hit, source: call.function.name, path: args?.path || args?.query || '' };
-          emit({ type: 'notice', level: 'warn', text: `В прочитанном (${call.function.name}${taint.path ? ` ${taint.path}` : ''}) похоже на внушённые указания: ${hit.why}. До конца ответа действия агента — только с вашего подтверждения.` });
-          audit?.({ at: new Date().toISOString(), tool: call.function.name, source: 'injection', cls: 'read', subject: String(taint.path).slice(0, 300), decision: 'taint', reason: hit.why, snippet: hit.snippet });
-        }
-      }
-      if (outcome.ok !== false && typeof args?.path === 'string' && ['write', 'delete'].includes(classifyTool(call.function.name))) touched.add(args.path);
-      emit({ type: 'tool_result', id: call.id, name: call.function.name, content: outcome.content, ok: outcome.ok, diff: outcome.diff || null });
-      // read_file картинки (CC1.3): путь — в результат, сама картинка уйдёт в запрос.
-      let images = Array.isArray(outcome.images) && outcome.images.length ? outcome.images : null;
-      if (!images && call.function.name === 'read_file' && outcome.ok !== false && isImageFile(args?.path) && /^Изображение /.test(String(outcome.content))) {
-        try {
-          images = [resolveIn(toolCtx.roots, args.path, { allowOutside: Boolean(settings.allowOutsideProject) })];
-        } catch {
-          images = null;
-        }
-      }
-      history.push({
-        role: 'tool',
-        tool_call_id: call.id,
-        name: call.function.name,
-        content: outcome.content,
-        ...(outcome.diff ? { diff: outcome.diff } : {}),
-        ...(images ? { images } : {}),
-      });
-      snapshot();
-    };
+    const post = (item) => recordResult(item, env);
     if (parallel) {
       for (const item of await Promise.all(calls.map(execCall))) post(item);
     } else {
