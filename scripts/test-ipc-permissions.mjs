@@ -73,10 +73,14 @@ check('чат доступен всем', IPC_PERMISSIONS['chat:start'] === 'any
 check('неизвестный канал → admin', permissionOf('nope:x') === 'admin');
 
 console.log('\n[3] Обработчики self действительно проверяют роль');
+// Тело обработчика — до следующего handle; в main.js это ipcMain.handle, в доменах — ipc.handle.
 const body = (channel) => {
-  const start = main.indexOf(`ipcMain.handle('${channel}'`);
-  const next = main.indexOf('ipcMain.handle(', start + 10);
-  return main.slice(start, next === -1 ? undefined : next);
+  const re = new RegExp(`(?:ipcMain|ipc)\\.handle\\('${channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`);
+  const m = re.exec(main);
+  if (!m) return '';
+  const rest = main.slice(m.index + 10);
+  const next = rest.search(/(?:ipcMain|ipc)\.handle\(/);
+  return main.slice(m.index, next === -1 ? undefined : m.index + 10 + next);
 };
 for (const [channel, value] of Object.entries(IPC_PERMISSIONS)) {
   if (value !== 'self') continue;

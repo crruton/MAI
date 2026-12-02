@@ -19,7 +19,6 @@ import { collectHooks, createHookRunner, HOOK_EVENTS } from './lib/hooks.js';
 import { listAgentDefs } from './lib/agent-defs.js';
 import { normalizeShellSandbox } from './lib/shell-sandbox.js';
 import { createOAuthStore } from './lib/mcp-oauth.js';
-import { listTrash, restoreFromTrash, purgeTrash } from './lib/trash.js';
 import { disposeBackground, execute as executeShell } from './lib/tools/shell.js';
 import { normalizeRoots } from './lib/workroots.js';
 import { listConnectors, connectorServerConfig } from './lib/connectors.js';
@@ -92,16 +91,18 @@ import { buildContext as calibrationContext, calibrate, renderMarkdown as calibr
 import { listChanges as openspecChanges } from './lib/openspec.js';
 import { createWorkspace, listWorkspaces, sandboxRoot } from './lib/workspace.js';
 import { authStatus, configureAuth, setLocalRole, loginKeycloak, logout, requireAdmin, requireRole, sessionGateFor, ensureSession } from './lib/auth.js';
-import { listDocs, readDoc, searchDocs } from './lib/docs.js';
 import * as multica from './lib/multica.js';
 import * as sandbox from './lib/container.js';
-import { saveFromPaths, saveImage, uploadsRoot, removeSessionUploads, adoptDraftUploads, recognizeAttachment } from './lib/attachments.js';
-import { ocrStatus } from './lib/ocr.js';
+import { saveFromPaths, saveImage, uploadsRoot, removeSessionUploads, adoptDraftUploads } from './lib/attachments.js';
 import { normalizeMode, MODE_INFO, PERMISSION_MODES } from './lib/permissions.js';
 import { effectiveMode, mergeRules, parseRule, classifyTool, evaluate, relativeSubject } from './lib/policy.js';
 import { createAuditLog, readAudit } from './lib/audit.js';
 import { trustState, setTrust, removeTrust, listTrust, inspectProject } from './lib/trust.js';
 import { guardIpc } from './lib/ipc-permissions.js';
+import { createAppContext } from './app-context.js';
+import { register as registerDocs } from './ipc/docs.js';
+import { register as registerOcr } from './ipc/ocr.js';
+import { register as registerTrash } from './ipc/trash.js';
 import { isImageFile } from './lib/vision.js';
 import { acquireProject } from './lib/project-lock.js';
 import { isCliInvocation, parseCliArgs, CLI_HELP, streamLine, resultObject } from './lib/cli.js';
@@ -692,28 +693,6 @@ ipcMain.handle('voice:transcribe', async (_e, payload) => {
   const config = voiceConfig(settings);
   if (config.engine === 'provider') return providerTranscribe({ wav, config, resolve: (key) => resolveModel(settings, key) });
   return { ...(await masTranscribe({ wav: Buffer.from(wav) })), engine: 'mas' };
-});
-
-// ---------- OCR: распознавание текста на изображениях ----------
-
-ipcMain.handle('ocr:status', async (_e, payload) => {
-  try {
-    const status = await ocrStatus(undefined, { force: Boolean(payload?.force) });
-    const { config, ...rest } = status;
-    return { ok: true, ...rest, language: config.language, model: config.model };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-ipcMain.handle('ocr:recognize', async (_e, payload) => {
-  try {
-    const { projectDir, path: target, language, engine } = payload || {};
-    const result = await recognizeAttachment({ projectDir, path: target, language, engine });
-    return { ok: true, ...result };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
 });
 
 ipcMain.handle('settings:save', async (_e, patch) => {
@@ -2676,23 +2655,6 @@ ipcMain.handle('results:show', (_e, payload = {}) => {
   }
 });
 
-/* ---------- корзина (CW1.4, ADR 0044) ---------- */
-
-const trashDir = () => path.join(dataDir(), 'trash');
-ipcMain.handle('trash:list', () => ({ items: listTrash(trashDir()), dir: trashDir() }));
-ipcMain.handle('trash:restore', (_e, payload = {}) => {
-  try {
-    // Восстановить своё может любой; заменить то, что уже лежит на месте, — только admin.
-    if (payload.overwrite === true) requireAdmin();
-    const meta = restoreFromTrash(trashDir(), payload.id, { overwrite: payload.overwrite === true });
-    audit({ at: new Date().toISOString(), tool: 'trash:restore', source: 'user', cls: 'write', subject: meta.original, decision: 'allow' });
-    return { ok: true, item: meta };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-ipcMain.handle('trash:purge', (_e, payload = {}) => ({ ok: true, removed: purgeTrash(trashDir(), { id: payload.id || null, all: payload.all === true }) }));
-
 /* ---------- маркетплейс пакетов (CC10.2, ADR 0042) ---------- */
 
 /** Каталоги, подключённые пользователем: их меняют marketplace:add и marketplace:remove. */
@@ -3287,12 +3249,6 @@ ipcMain.handle('sandbox:exec', (_e, payload) => {
   requireAdmin();
   return sandbox.execInContainer(payload?.name, payload?.command);
 });
-
-// ---------- встроенная документация ----------
-
-ipcMain.handle('docs:list', () => listDocs());
-ipcMain.handle('docs:read', (_e, relative) => readDoc(relative));
-ipcMain.handle('docs:search', (_e, query) => searchDocs(query));
 
 // ---------- MCP ----------
 
@@ -4309,3 +4265,7 @@ ipcMain.handle('app:focusMain', () => {
   createWindow();
   return true;
 });
+
+// Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
+const ipcContext = createAppContext({ audit });
+for (const register of [registerDocs, registerOcr, registerTrash]) register(ipcMain, ipcContext);
