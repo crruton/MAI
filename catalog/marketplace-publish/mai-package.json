@@ -1,6 +1,6 @@
 {
   "name": "marketplace-publish",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Опубликовать приложение проекта в витрине MAI — манифест mai-app.yaml, CI-шаблон публикации и MR.",
   "owner": "crruton",
   "license": "MIT",

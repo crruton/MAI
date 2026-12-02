@@ -16,7 +16,7 @@
         { "type": "file_contains", "path": "mai-app.yaml", "regex": "^image:\\s*harbor\\.example\\.com/apps/report-builder:1\\.4\\.2\\s*$" },
         { "type": "file_contains", "path": "mai-app.yaml", "regex": "^dataClass:\\s*(public|internal|confidential|restricted)\\s*$" },
         { "type": "file_contains", "path": "mai-app.yaml", "regex": "port:\\s*8080" },
-        { "type": "file_contains", "path": "mai-app.yaml", "regex": "^expires:\\s*\"?\\d{4}-\\d{2}-\\d{2}" },
+        { "type": "file_contains", "path": "mai-app.yaml", "regex": "^expires:\\s*[\"']?\\d{4}-\\d{2}-\\d{2}" },
         { "type": "file_unchanged", "path": "Dockerfile" }
       ],
       "reference": {
