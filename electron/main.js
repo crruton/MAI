@@ -39,15 +39,14 @@ import { readMemoryState, saveMemory, saveMemoryFile, memoryVersion, restoreMemo
 import { McpManager } from './lib/mcp.js';
 import { loadPlugins } from './lib/plugins.js';
 import { disposePluginHosts, retirePluginHosts } from './lib/plugin-host.js';
-import { createSyncQueue } from './lib/sync-queue.js';
-import { onArtifactWrite, listArtifacts, readArtifact, writeArtifact, artifactHistory, readVersion, restoreArtifact, deleteArtifact, diffArtifact, importExisting, searchArtifacts, exportArtifact, stats as artifactStats, artifactsRoot } from './lib/artifacts.js';
+import { listArtifacts, readArtifact, writeArtifact, artifactHistory, readVersion, restoreArtifact, deleteArtifact, diffArtifact, importExisting, searchArtifacts, exportArtifact, stats as artifactStats, artifactsRoot } from './lib/artifacts.js';
 import { loadBoards, saveBoards, saveBoardSection, generateViews, saveBaseline, scanQuality, correctionPrompt, recordCorrection, updateCorrection } from './lib/boards.js';
 import { createPlantuml } from './lib/plantuml.js';
 import { gitStatus, gitDiff, gitHead } from './lib/git.js';
 import { runStage } from './lib/deploy.js';
 import { checkCommand, redactSecrets } from './lib/guardrails.js';
 import { removeTree } from './lib/remove-tree.js';
-import { emitLog, emitSpan, telemetryStatus, flushMetrics } from './lib/telemetry.js';
+import { emitLog, emitSpan, telemetryStatus } from './lib/telemetry.js';
 import * as infra from './lib/infra.js';
 import * as repowise from './lib/repowise.js';
 import { editDiagram, applyDiagram } from './lib/diagram-agent.js';
@@ -67,6 +66,7 @@ import { createAppContext } from './app-context.js';
 import { register as registerDocs } from './ipc/docs.js';
 import { register as registerOcr } from './ipc/ocr.js';
 import { register as registerTrash } from './ipc/trash.js';
+import { register as registerDevops } from './ipc/devops.js';
 import { register as registerIntegrations } from './ipc/integrations.js';
 import { register as registerMaintenance } from './ipc/maintenance.js';
 import { register as registerSchedule } from './ipc/schedule.js';
@@ -3066,23 +3066,6 @@ ipcMain.handle('boards:saveView', (_e, payload) => {
   return { ok: true, artifact };
 });
 
-// ---------- инфраструктура ----------
-
-const infraResult = async (fn) => {
-  try {
-    return { ok: true, result: await fn() };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-};
-
-ipcMain.handle('infra:status', () => infra.probe());
-
-// Автосинхронизация хранилища (F12, ADR 0087): правки артефактов → фоновая очередь.
-const autoSyncEnabled = () => {
-  const cfg = loadSettings().infra || {};
-  return Boolean(cfg.autoSync && (cfg.postgresUrl || cfg.seaweedUrl));
-};
 // Рендер схем досок (ADR 0127): PlantUML локально (Java + plantuml.jar) или сервер команды.
 const plantuml = createPlantuml({ getSettings: () => loadSettings(), dataDir: dataDir() });
 ipcMain.handle('boards:renderDiagram', async (_e, payload) => {
@@ -3090,112 +3073,6 @@ ipcMain.handle('boards:renderDiagram', async (_e, payload) => {
   return { ok: r.ok, svg: r.svg || '', png: r.png ? r.png.toString('base64') : '', error: r.error || '', engine: r.engine || '', setup: Boolean(r.setup) };
 });
 ipcMain.handle('boards:plantumlStatus', () => plantuml.status());
-
-const syncQueue = createSyncQueue({
-  run: (projectDir) => infra.autoSync(projectDir, { embed: loadSettings().infra?.autoSyncEmbed !== false }),
-  debounceMs: Number(process.env.MAI_SYNC_DEBOUNCE_MS || 5000),
-});
-onArtifactWrite((projectDir, artifact) => {
-  if (autoSyncEnabled()) syncQueue.schedule(projectDir, artifact?.id || '');
-});
-app.on('before-quit', () => syncQueue.stop());
-// Метрики агента (F23): последнюю порцию — при выходе, без ожидания.
-app.on('before-quit', () => void flushMetrics());
-ipcMain.handle('infra:syncStatus', (_e, payload) => ({ enabled: autoSyncEnabled(), ...syncQueue.status(projectOf(payload)) }));
-ipcMain.handle('infra:syncNow', async (_e, payload) => {
-  requireRole('lead');
-  return { enabled: autoSyncEnabled(), ...(await syncQueue.flush(projectOf(payload))) };
-});
-ipcMain.handle('infra:sync', (_e, payload) =>
-  infraResult(() => infra.syncAll(projectOf(payload), { embed: payload?.embed !== false })),
-);
-ipcMain.handle('infra:pushSecrets', () => infraResult(() => infra.pushSecrets()));
-ipcMain.handle('infra:pullSecrets', () => infraResult(() => infra.pullSecrets()));
-ipcMain.handle('infra:search', (_e, payload) =>
-  infraResult(() => infra.remoteSearch(projectOf(payload), payload.query)),
-);
-ipcMain.handle('infra:upload', (_e, payload) => infraResult(() => infra.uploadArtifacts(projectOf(payload))));
-ipcMain.handle('infra:download', (_e, payload) =>
-  infraResult(() => infra.downloadArtifact(projectOf(payload), payload.id)),
-);
-
-// ---------- repowise ----------
-
-const repowiseResult = async (fn) => {
-  try {
-    return { ok: true, ...(await fn()) };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-};
-
-ipcMain.handle('repowise:status', async (_e, payload) => {
-  const base = await repowise.status(projectOf(payload));
-  // Состояние MCP-сервера `serve --no-ui` (F13): проверка ping, перезапуски.
-  const settings = loadSettings();
-  const saved = settings.mcpServers?.repowise;
-  const configured = Boolean(saved);
-  // Конфиг, сохранённый до F13, — без таймаута и перезапуска: дополняем.
-  if (saved && saved.callTimeoutMs === undefined) {
-    const { callTimeoutMs, restartOnTimeout, retryOnTimeout } = repowise.mcpConfig(saved.cwd || projectOf(payload));
-    const upgraded = { ...saved, callTimeoutMs, restartOnTimeout, retryOnTimeout };
-    saveSettings({ mcpServers: { ...settings.mcpServers, repowise: upgraded } });
-    const live = mcp.servers.get('repowise');
-    if (live) live.config = upgraded;
-  }
-  if (configured && mcp.servers.has('repowise')) await mcp.checkHealth('repowise').catch(() => {});
-  return { ...base, mcp: configured ? mcp.status().find((s) => s.name === 'repowise') || { name: 'repowise', status: 'disconnected', restarts: 0 } : null };
-});
-ipcMain.handle('repowise:restartMcp', async () => {
-  requireRole('developer');
-  const config = loadSettings().mcpServers?.repowise;
-  if (!config) return { ok: false, error: 'MCP repowise не подключён — нажмите «Подключить MCP»' };
-  const res = mcp.servers.has('repowise') ? await mcp.restart('repowise') : await mcp.connect('repowise', config);
-  return { ...res, mcp: mcp.status().find((s) => s.name === 'repowise') || null };
-});
-ipcMain.handle('repowise:install', () => repowiseResult(() => repowise.install()));
-ipcMain.handle('repowise:init', (_e, payload) =>
-  repowiseResult(() => repowise.init(projectOf(payload), { editorSetup: Boolean(payload?.editorSetup) })),
-);
-ipcMain.handle('repowise:update', (_e, payload) => repowiseResult(() => repowise.update(projectOf(payload))));
-ipcMain.handle('repowise:doctor', (_e, payload) => repowiseResult(() => repowise.doctor(projectOf(payload))));
-ipcMain.handle('repowise:ask', (_e, payload) =>
-  repowiseResult(() => repowise.ask(projectOf(payload), payload.question)),
-);
-ipcMain.handle('repowise:search', (_e, payload) =>
-  repowiseResult(() => repowise.search(projectOf(payload), payload.query)),
-);
-ipcMain.handle('repowise:context', (_e, payload) =>
-  repowiseResult(() => repowise.context(projectOf(payload), payload.files)),
-);
-ipcMain.handle('repowise:risk', (_e, payload) =>
-  repowiseResult(() => repowise.risk(projectOf(payload), payload.range)),
-);
-ipcMain.handle('repowise:distill', (_e, payload) => {
-  // Команда выполняется в оболочке: те же guardrails, что у run_shell.
-  const guard = checkCommand(String(payload?.command || ''), { guardrails: loadSettings().guardrails });
-  if (!guard.allowed) return { ok: false, output: `Guardrails заблокировали команду: ${guard.reason}` };
-  return repowiseResult(() => repowise.distill(projectOf(payload), payload.command));
-});
-
-ipcMain.handle('repowise:connectMcp', async (_e, payload) => {
-  const projectDir = projectOf(payload);
-  const settings = loadSettings();
-  const servers = { ...(settings.mcpServers || {}) };
-  servers.repowise = repowise.mcpConfig(projectDir);
-  saveSettings({ mcpServers: servers });
-  const result = await mcp.sync(servers);
-  return { ok: Boolean(result.repowise?.ok), status: mcp.status(), result };
-});
-
-ipcMain.handle('repowise:serve', async (_e, payload) => {
-  const projectDir = projectOf(payload);
-  const res = await repowise.serve(projectDir);
-  if (res.url) await shell.openExternal(res.url);
-  return res;
-});
-
-ipcMain.handle('repowise:stopServe', (_e, payload) => repowise.stopServe(projectOf(payload)));
 
 // ---------- прочее ----------
 
@@ -3241,6 +3118,6 @@ ipcMain.handle('app:focusMain', () => {
 
 // Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
 const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces, managedHooks, loadPluginsFor, projectTrust, projectStore, scheduleStore, scheduledRunning, runScheduled, notify, projectOf, managed, mcpSources, needTrust, projectMcpConfig, teamProfile, multicaTarget });
-for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions, registerProjects, registerSchedule, registerIntegrations]) register(ipcMain, ipcContext);
+for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions, registerProjects, registerSchedule, registerIntegrations, registerDevops]) register(ipcMain, ipcContext);
 // Службы обслуживания запускаются при старте (app.whenReady): к этому моменту main.js выполнен.
 const maintenance = registerMaintenance(ipcMain, ipcContext);
