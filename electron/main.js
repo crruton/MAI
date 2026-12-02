@@ -22,7 +22,6 @@ import { createOAuthStore } from './lib/mcp-oauth.js';
 import { disposeBackground, execute as executeShell } from './lib/tools/shell.js';
 import { normalizeRoots } from './lib/workroots.js';
 import { listConnectors, connectorServerConfig } from './lib/connectors.js';
-import { sessionResults, previewResult, resultFile } from './lib/results.js';
 import { createScheduleStore, isDue, nextRunAt, describeSchedule } from './lib/scheduler.js';
 import { createTracer, NO_TRACER } from './lib/tracer.js';
 import { createBufferedTracer, localTraceKey, mrTraceIds } from './lib/ship/trace.js';
@@ -38,7 +37,7 @@ import { wrapData } from './lib/injection.js';
 import { localConnectors } from './lib/local-connectors.js';
 import { createNotifier } from './lib/notify.js';
 import { currentBranch } from './lib/git-guard.js';
-import { repoRoot, realPath, createWorktree, listWorktrees, removeWorktree, worktreeId } from './lib/worktree.js';
+import { repoRoot, realPath, createWorktree } from './lib/worktree.js';
 import { listSkills, teamAgentsFile, installBundledSkills, skillVersion } from './lib/skills.js';
 import { scanUpdates, scanDue, installArgs } from './lib/update-scan.js';
 import { trackVersion, planCleanup, applyCleanup, formatBytes } from './lib/cleaner.js';
@@ -60,7 +59,7 @@ import * as repowise from './lib/repowise.js';
 import { editDiagram, applyDiagram } from './lib/diagram-agent.js';
 import { buildContext as calibrationContext, calibrate, renderMarkdown as calibrationMarkdown } from './lib/calibrator.js';
 import { listChanges as openspecChanges } from './lib/openspec.js';
-import { createWorkspace, listWorkspaces, sandboxRoot } from './lib/workspace.js';
+import { listWorkspaces, sandboxRoot } from './lib/workspace.js';
 import { authStatus, configureAuth, setLocalRole, loginKeycloak, logout, requireAdmin, requireRole, sessionGateFor, ensureSession } from './lib/auth.js';
 import * as multica from './lib/multica.js';
 import * as sandbox from './lib/container.js';
@@ -68,12 +67,13 @@ import { saveFromPaths, saveImage, uploadsRoot, removeSessionUploads, adoptDraft
 import { normalizeMode, MODE_INFO, PERMISSION_MODES } from './lib/permissions.js';
 import { effectiveMode, mergeRules, parseRule, classifyTool, evaluate, relativeSubject } from './lib/policy.js';
 import { createAuditLog, readAudit } from './lib/audit.js';
-import { trustState, setTrust, removeTrust, listTrust, inspectProject } from './lib/trust.js';
+import { trustState, setTrust, inspectProject } from './lib/trust.js';
 import { guardIpc } from './lib/ipc-permissions.js';
 import { createAppContext } from './app-context.js';
 import { register as registerDocs } from './ipc/docs.js';
 import { register as registerOcr } from './ipc/ocr.js';
 import { register as registerTrash } from './ipc/trash.js';
+import { register as registerProjects } from './ipc/projects.js';
 import { register as registerExtensions } from './ipc/extensions.js';
 import { register as registerPackages, ownMarketplaces } from './ipc/packages.js';
 import { register as registerProviders } from './ipc/providers.js';
@@ -1004,57 +1004,6 @@ ipcMain.handle('project:pick', async () => {
 
 const worktreesDir = () => path.join(dataDir(), 'worktrees');
 
-ipcMain.handle('worktree:list', (_e, projectDir) => {
-  const repo = repoRoot(String(projectDir || loadSettings().projectDir || ''));
-  if (!repo) return { ok: false, error: 'Папка проекта — не git-репозиторий с коммитами' };
-  const ours = realPath(worktreesDir());
-  return { ok: true, repo, items: listWorktrees(repo).map((w) => ({ ...w, ours: w.dir.startsWith(ours) })) };
-});
-
-/** Новая копия на ветке `mai/wt-<имя>` и переход в неё: новый чат работает там. */
-ipcMain.handle('worktree:create', (_e, payload = {}) => {
-  const source = String(payload.projectDir || loadSettings().projectDir || '');
-  const repo = repoRoot(source);
-  if (!repo) return { ok: false, error: 'Папка проекта — не git-репозиторий с коммитами' };
-  const id = worktreeId(payload.name) || `wt-${crypto.randomBytes(3).toString('hex')}`;
-  try {
-    const wt = createWorktree({ repo, baseDir: path.join(worktreesDir(), path.basename(repo)), id, branchPrefix: 'mai/wt-' });
-    // Копия доверенного репозитория — того же доверия: код в ней тот же.
-    if (isTrusted(repo)) setTrust(dataDir(), wt.dir, 'trusted');
-    const dir = path.join(wt.dir, path.relative(repo, realPath(source)));
-    retirePluginHosts();
-    saveSettings({ projectDir: dir, activeProject: null });
-    audit({ at: new Date().toISOString(), tool: 'worktree:create', source: 'user', cls: 'write', subject: `${wt.branch} ← ${repo}`, decision: 'allow' });
-    return { ok: true, dir, branch: wt.branch, repo };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-ipcMain.handle('worktree:open', (_e, dir) => {
-  const target = realPath(String(dir || ''));
-  if (!fs.existsSync(target)) return { ok: false, error: 'Папки нет' };
-  retirePluginHosts();
-  saveSettings({ projectDir: target, activeProject: null });
-  return { ok: true, dir: target };
-});
-
-/** Убрать копию: несохранённое коммитится в её ветку, ветка остаётся. Основную папку — нельзя. */
-ipcMain.handle('worktree:remove', (_e, payload = {}) => {
-  const repo = repoRoot(String(payload.repo || ''));
-  const dir = realPath(String(payload.dir || ''));
-  const item = repo ? listWorktrees(repo).find((w) => w.dir === dir) : null;
-  if (!item || item.main) return { ok: false, error: 'Это не рабочая копия этого репозитория' };
-  try {
-    removeWorktree({ repo, dir, branch: item.branch }, { keepBranch: true });
-    removeTrust(dataDir(), dir);
-    if (realPath(loadSettings().projectDir || '') === dir) saveSettings({ projectDir: repo, activeProject: null });
-    return { ok: true, branch: item.branch };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
 // ---------- слэш-команды и упоминания файлов (CC7.7–CC7.9) ----------
 
 ipcMain.handle('commands:list', (_e, projectDir) => {
@@ -1118,35 +1067,6 @@ ipcMain.handle('files:search', (_e, payload = {}) => {
   const dir = payload.projectDir || loadSettings().projectDir;
   if (!dir) return [];
   return searchFiles(dir, payload.query, { limit: 20 });
-});
-
-// ---------- доверие к папке (ADR 0028) ----------
-
-ipcMain.handle('trust:get', (_e, projectDir) => {
-  const dir = projectDir || loadSettings().projectDir;
-  return { projectDir: dir, ...projectTrust(dir), found: inspectProject(dir) };
-});
-
-/**
- * Доверить папку может только admin: это включает исполнение её кода.
- * «Ограниченно» доступно всем — это только сужает возможности.
- */
-ipcMain.handle('trust:set', async (_e, payload) => {
-  const { projectDir, state } = payload || {};
-  if (state === 'trusted') requireAdmin();
-  const result = setTrust(dataDir(), projectDir, state);
-  // MCP проекта подключается или отключается сразу.
-  await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
-  return { ok: true, projectDir, ...result, found: inspectProject(projectDir) };
-});
-
-ipcMain.handle('trust:list', () => listTrust(dataDir()));
-
-ipcMain.handle('trust:remove', async (_e, projectDir) => {
-  requireAdmin();
-  const result = removeTrust(dataDir(), projectDir);
-  await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
-  return { ok: true, projectDir, ...result };
 });
 
 // ---------- режимы разрешений ----------
@@ -1323,21 +1243,6 @@ ipcMain.handle('attachments:open', async (_e, payload) => {
   if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
   await shell.openPath(full);
   return true;
-});
-
-// ---------- песочницы проектов ----------
-
-ipcMain.handle('workspace:root', () => sandboxRoot());
-ipcMain.handle('workspace:list', () => listWorkspaces());
-ipcMain.handle('workspace:create', async (_e, payload) => {
-  requireRole('developer');
-  try {
-    const result = createWorkspace(payload || {});
-    saveSettings({ projectDir: result.projectDir });
-    return { ok: true, ...result };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
 });
 
 // ---------- сессии ----------
@@ -2310,35 +2215,6 @@ function activeProjectFor(projectDir) {
   return project && projectDir && path.resolve(project.primaryDir) === path.resolve(projectDir) ? project : null;
 }
 
-ipcMain.handle('projects:list', () => ({ projects: projectStore().list(), active: loadSettings().activeProject || null }));
-/** Выбор папки для проекта в системном диалоге: путь из окна только из этого диалога. */
-ipcMain.handle('projects:pickDir', async (event) => {
-  const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { properties: ['openDirectory'] });
-  return picked.canceled ? null : picked.filePaths[0] || null;
-});
-ipcMain.handle('projects:save', (_e, payload = {}) => {
-  try {
-    const project = projectStore().save(payload);
-    audit({ at: new Date().toISOString(), tool: 'projects:save', source: 'user', cls: 'write', subject: `${project.name} · ${project.primaryDir}`, decision: 'allow' });
-    return { ok: true, project };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-ipcMain.handle('projects:remove', (_e, id) => {
-  projectStore().remove(String(id));
-  if (loadSettings().activeProject === id) saveSettings({ activeProject: null });
-  return { ok: true };
-});
-/** Открыть проект: основная папка становится текущей, новые чаты — с его папками, видом и инструкциями. */
-ipcMain.handle('projects:activate', (_e, id) => {
-  const project = id ? projectStore().get(String(id)) : null;
-  if (id && !project) return { ok: false, error: 'Проект не найден' };
-  retirePluginHosts();
-  saveSettings(project ? { projectDir: project.primaryDir, activeProject: project.id } : { activeProject: null });
-  return { ok: true, project };
-});
-
 /* ---------- рабочие папки чата (CW1.2, ADR 0045) ---------- */
 
 function sessionDirsView(sessionId) {
@@ -2388,37 +2264,6 @@ ipcMain.handle('session:removeDir', (_e, payload = {}) => {
   if (!session) return { ok: false, error: 'Нет чата' };
   setSessionDirs(session.id, (session.extraDirs || []).filter((d) => path.resolve(d) !== path.resolve(String(payload.dir || ''))));
   return sessionDirsView(session.id);
-});
-
-/* ---------- результаты задачи (CW2.6, ADR 0047) ---------- */
-
-ipcMain.handle('results:list', (_e, sessionId) => (sessionId ? sessionResults(dataDir(), sessionId) : []));
-ipcMain.handle('results:preview', (_e, payload = {}) => {
-  try {
-    return { ok: true, ...previewResult(dataDir(), payload.sessionId, payload.file) };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-/** Открыть программой по умолчанию — только документ или картинку из результатов этого чата. */
-ipcMain.handle('results:open', async (_e, payload = {}) => {
-  try {
-    const item = resultFile(dataDir(), payload.sessionId, payload.file);
-    if (!item.openable) return { ok: false, error: 'Такой файл не открывается из приложения — «Показать в папке»' };
-    const error = await shell.openPath(item.file);
-    return error ? { ok: false, error } : { ok: true };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-ipcMain.handle('results:show', (_e, payload = {}) => {
-  try {
-    const item = resultFile(dataDir(), payload.sessionId, payload.file);
-    shell.showItemInFolder(item.status === 'deleted' ? path.dirname(item.file) : item.file);
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
 });
 
 /* ---------- маркетплейс пакетов: обработчики — electron/ipc/packages.js (ADR 0142) ---------- */
@@ -3845,5 +3690,5 @@ ipcMain.handle('app:focusMain', () => {
 });
 
 // Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
-const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces, managedHooks, loadPluginsFor });
-for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions]) register(ipcMain, ipcContext);
+const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces, managedHooks, loadPluginsFor, projectTrust, projectStore });
+for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions, registerProjects]) register(ipcMain, ipcContext);

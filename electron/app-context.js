@@ -14,9 +14,11 @@
  * @property {() => object[]} marketplaces — каталоги пакетов с учётом профиля команды (ADR 0118)
  * @property {() => object[]} managedHooks — хуки организации из managed-settings
  * @property {(projectDir: string) => Promise<object>} loadPluginsFor — плагины папки (ADR 0030)
+ * @property {(projectDir: string) => object} projectTrust — состояние доверия папки (ADR 0028)
+ * @property {() => object} projectStore — хранилище проектов (CW1.5, ADR 0065)
  */
 
-const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces', 'managedHooks', 'loadPluginsFor'];
+const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces', 'managedHooks', 'loadPluginsFor', 'projectTrust', 'projectStore'];
 
 /** @returns {AppContext} */
 export function createAppContext(parts) {
