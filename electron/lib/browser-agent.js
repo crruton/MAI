@@ -120,7 +120,7 @@ function describeItem(item) {
   return `[${item.ref}] ${bits.join(' ')}`;
 }
 
-export function formatSnapshot(snap) {
+function formatSnapshot(snap) {
   if (!snap) return 'Страница не открыта — browser_open';
   const lines = [`Страница: ${snap.title || '(без заголовка)'}`, `Адрес: ${snap.url}`, '', snap.text || '(текста нет)'];
   if (snap.truncated) lines.push('… текст обрезан');

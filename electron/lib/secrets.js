@@ -10,10 +10,10 @@
  * проверять его обычным node.
  */
 
-export const SEALED_PREFIX = 'enc:v1:';
+const SEALED_PREFIX = 'enc:v1:';
 
 /** Пути секретов в настройках. `*` — любой ключ объекта. */
-export const SECRET_PATHS = [
+const SECRET_PATHS = [
   ['providers', '*', 'apiKey'],
   ['infra', 'vaultToken'],
   ['mas', 'token'],

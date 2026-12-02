@@ -12,7 +12,7 @@ import { checkCommand } from './guardrails.js';
 import { normalizeMode } from './permissions.js';
 import { resolveIn, subjectIn } from './workroots.js';
 
-export const ACTION_CLASSES = ['read', 'write', 'delete', 'exec', 'memory', 'network', 'send', 'external'];
+const ACTION_CLASSES = ['read', 'write', 'delete', 'exec', 'memory', 'network', 'send', 'external'];
 
 /** Встроенные инструменты и их классы. Имя встроенного инструмента нельзя переопределить плагином. */
 const BUILTIN = {

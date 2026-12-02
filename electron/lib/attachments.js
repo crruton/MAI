@@ -20,7 +20,7 @@ import { safeSlice } from './text-safe.js';
  * распаковываются внешним 7-Zip или tar, если они есть в системе.
  */
 
-export const MAX_FILE_BYTES = 200 * 1024 * 1024;
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
 export const MAX_FILES = 20;
 

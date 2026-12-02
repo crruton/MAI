@@ -143,8 +143,6 @@ export function flushMetrics({ force = false } = {}) {
   return payload ? post(cfg, '/v1/metrics', payload) : Promise.resolve(false);
 }
 
-/** Для проверки: текущие счётчики. */
-export const metricsSnapshot = () => metrics.series();
 
 export function emitSpan(name, { startMs, endMs, attributes = {}, error = '', traceId = hex(16), spanId = hex(8), parentSpanId } = {}) {
   const cfg = config();

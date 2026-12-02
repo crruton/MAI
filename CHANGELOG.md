@@ -10,6 +10,17 @@
 
 ### Added
 
+- `npm run test:app`: настоящее приложение (`main.js`, preload, renderer) в чистом профиле под
+  управлением CDP; 18 каналов чтения сверяются со снимком форм ответа (R0.3). `npm run coverage`
+  включает тесты Electron (`test-ui`, `test-agent-loop`, `test:app`) — 64% строк. ADR 0142: обработчики
+  IPC по доменам; тест прав IPC проверяет и обратное — каждый обработчик достижим из preload.
+- Тест согласованности наборов инструментов (субагенты, ревизор, только для кода, внешние данные) с
+  таблицей классов `policy.js` (R1.1).
+- `npm run coverage` (c8 12.0.0, ADR 0141): покрытие `npm test` в `coverage/lcov.info` — 45% строк;
+  `scripts/code-health.mjs` — метрика здоровья кода поверх `repowise health` (цель ≥ 8 по форме
+  кода, без вендорного кода и истории правок). Изменение OpenSpec `code-health-refactor`.
+- Отчёт о состоянии кода и план рефакторинга `docs/CODE-HEALTH.md` (repowise: сложность, скрытая
+  связность, дубли, мёртвый код, расхождения документации, синхронный I/O); эпик R в бэклоге.
 - MAI Ship: токен бота в `MAI_SHIP_GITLAB_TOKEN`, если `GITLAB_TOKEN` проекта уже занят (переменная
   проекта важнее переменных `.gitlab-ci.yml`). Бот — токен проекта. Переменные CI — masked, не
   protected: иначе MR-pipeline из незащищённых веток их не видит (найдено при подключении пилота).
@@ -466,6 +477,9 @@
 
 ### Fixed
 
+- `package-lock.json` в CI: lock, записанный npm 11, не читался `npm ci` из npm 10 (override `minimatch`
+  внутри `test-exclude` у c8). Вложенный override `test-exclude` → `minimatch` 11.0.9, `glob` 14.0.7
+  (закрывает две уязвимости `glob`); `cross-spawn` 7.1.2 (critical). Lock принимают npm 10 и 11.
 - Keycloak (`infra/keycloak`) не стартовал: `-XX:+UseSerialGC` в `JAVA_OPTS_APPEND` давал второй
   сборщик мусора к заданному образом («Multiple garbage collectors selected»). Публичный адрес
   `KC_HOSTNAME` и `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` — сервисы в Docker обращаются к Keycloak по
@@ -572,6 +586,12 @@
   письма, сообщения, события или публикуют (`send_*`, `post_*`, `reply_*`,
   `create_event`…), спрашиваются во всех режимах, включая «Без вопросов», с
   раскрытым превью того, что уйдёт; «Да, и не спрашивать» для них нет.
+
+### Removed
+
+- `permissions.js`: упрощённый `decide()`, `hiddenToolsForMode()`, `isReadTool/isWriteTool/isShellTool` и их списки
+  инструментов — расходились с рабочим `policy.evaluate` (R1.1). Мёртвые `metricsSnapshot`,
+  `titleBarMetrics`; `export` снят с 77 внутренних символов `electron/lib` (R1.2).
 
 ## [0.2.0] — 2026-11-20
 

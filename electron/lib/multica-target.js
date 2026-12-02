@@ -94,7 +94,7 @@ export function issueCommentAddArgs(id, content, target = {}) {
   return [...targetArgs(target), 'issue', 'comment', 'add', clean, '--content', text.replace(/\\/g, '\\\\')];
 }
 
-export const ISSUE_STATUSES =['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'];
+const ISSUE_STATUSES =['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'];
 
 /** Смена статуса задачи (E3.C4): `multica issue status <id> <status>`. */
 export function issueStatusArgs(id, status, target = {}) {

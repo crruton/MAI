@@ -4,7 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { memoryTools } from '../electron/lib/tools/memory.js';
 import { readMemoryState } from '../electron/lib/memory.js';
-import { decide, hiddenToolsForMode, isReadTool, isWriteTool } from '../electron/lib/permissions.js';
+import { evaluate, classifyTool } from '../electron/lib/policy.js';
+
+// Решение и классы — рабочий движок policy.js (R1.1); в «Плане» agent.js скрывает всё, что не чтение.
+const decide = ({ mode, tool }) => evaluate({ mode, tool, subject: 'note' });
+const isReadTool = (t) => classifyTool(t) === 'read';
+const isWriteTool = (t) => ['write', 'memory'].includes(classifyTool(t));
+const hiddenToolsForMode = (mode) => ({ has: (t) => mode === 'plan' && !isReadTool(t) });
 
 /**
  * Тест инструментов памяти агента: memory_read и memory_append.

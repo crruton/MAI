@@ -25,7 +25,7 @@ const TITLES = {
   global: 'Глобальная память',
 };
 
-export function memoryArtifactId(scope) {
+function memoryArtifactId(scope) {
   return `memory:${scope}`;
 }
 

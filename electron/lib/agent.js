@@ -67,7 +67,8 @@ const BASE_PROMPT = `Ты — MAI Code, агент для программиро
 - Не коммить в git и не удалять данные без явной просьбы.`;
 
 /** Инструменты ревизора-субагента (F5): только чтение. */
-const REVIEWER_TOOLS = ['read_file', 'read_document', 'preview_document', 'diagnostics', 'list_files', 'glob', 'grep'];
+/** Инструменты ревизора; каждый — класса `read` в policy.js (проверяет test-policy). */
+export const REVIEWER_TOOLS = ['read_file', 'read_document', 'preview_document', 'diagnostics', 'list_files', 'glob', 'grep'];
 
 /** Режим «Задача» (CW1.1, ADR 0046): работа с документами и данными, не с кодом. */
 const TASK_PROMPT = `Ты — MAI, помощник для рабочих задач на компьютере пользователя: документы, таблицы, заметки, отчёты, письма, разбор файлов.
@@ -92,7 +93,7 @@ export const CODE_ONLY_TOOLS = new Set(['diagnostics', 'repowise_ask', 'repowise
 
 const OS_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
 
-export function systemPrompt({ projectDir, skills, mcpStatus, mode, trusted = true, extraDirs = [], kind = 'code', compatInstructions = true, shell = '' }) {
+function systemPrompt({ projectDir, skills, mcpStatus, mode, trusted = true, extraDirs = [], kind = 'code', compatInstructions = true, shell = '' }) {
   const agents = readAgents(projectDir);
   const memory = readMemory(projectDir);
   const task = kind === 'task';

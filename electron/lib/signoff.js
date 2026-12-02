@@ -56,7 +56,7 @@ export function detailsUrl(template, vars) {
 }
 
 /** Состояние репозитория: HEAD, чистота, запушен ли, GitHub-репозиторий. */
-export function gitState(git) {
+function gitState(git) {
   const head = git(['rev-parse', 'HEAD']);
   if (head.code !== 0) return { ok: false, error: 'Это не git-репозиторий или в нём нет коммитов' };
   const sha = head.stdout.trim();

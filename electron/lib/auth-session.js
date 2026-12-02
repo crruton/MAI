@@ -42,7 +42,7 @@ export function tokenState(tokens, now = Date.now()) {
   return 'expired';
 }
 
-export function decodeJwt(token) {
+function decodeJwt(token) {
   try {
     const part = String(token).split('.')[1];
     if (!part) return {};

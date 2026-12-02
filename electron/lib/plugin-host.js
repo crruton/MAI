@@ -12,7 +12,7 @@ import { utilityProcess } from './electron-shim.js';
 
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugin-host', 'worker.mjs');
 
-export const PLUGIN_TIMEOUTS = { load: 15_000, call: 120_000, transform: 10_000 };
+const PLUGIN_TIMEOUTS = { load: 15_000, call: 120_000, transform: 10_000 };
 
 /** Переменные, которые плагину не нужны и опасны: ключи, токены, пароли. */
 const SECRET_ENV = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE|SESSION|PRIVATE/i;
@@ -28,7 +28,7 @@ export function pluginEnv(source = process.env) {
   return env;
 }
 
-export class PluginHost {
+class PluginHost {
   constructor({ files, cwd, timeouts = PLUGIN_TIMEOUTS } = {}) {
     this.files = files || [];
     this.cwd = cwd;

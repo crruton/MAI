@@ -38,7 +38,7 @@ function command() {
  * уже запущенный процесс (и Explorer до перезапуска) этого PATH не видит.
  * Поэтому ищем CLI и по стандартным местам установки, а не только в PATH.
  */
-export function resolveCommand(name = command()) {
+function resolveCommand(name = command()) {
   const raw = String(name || '').trim();
   if (!raw) return '';
   if (path.isAbsolute(raw) || raw.includes('\\') || raw.includes('/')) {
@@ -70,7 +70,7 @@ export function resolveCommand(name = command()) {
  * а сам multica — в UTF-8. Поэтому декодируем буфер: сначала строгий UTF-8,
  * затем cp866/cp1251. Иначе в интерфейсе появляются «кракозябры».
  */
-export function decodeOutput(buffer) {
+function decodeOutput(buffer) {
   if (!Buffer.isBuffer(buffer)) return String(buffer ?? '');
   const attempts = ['utf-8', 'cp866', 'windows-1251'];
   for (const encoding of attempts) {
@@ -117,7 +117,7 @@ function json(args, options, exec = run) {
   return JSON.parse(text);
 }
 
-export function probeCommand(name = command()) {
+function probeCommand(name = command()) {
   const resolved = resolveCommand(name);
   return { available: Boolean(resolved), path: resolved, output: resolved };
 }

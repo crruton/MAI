@@ -52,7 +52,7 @@ export function imagePart(projectDir, relPath, { maxBytes = IMAGE_LIMITS.perImag
 }
 
 /** Картинка по полному пути (вызывающий уже проверил, что путь в рабочих папках). */
-export function imageFilePart(full, { maxBytes = IMAGE_LIMITS.perImageBytes } = {}) {
+function imageFilePart(full, { maxBytes = IMAGE_LIMITS.perImageBytes } = {}) {
   const mime = MIME[path.extname(String(full)).toLowerCase()];
   if (!mime) return null;
   try {

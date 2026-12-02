@@ -1,0 +1,357 @@
+{
+  "settings:get": {
+    "activeModel": "string",
+    "allowOutsideProject": "boolean",
+    "autoDiagnostics": "boolean",
+    "autoTitle": "boolean",
+    "browserEnabled": "boolean",
+    "browserSites": {
+      "allow": "array",
+      "block": "array"
+    },
+    "cleaner": {
+      "outputDays": "number",
+      "previousDays": "number",
+      "stableDays": "number"
+    },
+    "compatInstructions": "boolean",
+    "deferToolsOver": "number",
+    "guardrails": {
+      "allowSecrets": "boolean",
+      "blockDangerous": "boolean",
+      "enabled": "boolean",
+      "extraDeny": "array",
+      "maxCommandLength": "number",
+      "protectSecrets": "boolean"
+    },
+    "infra": {
+      "autoSync": "boolean",
+      "dimension": "number",
+      "embeddingModel": "string",
+      "embeddingProvider": "string",
+      "enabled": "boolean",
+      "postgresUrl": "string",
+      "seaweedUrl": "string",
+      "vaultAddr": "string",
+      "vaultToken": "string",
+      "vaultTokenSet": "boolean"
+    },
+    "mas": {
+      "enabled": "boolean",
+      "model": "string",
+      "token": "string",
+      "tokenSet": "boolean",
+      "url": "string"
+    },
+    "maxIterations": "number",
+    "mcpServers": {},
+    "multica": {
+      "appUrl": "string",
+      "command": "string",
+      "url": "string",
+      "workspaceId": "string"
+    },
+    "notifications": {
+      "channels": "array",
+      "desktop": "array",
+      "enabled": "boolean",
+      "webhookSet": "boolean",
+      "webhookUrl": "string"
+    },
+    "ocr": {
+      "enabled": "boolean",
+      "engine": "string",
+      "language": "string",
+      "maxDimension": "number",
+      "model": "string",
+      "provider": "string",
+      "scale": "number",
+      "timeoutMs": "number"
+    },
+    "permissionMode": "string",
+    "permissions": {
+      "allow": "array",
+      "ask": "array",
+      "deny": "array"
+    },
+    "projectDir": "string",
+    "providers": {
+      "mai": "object"
+    },
+    "repowise": {
+      "distill": "boolean",
+      "enabled": "boolean"
+    },
+    "reviewer": {
+      "enabled": "boolean",
+      "maxRounds": "number",
+      "model": "string"
+    },
+    "runtimes": {
+      "claude": "object",
+      "codex": "object",
+      "custom": "object",
+      "dsh": "object",
+      "gemini": "object",
+      "herdr": "object",
+      "hermes": "object",
+      "jev": "object",
+      "opencode": "object"
+    },
+    "secretFilter": "string",
+    "secretsPlaintext": "number",
+    "secretsProtection": "string",
+    "secretsUnreadable": {
+      "array": "empty"
+    },
+    "sessionRetentionDays": "number",
+    "shell": "string",
+    "shellSandbox": {
+      "cpus": "string",
+      "hostCommands": "array",
+      "image": "string",
+      "memory": "string",
+      "mode": "string",
+      "network": "string"
+    },
+    "suggestMemory": "boolean",
+    "telemetry": {
+      "enabled": "boolean",
+      "endpoint": "string",
+      "serviceName": "string"
+    },
+    "temperature": "number",
+    "theme": "string",
+    "updateScan": {
+      "enabled": "boolean",
+      "intervalHours": "number",
+      "releasesRepo": "string"
+    },
+    "voice": {
+      "engine": "string",
+      "language": "string",
+      "model": "string"
+    },
+    "webSearch": {
+      "apiKey": "string",
+      "apiKeySet": "boolean"
+    }
+  },
+  "telemetry:status": {
+    "enabled": "boolean",
+    "endpoint": "string",
+    "serviceName": "string"
+  },
+  "providers:list": {
+    "mai": {
+      "apiKey": "string",
+      "apiKeySet": "boolean",
+      "baseURL": "string",
+      "id": "string",
+      "keyHint": "string",
+      "models": "array",
+      "name": "string",
+      "userAgent": "string"
+    }
+  },
+  "runtimes:list": {
+    "claude": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "permissionArgs": "object",
+      "permissionArgsAt": "number",
+      "promptVia": "string",
+      "stdin": "object"
+    },
+    "codex": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "permissionArgs": "object",
+      "permissionArgsAt": "number",
+      "promptVia": "string",
+      "stdin": "object"
+    },
+    "custom": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "promptVia": "string"
+    },
+    "dsh": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "note": "string",
+      "promptVia": "string"
+    },
+    "gemini": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "permissionArgs": "object",
+      "permissionArgsAt": "number",
+      "promptVia": "string"
+    },
+    "herdr": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "promptVia": "string",
+      "target": "string"
+    },
+    "hermes": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "note": "string",
+      "promptVia": "string"
+    },
+    "jev": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "note": "string",
+      "promptVia": "string"
+    },
+    "opencode": {
+      "args": "array",
+      "command": "string",
+      "enabled": "boolean",
+      "mode": "string",
+      "name": "string",
+      "parser": "string",
+      "promptVia": "string"
+    }
+  },
+  "trust:list": {
+    "array": "empty"
+  },
+  "workspace:list": {
+    "array": "empty"
+  },
+  "auth:status": {
+    "clientId": "string",
+    "encryption": "boolean",
+    "issuer": "string",
+    "keycloakConfigured": "boolean",
+    "loggedIn": "boolean",
+    "mode": "string",
+    "required": "boolean",
+    "role": "string",
+    "session": "string",
+    "user": {
+      "name": "string"
+    }
+  },
+  "marketplace:list": {
+    "marketplaces": {
+      "array": "empty"
+    }
+  },
+  "trash:list": {
+    "dir": "string",
+    "items": {
+      "array": "empty"
+    }
+  },
+  "projects:list": {
+    "active": "null",
+    "projects": {
+      "array": "empty"
+    }
+  },
+  "schedule:list": {
+    "tasks": {
+      "array": "empty"
+    }
+  },
+  "roles:list": {
+    "onboarding": "null",
+    "roles": {
+      "array": "object"
+    }
+  },
+  "docs:list": {
+    "files": {
+      "array": "object"
+    },
+    "root": "string",
+    "sections": {
+      "array": "string"
+    }
+  },
+  "updates:last": "null",
+  "team:status": {
+    "agents": "boolean",
+    "appliedAt": "number",
+    "configured": "boolean",
+    "error": "string",
+    "from": "string",
+    "marketplaces": {
+      "array": "empty"
+    },
+    "mcpServers": {
+      "array": "empty"
+    },
+    "name": "string",
+    "ok": "boolean",
+    "url": "string",
+    "workspaceId": "string"
+  },
+  "connectors:list": {
+    "array": {
+      "auth": "string",
+      "category": "string",
+      "description": "string",
+      "docs": "string",
+      "id": "string",
+      "installed": "boolean",
+      "loggedIn": "boolean",
+      "name": "string",
+      "server": "null",
+      "source": "string",
+      "status": "string",
+      "tokenHeader": "string",
+      "tokenHint": "string",
+      "tokenPrefix": "string",
+      "tokenUrl": "string",
+      "url": "string"
+    }
+  },
+  "boards:runtimeStatus": {
+    "running": "boolean",
+    "runtimes": {
+      "claude": "object",
+      "codex": "object",
+      "custom": "object",
+      "dsh": "object",
+      "gemini": "object",
+      "herdr": "object",
+      "hermes": "object",
+      "jev": "object",
+      "opencode": "object"
+    },
+    "stageRunning": "boolean"
+  },
+  "boards:errors": {
+    "array": "empty"
+  }
+}

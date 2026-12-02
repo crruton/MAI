@@ -11,13 +11,13 @@ import { CATALOG } from './marketplace.js';
 import { MANIFEST, NAME_RE } from './packages.js';
 import { validateRoles } from './catalog-roles.js';
 
-export const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 export const POLICY_FILE = 'catalog/catalog-policy.json';
 /**
  * Запрещённые хосты и названия команды — не в публичном репозитории (их список сам их раскрывает):
  * локальный файл вне git и переменные окружения (секреты CI). Публичный файл — только общие правила.
  */
-export const LOCAL_POLICY_FILE = 'catalog/catalog-policy.local.json';
+const LOCAL_POLICY_FILE = 'catalog/catalog-policy.local.json';
 
 const csv = (value) => String(value || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -29,7 +29,7 @@ export function loadPolicy(root, env = process.env) {
 }
 const TEXT_EXT = new Set(['.md', '.txt', '.json', '.yaml', '.yml', '.py', '.sh', '.js', '.mjs', '.cjs', '.ts', '.css', '.html', '.tpl', '.tf', '.hcl', '']);
 // S10, E1.11 (ADR 0138, дополняет 0111): SKILL.md не длиннее 300 строк, справка — в references/.
-export const MAX_SKILL_LINES = 300;
+const MAX_SKILL_LINES = 300;
 
 /** Настоящие токены. Плейсхолдеры вида `glpat-xxxxxxxx` и `sk-...` не считаются. */
 const SECRET_PATTERNS = [

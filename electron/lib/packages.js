@@ -66,7 +66,7 @@ export function readPackage(dir, source) {
   };
 }
 
-export function packageRoots(projectDir, dataDir, { includeProject = true } = {}) {
+function packageRoots(projectDir, dataDir, { includeProject = true } = {}) {
   const roots = [];
   if (includeProject && projectDir) roots.push({ source: 'project', dir: path.join(projectDir, '.mai-code', 'packages') });
   if (dataDir) roots.push({ source: 'global', dir: path.join(dataDir, 'packages') });

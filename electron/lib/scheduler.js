@@ -14,7 +14,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
-export const MIN_INTERVAL = 15;
+const MIN_INTERVAL = 15;
 
 export function normalizeSchedule(raw = {}) {
   if (raw.type === 'interval') {

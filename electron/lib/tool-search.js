@@ -6,11 +6,11 @@
  * Модуль не зависит от Electron.
  */
 
-export const DEFAULT_DEFER_OVER = 25;
+const DEFAULT_DEFER_OVER = 25;
 const MAX_PER_SEARCH = 10;
 
 /** Внешний ли инструмент (откладывается): MCP и плагины. */
-export const isDeferrable = (entry) => entry.source === 'mcp' || entry.source === 'plugin';
+const isDeferrable = (entry) => entry.source === 'mcp' || entry.source === 'plugin';
 
 /**
  * Что показать модели в этом запросе.

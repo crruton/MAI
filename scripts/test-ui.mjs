@@ -5,6 +5,7 @@
  * IPC-каналы подменены заглушками: тест проверяет фронтенд, а не бэкенд.
  * Запуск: npx electron scripts/test-ui.mjs
  */
+import { watchWindow, finishCoverage } from './lib/electron-test-coverage.mjs';
 import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -703,6 +704,7 @@ app.whenReady().then(async () => {
     },
   });
 
+  await watchWindow(win);
   const errors = [];
   win.webContents.on('console-message', (_e, level, message) => {
     if (level >= 2) errors.push(message);
@@ -2520,6 +2522,7 @@ app.whenReady().then(async () => {
   }
 
   console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
+  await finishCoverage();
   win.destroy();
   // Electron держит файлы кеша: удаляем после выхода, ошибку не считаем провалом.
   try {

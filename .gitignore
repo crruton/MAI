@@ -42,3 +42,4 @@ evals/reports/
 
 # Локальные запрещённые хосты и названия каталога (ADR 0111): сам список раскрывает внутреннее
 catalog/catalog-policy.local.json
+coverage/

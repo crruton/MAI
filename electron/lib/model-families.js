@@ -6,7 +6,7 @@
  * Модель без семейства считается неизвестной: независимость не доказана.
  */
 
-export const BUILTIN_FAMILIES = {
+const BUILTIN_FAMILIES = {
   claude: ['*/claude-*', '*/anthropic.claude-*'],
   gpt: ['*/gpt-*', '*/o1*', '*/o3*', '*/o4*', '*/chatgpt-*'],
   kimi: ['*/kimi-*', '*/moonshot-*', '*/moonshotai*'],
@@ -24,7 +24,7 @@ function maskToRe(mask) {
 }
 
 /** Таблица семейств: встроенные + `families` из ship.yaml. Маски из ship.yaml идут первыми. */
-export function familyTable(extra = {}) {
+function familyTable(extra = {}) {
   const table = [];
   for (const [name, masks] of Object.entries(extra || {})) {
     for (const mask of masks || []) table.push({ name, re: maskToRe(mask) });

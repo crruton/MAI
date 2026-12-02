@@ -22,10 +22,13 @@ function check(name, cond, extra = '') {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const main = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
+// Обработчики — в main.js и в модулях доменов electron/ipc/*.js (ADR 0142).
+const ipcDir = path.join(root, 'electron', 'ipc');
+const handlerFiles = [path.join(root, 'electron', 'main.js'), ...(fs.existsSync(ipcDir) ? fs.readdirSync(ipcDir).filter((f) => f.endsWith('.js')).map((f) => path.join(ipcDir, f)) : [])];
+const main = handlerFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 const preload = fs.readFileSync(path.join(root, 'electron', 'preload.cjs'), 'utf8');
 
-const handled = new Set([...main.matchAll(/ipcMain\.handle\('([^']+)'/g)].map((m) => m[1]));
+const handled = new Set([...main.matchAll(/(?:ipcMain|ipc)\.handle\('([^']+)'/g)].map((m) => m[1]));
 const invoked = new Set([...preload.matchAll(/invoke\('([^']+)'/g)].map((m) => m[1]));
 const matrix = new Set(Object.keys(IPC_PERMISSIONS));
 
@@ -36,6 +39,8 @@ const stale = [...matrix].filter((c) => !handled.has(c));
 check('в матрице нет несуществующих каналов', stale.length === 0, stale.join(', '));
 const orphan = [...invoked].filter((c) => !handled.has(c));
 check('каждый канал preload обработан в main', orphan.length === 0, orphan.join(', '));
+const unreachable = [...handled].filter((c) => !invoked.has(c));
+check('каждый обработчик достижим из preload (ADR 0142)', unreachable.length === 0, unreachable.join(', '));
 check('значения только any / developer / lead / admin / self', Object.values(IPC_PERMISSIONS).every((v) => ['any', 'developer', 'lead', 'admin', 'self'].includes(v)));
 check('developer: задачи Multica, память, артефакты, worktree (ADR 0117)', ['multica:syncDocs', 'memory:save', 'artifacts:save', 'worktree:create'].every((c) => IPC_PERMISSIONS[c] === 'developer'));
 check('lead: цель Multica, навыки проекта, плановые задачи', ['multica:setTarget', 'multica:pushSkills', 'skills:create', 'schedule:save'].every((c) => IPC_PERMISSIONS[c] === 'lead'));
@@ -68,10 +73,14 @@ check('чат доступен всем', IPC_PERMISSIONS['chat:start'] === 'any
 check('неизвестный канал → admin', permissionOf('nope:x') === 'admin');
 
 console.log('\n[3] Обработчики self действительно проверяют роль');
+// Тело обработчика — до следующего handle; в main.js это ipcMain.handle, в доменах — ipc.handle.
 const body = (channel) => {
-  const start = main.indexOf(`ipcMain.handle('${channel}'`);
-  const next = main.indexOf('ipcMain.handle(', start + 10);
-  return main.slice(start, next === -1 ? undefined : next);
+  const re = new RegExp(`(?:ipcMain|ipc)\\.handle\\('${channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`);
+  const m = re.exec(main);
+  if (!m) return '';
+  const rest = main.slice(m.index + 10);
+  const next = rest.search(/(?:ipcMain|ipc)\.handle\(/);
+  return main.slice(m.index, next === -1 ? undefined : m.index + 10 + next);
 };
 for (const [channel, value] of Object.entries(IPC_PERMISSIONS)) {
   if (value !== 'self') continue;

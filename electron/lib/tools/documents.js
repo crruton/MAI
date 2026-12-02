@@ -65,7 +65,7 @@ function sheetsMarkdown(sheets) {
 }
 
 /** HTML-вид документа для превью; PDF — отдельно (pdftoppm). */
-export function documentHtml(file) {
+function documentHtml(file) {
   const ext = path.extname(file).toLowerCase();
   const title = path.basename(file);
   if (ext === '.docx') return markdownToHtml(docxToMarkdown(fs.readFileSync(file)));

@@ -40,7 +40,7 @@ function slug(value) {
     .slice(0, 48);
 }
 
-export function openspecRoot(projectDir) {
+function openspecRoot(projectDir) {
   return path.join(projectDir || '', 'openspec');
 }
 

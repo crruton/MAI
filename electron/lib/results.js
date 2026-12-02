@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { touchedFiles } from './checkpoints.js';
 
-export const OPENABLE = new Set([
+const OPENABLE = new Set([
   '.md', '.txt', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.log',
   '.docx', '.doc', '.odt', '.rtf', '.xlsx', '.xls', '.ods', '.pptx', '.ppt', '.odp', '.pdf',
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg',

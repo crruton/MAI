@@ -35,7 +35,7 @@ function readMarker(dir) {
 }
 
 /** План: create / update / unchanged / conflict / delete — как у Multica (ADR 0113). */
-export function planExport(skills, dir, { prune = false } = {}) {
+function planExport(skills, dir, { prune = false } = {}) {
   const actions = [];
   for (const skill of skills) {
     const dest = path.join(dir, skill.name);

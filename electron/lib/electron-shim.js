@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const IS_ELECTRON = Boolean(process.versions.electron);
+const IS_ELECTRON = Boolean(process.versions.electron);
 
 let real = null;
 if (IS_ELECTRON) {

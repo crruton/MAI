@@ -42,5 +42,6 @@
 - [Бэклог](BACKLOG.md)
 - [Бэклог выравнивания](BACKLOG-NEXT.md)
 - [Бэклог командной работы](BACKLOG-TEAM.md)
+- [Состояние кода и план рефакторинга](CODE-HEALTH.md)
 - [План развития](ROADMAP.md)
 - [Каталог моделей MAI](mai-models.md)

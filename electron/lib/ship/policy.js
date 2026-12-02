@@ -9,7 +9,7 @@
 import { globToRegExp } from '../tools/fs.js';
 import { checkIndependence } from '../model-families.js';
 
-export const DECISIONS = ['approve', 'require_human', 'block'];
+const DECISIONS = ['approve', 'require_human', 'block'];
 const STRICTNESS = { approve: 0, require_human: 1, block: 2 };
 
 /** Файлы, которые MR не может изменить без человека (ADR 0109, п. 2). Политика это не отменяет. */

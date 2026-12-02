@@ -173,7 +173,6 @@ if (seven) {
 fs.rmSync(archiveTar, { force: true });
 
 const hash = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
-const fileName = path.basename(archive);
 
 // Суммы считает отдельный скрипт: он пересчитывает все артефакты dist/,
 // включая EXE от electron-builder. Раньше здесь дописывалась одна строка,

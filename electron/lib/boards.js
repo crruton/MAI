@@ -12,7 +12,7 @@ import { pluginDirs } from './plugins.js';
  * вместе с кодом: <проект>/.mai-code/boards.json.
  */
 
-export function boardsFile(projectDir) {
+function boardsFile(projectDir) {
   return path.join(projectDir || '', '.mai-code', 'boards.json');
 }
 
@@ -104,7 +104,7 @@ function seedModel(name) {
   };
 }
 
-export function defaultBoards(projectDir) {
+function defaultBoards(projectDir) {
   const name = path.basename(projectDir || '') || 'Проект';
   return {
     version: 1,
@@ -149,7 +149,7 @@ export function loadBoards(projectDir) {
   return data;
 }
 
-export const BOARD_SECTIONS = ['delivery', 'architecture', 'runners', 'quality'];
+const BOARD_SECTIONS = ['delivery', 'architecture', 'runners', 'quality'];
 
 /**
  * Атомарная запись (F9, ADR 0062): временный файл и rename — окно, читающее

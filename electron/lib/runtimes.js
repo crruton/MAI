@@ -13,7 +13,7 @@ const FORWARD_ENV = ['DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 
 // экранирование двойное: обёртка ещё раз разбирает %*.
 const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
 
-export function escapeCmdCommand(command) {
+function escapeCmdCommand(command) {
   return String(command).replace(CMD_META, '^$1');
 }
 

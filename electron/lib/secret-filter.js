@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
  * Модуль не зависит от Electron.
  */
 
-export const FILTER_MODES = ['mask', 'warn', 'block', 'off'];
+const FILTER_MODES = ['mask', 'warn', 'block', 'off'];
 
 const luhn = (digits) => {
   let sum = 0;
@@ -36,7 +36,7 @@ const luhn = (digits) => {
  * Правила: type — подпись в знаке, re — поиск (флаг g), group — какая группа
  * секрет (0 — всё совпадение), check — доп. проверка значения.
  */
-export const SECRET_RULES = [
+const SECRET_RULES = [
   { type: 'приватный-ключ', re: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----[\s\S]+?-----END (?:[A-Z ]+ )?PRIVATE KEY-----/g },
   { type: 'ключ-anthropic', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
   { type: 'ключ-openai', re: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}/g },

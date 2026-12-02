@@ -11,7 +11,7 @@ import { redactSecrets } from './guardrails.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-export function auditFile(dir) {
+function auditFile(dir) {
   return path.join(dir, 'audit.jsonl');
 }
 

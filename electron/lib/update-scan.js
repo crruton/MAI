@@ -12,7 +12,7 @@
  *   run(cmd, args) → { code, stdout }   fetchJson(url) → объект или бросает
  */
 
-export const RISK_ORDER = { high: 0, medium: 1, low: 2, info: 3 };
+const RISK_ORDER = { high: 0, medium: 1, low: 2, info: 3 };
 
 const parse = (v) => String(v || '').replace(/^[^\d]*/, '').split(/[-+]/)[0].split('.').map((n) => Number(n) || 0);
 

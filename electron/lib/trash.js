@@ -12,7 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { removeTree } from './remove-tree.js';
 
-export const TRASH_DAYS = 30;
+const TRASH_DAYS = 30;
 const ID_RE = /^[0-9]{13}-[0-9a-f]{8}$/;
 
 function sizeOf(target) {

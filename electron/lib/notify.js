@@ -23,7 +23,7 @@ export const NOTIFY_KINDS = {
   scheduled: 'плановая задача',
 };
 
-export const CHANNEL_TYPES = {
+const CHANNEL_TYPES = {
   telegram: 'Telegram',
   max: 'MAX',
   whatsapp: 'WhatsApp',
@@ -77,7 +77,7 @@ export function notifySettings(settings = {}) {
 }
 
 /** Текст сообщения: вид события, заголовок, суть. */
-export function messageText({ kind, title, body }) {
+function messageText({ kind, title, body }) {
   return `MAI Code · ${NOTIFY_KINDS[kind] || kind}: ${title}${body ? ` — ${body}` : ''}`.slice(0, 1500);
 }
 

@@ -34,7 +34,8 @@ app.whenReady().then(async () => {
     const config = await import('../electron/lib/config.js');
     check('config.js загружен', typeof config.loadSettings === 'function');
     const permissions = await import('../electron/lib/permissions.js');
-    check('permissions.js загружен', typeof permissions.decide === 'function');
+    check('permissions.js загружен', typeof permissions.normalizeMode === 'function');
+    const policy = await import('../electron/lib/policy.js');
     const attachments = await import('../electron/lib/attachments.js');
     check('attachments.js загружен', typeof attachments.saveFromPaths === 'function');
     const agent = await import('../electron/lib/agent.js');
@@ -63,9 +64,9 @@ app.whenReady().then(async () => {
     check('autoApproveShell удалён', !('autoApproveShell' in settings));
 
     console.log('\n[3] Решение по режимам внутри Electron');
-    check('plan + write_file → deny', permissions.decide({ mode: 'plan', tool: 'write_file' }).action === 'deny');
-    check('auto + write_file → allow', permissions.decide({ mode: 'auto', tool: 'write_file' }).action === 'allow');
-    check('manual + run_shell → ask', permissions.decide({ mode: 'manual', tool: 'run_shell' }).action === 'ask');
+    check('plan + write_file → deny', policy.evaluate({ mode: 'plan', tool: 'write_file', subject: 'src/a.js' }).action === 'deny');
+    check('auto + write_file → allow', policy.evaluate({ mode: 'auto', tool: 'write_file', subject: 'src/a.js' }).action === 'allow');
+    check('manual + run_shell → ask', policy.evaluate({ mode: 'manual', tool: 'run_shell', subject: 'npm test' }).action === 'ask');
 
     console.log('\n[5] Режим разрешений живёт в сессии');
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-smoke-'));
