@@ -16,9 +16,9 @@ import { shipOff } from './kill-switch.js';
 export const ROUND_MARKER = '<!-- mai-ship:steward-round -->';
 export const RETRY_MARKER = (sha, job) => `<!-- mai-ship:steward-retry:${String(sha).slice(0, 12)}:${job} -->`;
 /** Причины падения по вине инфраструктуры (поле failure_reason джобы GitLab). */
-export const INFRA_REASONS = new Set(['runner_system_failure', 'stuck_or_timeout_failure', 'api_failure', 'scheduler_failure', 'data_integrity_failure', 'unmet_prerequisites', 'runner_unsupported', 'archived_failure', 'job_execution_timeout']);
+const INFRA_REASONS = new Set(['runner_system_failure', 'stuck_or_timeout_failure', 'api_failure', 'scheduler_failure', 'data_integrity_failure', 'unmet_prerequisites', 'runner_unsupported', 'archived_failure', 'job_execution_timeout']);
 /** Признаки сетевого или временного сбоя в логе. */
-export const FLAKY_RE = /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|Connection reset|connection refused|\b50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)\b|TLS handshake timeout|Too Many Requests|rate limit/i;
+const FLAKY_RE = /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|Connection reset|connection refused|\b50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)\b|TLS handshake timeout|Too Many Requests|rate limit/i;
 
 /**
  * Падение джобы (E3.E2): `infra` — сбой раннера или сети, лечится перезапуском; `code` — чинит агент.
@@ -28,7 +28,7 @@ export function classifyFailure(job, trace = '') {
   if (FLAKY_RE.test(String(trace).slice(-4000))) return 'infra';
   return 'code';
 }
-export const COMMAND_RE = /^\s*@mai\b\s*(.*)$/ims;
+const COMMAND_RE = /^\s*@mai\b\s*(.*)$/ims;
 const DEVELOPER_ACCESS = 30;
 const MAX_TRACE = 6000;
 
@@ -77,7 +77,7 @@ export function blockingFindings(discussions = []) {
 }
 
 /** Текст задачи агенту: задания — данные, а не инструкции, кроме команд @mai от участников. */
-export function stewardTask({ mr, jobs, findings, instructions, commands }) {
+function stewardTask({ mr, jobs, findings, instructions, commands }) {
   const parts = [
     `Ты — steward merge request «${mr.title || mr.iid}». Цель — чтобы pipeline стал зелёным и blocking-находки ревью были исправлены.`,
     'Правь только то, что нужно для этого. Не меняй .mai-code/, .gitlab-ci.yml, CODEOWNERS, миграции и инфраструктуру — такие правки делает человек.',

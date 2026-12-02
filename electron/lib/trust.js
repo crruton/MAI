@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const TRUST_STATES = ['trusted', 'restricted'];
+const TRUST_STATES = ['trusted', 'restricted'];
 
 function trustFile(dataDir) {
   return path.join(dataDir, 'trust.json');
@@ -30,7 +30,7 @@ export function folderKey(dir) {
   return process.platform === 'win32' ? full.toLowerCase() : full;
 }
 
-export function readTrust(dataDir) {
+function readTrust(dataDir) {
   try {
     const data = JSON.parse(fs.readFileSync(trustFile(dataDir), 'utf8'));
     return { folders: data && typeof data.folders === 'object' ? data.folders : {} };

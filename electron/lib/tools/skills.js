@@ -5,7 +5,7 @@ import { parseRule } from '../policy.js';
  * Правила из `allowed-tools` навыка, которые можно выдать на прогон (CC10.4).
  * Команды и запись — только с маской: голый `run_shell` или маска `*` не выдаются.
  */
-export function grantableRules(list = []) {
+function grantableRules(list = []) {
   const ok = [];
   const rejected = [];
   for (const text of list) {

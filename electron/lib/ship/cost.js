@@ -10,7 +10,7 @@
 import { normalizeUsage } from '../usage.js';
 import { priceOf } from '../metrics.js';
 
-export const COST_MARKER_RE = /<!-- mai-ship:cost (\{.*?\}) -->/g;
+const COST_MARKER_RE = /<!-- mai-ship:cost (\{.*?\}) -->/g;
 
 const round = (x) => Math.round(Number(x || 0) * 1e6) / 1e6;
 

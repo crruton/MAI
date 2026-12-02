@@ -38,7 +38,7 @@ function listHtml(block) {
 }
 
 /** Тело страницы из Markdown — без обёртки документа. */
-export function markdownBody(markdown) {
+function markdownBody(markdown) {
   return parseMarkdown(markdown)
     .map((block) => {
       switch (block.type) {

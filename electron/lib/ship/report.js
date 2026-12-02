@@ -9,9 +9,9 @@
 
 import { mrCost } from './cost.js';
 
-export const DECISION_MARKER_RE = /<!-- mai-ship:decision (\{.*?\}) -->/;
+const DECISION_MARKER_RE = /<!-- mai-ship:decision (\{.*?\}) -->/;
 export const ENFORCE_MIN_DECIDED = 20;
-export const ENFORCE_MIN_RATE = 0.95;
+const ENFORCE_MIN_RATE = 0.95;
 
 /** Запись решения для комментария и JSONL-журнала. */
 export function decisionRecord({ result, sha, mode, project, iid, at = new Date().toISOString() }) {

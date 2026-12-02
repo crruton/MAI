@@ -12,7 +12,7 @@ import { splitCommand } from './policy.js';
 
 const GIT_COMMIT_RE = /^git(?:\s+-c\s+\S+)*\s+commit(?:\s|$)/;
 /** `git commit --trailer` появился в Git 2.32. */
-export const MIN_GIT = [2, 32];
+const MIN_GIT = [2, 32];
 
 let gitVersionCache;
 

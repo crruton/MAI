@@ -8,7 +8,7 @@
 import { globToRegExp } from '../tools/fs.js';
 import { normalizeChannel, channelRequest } from '../notify.js';
 
-export const CODEOWNERS_PATHS = ['CODEOWNERS', '.gitlab/CODEOWNERS', 'docs/CODEOWNERS'];
+const CODEOWNERS_PATHS = ['CODEOWNERS', '.gitlab/CODEOWNERS', 'docs/CODEOWNERS'];
 
 /** Шаблон CODEOWNERS (как в .gitignore) → RegExp пути от корня. */
 export function ownerPatternRe(pattern) {
@@ -74,7 +74,7 @@ export function shipChannel(notify = {}, env = {}) {
 }
 
 /** Тип события уведомления по действию approver'а. */
-export function eventFor(action) {
+function eventFor(action) {
   return { needs_human: 'needs_human', block: 'blocked' }[action] || '';
 }
 

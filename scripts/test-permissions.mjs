@@ -1,11 +1,7 @@
+import { evaluate, classifyTool } from '../electron/lib/policy.js';
 import {
-  decide,
   normalizeMode,
-  hiddenToolsForMode,
   modePrompt,
-  isWriteTool,
-  isShellTool,
-  isReadTool,
   PERMISSION_MODES,
   DEFAULT_PERMISSION_MODE,
   MODE_INFO,
@@ -22,6 +18,16 @@ function check(name, cond, extra = '') {
     console.log(`  FAIL ${name} ${extra}`);
   }
 }
+
+// Решение — рабочий движок policy.evaluate (ADR 0027), классы — его таблица. Раньше тест проверял
+// упрощённый decide() из permissions.js, которым приложение не пользовалось (R1.1).
+const decide = ({ mode, tool }) => evaluate({ mode, tool, subject: tool === 'run_shell' ? 'npm test' : 'src/a.js' });
+const isWriteTool = (t) => classifyTool(t) === 'write';
+const isShellTool = (t) => classifyTool(t) === 'exec';
+const isReadTool = (t) => classifyTool(t) === 'read';
+// В «Плане» agent.js скрывает всё, что не чтение.
+const hiddenToolsForMode = (mode) =>
+  new Set(normalizeMode(mode) === 'plan' ? ['write_file', 'edit_file', 'run_shell', 'memory_append', 'read_file', 'grep'].filter((t) => !isReadTool(t)) : []);
 
 console.log('\n[1] Нормализация режима');
 check('manual проходит', normalizeMode('manual') === 'manual');
@@ -45,17 +51,17 @@ check('mcp__x__y — не запись', !isWriteTool('mcp__x__y'));
 
 console.log('\n[3] Режим «Вручную»: спрашивает про всё опасное');
 for (const tool of ['write_file', 'edit_file', 'run_shell', 'mcp__server__tool']) {
-  const d = decide({ mode: 'manual', tool });
+  const d = decide({ mode: 'manual', tool: tool });
   check(`manual + ${tool} → ask`, d.action === 'ask', JSON.stringify(d));
 }
 for (const tool of ['read_file', 'list_files', 'grep', 'load_skill']) {
-  const d = decide({ mode: 'manual', tool });
+  const d = decide({ mode: 'manual', tool: tool });
   check(`manual + ${tool} → allow (чтение)`, d.action === 'allow', JSON.stringify(d));
 }
 
 console.log('\n[4] Режим «Без вопросов»: разрешает без вопроса');
 for (const tool of ['write_file', 'edit_file', 'run_shell', 'mcp__server__tool']) {
-  const d = decide({ mode: 'bypass', tool });
+  const d = decide({ mode: 'bypass', tool: tool });
   check(`bypass + ${tool} → allow`, d.action === 'allow', JSON.stringify(d));
 }
 check('bypass — только для admin', MODE_INFO.bypass.adminOnly === true);
@@ -63,7 +69,7 @@ check('bypass помечен предупреждением', MODE_INFO.bypass.w
 
 console.log('\n[4a] Режим «Только разрешённое»: отказ без вопроса');
 for (const tool of ['write_file', 'run_shell', 'mcp__server__tool']) {
-  const d = decide({ mode: 'dontAsk', tool });
+  const d = decide({ mode: 'dontAsk', tool: tool });
   check(`dontAsk + ${tool} → deny`, d.action === 'deny', JSON.stringify(d));
 }
 check('dontAsk + read_file → allow', decide({ mode: 'dontAsk', tool: 'read_file' }).action === 'allow');
@@ -77,7 +83,7 @@ check('acceptEdits + read_file → allow', decide({ mode: 'acceptEdits', tool: '
 
 console.log('\n[6] Режим «План»: запрещает изменения');
 for (const tool of ['write_file', 'edit_file', 'run_shell', 'mcp__server__tool']) {
-  const d = decide({ mode: 'plan', tool });
+  const d = decide({ mode: 'plan', tool: tool });
   check(`plan + ${tool} → deny`, d.action === 'deny', JSON.stringify(d));
   check(`plan + ${tool}: есть причина`, Boolean(d.reason), JSON.stringify(d));
 }

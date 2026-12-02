@@ -13,7 +13,7 @@ import { budgetState, costLine, createMeter } from './cost.js';
 import { SHIP_FILE } from './approve.js';
 import { shipOff } from './kill-switch.js';
 
-export const LENSES = {
+const LENSES = {
   correctness: 'корректность: логические ошибки, граничные случаи, обработка ошибок, гонки',
   security: 'безопасность: инъекции, секреты, права доступа, небезопасные данные на входе',
   tests: 'тесты: новая логика без тестов, ослабленные или пропущенные проверки',

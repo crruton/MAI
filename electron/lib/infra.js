@@ -181,7 +181,7 @@ async function embedText(text) {
 const vectorLiteral = (vec) => `[${vec.map((n) => Number(n).toFixed(7)).join(',')}]`;
 
 /** Заливает артефакты и текущие версии в Postgres; эмбеддинги — если включены. */
-export async function syncArtifacts(projectDir, { embed = true, limit = 300 } = {}) {
+async function syncArtifacts(projectDir, { embed = true, limit = 300 } = {}) {
   const cfg = infra();
   const artifacts = listArtifacts(projectDir);
   const project = projectDir;

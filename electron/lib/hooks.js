@@ -48,7 +48,7 @@ export function normalizeHooks(raw, source = 'global') {
   return out;
 }
 
-export function readProjectHooks(projectDir) {
+function readProjectHooks(projectDir) {
   try {
     return JSON.parse(fs.readFileSync(path.join(projectDir, '.mai-code', 'hooks.json'), 'utf8'));
   } catch {

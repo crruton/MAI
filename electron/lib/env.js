@@ -5,7 +5,7 @@ import path from 'node:path';
  * Читает .env без зависимостей.
  * Поддерживает `KEY=value`, `KEY\t=value`, `KEY\tvalue`, кавычки и комментарии.
  */
-export function parseEnv(text) {
+function parseEnv(text) {
   const result = {};
   for (const rawLine of String(text || '').split(/\r?\n/)) {
     const line = rawLine.trim();

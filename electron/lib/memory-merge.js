@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const MEMORY_PATH = '.mai-code/memory.md';
+const MEMORY_PATH = '.mai-code/memory.md';
 export const MERGE_RULE = `${MEMORY_PATH} merge=union`;
 
 const START = /^<{7}(?: .*)?$/;

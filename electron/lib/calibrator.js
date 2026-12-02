@@ -25,7 +25,7 @@ const FORMAT =
   '"refs": ["PRD", "C2", "ADR-0003"], "suggestion": "что сделать"}]}\n' +
   'Не больше 25 находок, самые важные первыми. Если всё согласовано — пустой findings.';
 
-export const TYPES = {
+const TYPES = {
   contradiction: 'Противоречие',
   gap: 'Пробел',
   risk: 'Риск',

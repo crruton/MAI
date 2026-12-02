@@ -63,70 +63,10 @@ export const MODE_INFO = {
   },
 };
 
-/** Классы, которые меняют состояние (для обратной совместимости тестов и UI). */
-const WRITE_TOOLS = new Set(['write_file', 'edit_file', 'memory_append']);
-const SHELL_TOOLS = new Set(['run_shell']);
-const READ_TOOLS = new Set([
-  'read_file',
-  'list_files',
-  'grep',
-  'load_skill',
-  'memory_read',
-  'repowise_ask',
-  'repowise_context',
-  'repowise_risk',
-  'repowise_search',
-  'ask_user',
-  'exit_plan',
-  'todo_write',
-  'agent',
-]);
-
 export function normalizeMode(value) {
   const raw = String(value || '').trim();
   const mode = LEGACY_MODES[raw] || raw;
   return PERMISSION_MODES.includes(mode) ? mode : DEFAULT_PERMISSION_MODE;
-}
-
-export function isWriteTool(name) {
-  return WRITE_TOOLS.has(String(name || ''));
-}
-
-export function isShellTool(name) {
-  return SHELL_TOOLS.has(String(name || ''));
-}
-
-export function isReadTool(name) {
-  return READ_TOOLS.has(String(name || ''));
-}
-
-/**
- * Упрощённое решение без правил и аргументов. Полная проверка — `evaluate`
- * в policy.js; эта функция оставлена для старых вызовов и тестов.
- */
-export function decide({ mode, tool } = {}) {
-  const current = normalizeMode(mode);
-  const name = String(tool || '');
-  if (isReadTool(name)) return { action: 'allow' };
-  if (current === 'plan') {
-    return {
-      action: 'deny',
-      reason:
-        'Режим «План»: изменения запрещены. Опиши план и альтернативы, затем попроси пользователя переключить режим.',
-    };
-  }
-  if (current === 'bypass') return { action: 'allow' };
-  if (current === 'dontAsk') {
-    return { action: 'deny', reason: 'Режим «Только разрешённое»: действие не покрыто правилом allow.' };
-  }
-  if ((current === 'acceptEdits' || current === 'smart') && (name === 'write_file' || name === 'edit_file')) return { action: 'allow' };
-  return { action: 'ask' };
-}
-
-/** Встроенные инструменты, скрытые в режиме «План». Полный фильтр — по классу в agent.js. */
-export function hiddenToolsForMode(mode) {
-  if (normalizeMode(mode) !== 'plan') return new Set();
-  return new Set([...WRITE_TOOLS, ...SHELL_TOOLS]);
 }
 
 /** Дополнительная инструкция для системного промпта под текущий режим. */

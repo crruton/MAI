@@ -40,7 +40,7 @@ function withTimeout(promise, ms, message, signal) {
 }
 
 /** Явно заданный транспорт: `transport` или `type` из .mcp.json Claude Code. '' — не задан. */
-export function declaredTransport(config = {}) {
+function declaredTransport(config = {}) {
   const raw = String(config.transport || config.type || '').toLowerCase();
   if (raw === 'sse') return 'sse';
   if (raw === 'http' || raw === 'streamable-http' || raw === 'streamablehttp') return 'http';

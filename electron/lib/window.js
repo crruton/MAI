@@ -38,9 +38,3 @@ export function titleBarOptions(platform = process.platform, { dark = true } = {
     },
   };
 }
-
-export const titleBarMetrics = {
-  color: TITLEBAR_COLOR,
-  symbolColor: TITLEBAR_SYMBOL,
-  height: TITLEBAR_HEIGHT,
-};

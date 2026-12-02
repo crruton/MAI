@@ -287,7 +287,7 @@ export function migrateSecrets() {
   return { migrated: plain.length, plaintext: plaintextSecrets(readRawSettings()), protection: secretBox.protection() };
 }
 
-export function secretsStatus() {
+function secretsStatus() {
   return { protection: secretBox.protection(), plaintext: plaintextSecrets(readRawSettings()), unreadable: [...unreadableSecrets] };
 }
 

@@ -40,7 +40,7 @@ function walk(dir, base = dir, out = []) {
 }
 
 /** Хэш навыка: SKILL.md и файлы с путями. Меняется при любой правке содержимого. */
-export function skillHash(skill) {
+function skillHash(skill) {
   const h = crypto.createHash('sha256');
   h.update(skill.content);
   for (const f of skill.files) h.update(`\0${f.path}\0${f.content}`);
@@ -144,7 +144,7 @@ function idFromOutput(raw) {
 }
 
 /** Читает навыки workspace; `config` берёт из `skill get`, если `list` его не отдал. */
-export function remoteSkills(run, target = {}) {
+function remoteSkills(run, target = {}) {
   const ws = targetArgs(target);
   const list = normalizeRemoteSkills(parseCliJson(run([...ws, 'skill', 'list', '--output', 'json']), []));
   for (const skill of list) {

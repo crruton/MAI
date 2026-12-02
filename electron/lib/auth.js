@@ -23,7 +23,7 @@ import { roleAtLeast, corporatePolicy, identityFromToken, refreshTokens, session
 
 let policyCache = { at: 0, value: corporatePolicy(null) };
 /** Политика входа организации (кэш 5 с: читается на каждом admin-вызове). */
-export function authPolicy() {
+function authPolicy() {
   if (process.env.MAI_TEST_AUTH_POLICY) return corporatePolicy({ auth: JSON.parse(process.env.MAI_TEST_AUTH_POLICY) });
   if (Date.now() - policyCache.at > 5000) policyCache = { at: Date.now(), value: readManaged().auth };
   return policyCache.value;

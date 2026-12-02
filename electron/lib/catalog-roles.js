@@ -10,7 +10,7 @@ import path from 'node:path';
 import { CATALOG, catalogDir, installFromMarketplace, compareVersions } from './marketplace.js';
 import { listPackages } from './packages.js';
 
-export const ROLE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/;
+const ROLE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/;
 
 function readIndex(root) {
   try {

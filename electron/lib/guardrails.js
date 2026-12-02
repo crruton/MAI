@@ -89,7 +89,7 @@ const SECRET_BASENAMES = new Set([
 const SECRET_EXTENSIONS = /\.(?:pem|key|pfx|p12|jks|keystore)$/i;
 const SAFE_ENV_TEMPLATES = /\.env\.(?:example|sample|template|dist)$/i;
 
-export function normalizeGuardrails(value) {
+function normalizeGuardrails(value) {
   return { ...DEFAULT_GUARDRAILS, ...(value || {}) };
 }
 

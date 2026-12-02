@@ -16,7 +16,7 @@ const PRETTY_NAMES = {
   'claude-sonnet-5-5': 'Claude Sonnet 5.5',
 };
 
-export function prettyName(id) {
+function prettyName(id) {
   if (PRETTY_NAMES[id]) return PRETTY_NAMES[id];
   return String(id || '')
     .replace(/[-_]+/g, ' ')
@@ -24,7 +24,7 @@ export function prettyName(id) {
     .trim();
 }
 
-export function isChatModel(model) {
+function isChatModel(model) {
   if (model.mode) return model.mode === 'chat';
   return /deepseek|qwen|gpt|claude|llama|mistral|gemma|glm|opus|sonnet/i.test(model.id || '');
 }

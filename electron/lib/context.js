@@ -11,7 +11,7 @@
 import { safeSlice } from './text-safe.js';
 
 export const DEFAULT_CONTEXT = 128_000;
-export const AUTO_COMPACT_AT = 0.8;
+const AUTO_COMPACT_AT = 0.8;
 
 /** Грубая оценка: ~3 символа на токен для смеси кириллицы, кода и JSON. */
 export function estimateTokens(value) {

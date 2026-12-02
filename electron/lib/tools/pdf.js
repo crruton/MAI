@@ -68,7 +68,7 @@ function describeField(field) {
  * нарисует — такое значение пишется в поле напрямую, а просмотрщику ставится
  * NeedAppearances: он сам отрисует текст своим шрифтом.
  */
-export function fillForm(doc, values) {
+function fillForm(doc, values) {
   const form = doc.getForm();
   const filled = [];
   const missing = [];

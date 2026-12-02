@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-export const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
 
 function root(dataDir) {
   return path.join(dataDir, 'checkpoints');

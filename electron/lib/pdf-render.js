@@ -14,7 +14,7 @@ function withTimeout(promise, ms, message) {
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`;
 
 /** Вставляет CSP в начало документа: после <head>, иначе после doctype. */
-export function withCsp(html) {
+function withCsp(html) {
   const text = String(html);
   const head = text.match(/<head[^>]*>/i);
   if (head) return text.replace(head[0], `${head[0]}${CSP}`);

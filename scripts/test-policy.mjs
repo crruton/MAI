@@ -13,7 +13,11 @@ import {
   relativeSubject,
   classifyAuto,
   isSendTool,
+  isBuiltinTool,
 } from '../electron/lib/policy.js';
+import { READ_TOOLS as SUBAGENT_READ_TOOLS } from '../electron/lib/agent-defs.js';
+import { REVIEWER_TOOLS, CODE_ONLY_TOOLS } from '../electron/lib/agent.js';
+import { DATA_TOOLS } from '../electron/lib/injection.js';
 import { PERMISSION_MODES, MODE_INFO, normalizeMode } from '../electron/lib/permissions.js';
 import { permissionPlan, RUNTIME_PRESETS } from '../electron/lib/runtimes.js';
 import { DEFAULT_GUARDRAILS } from '../electron/lib/guardrails.js';
@@ -167,6 +171,14 @@ check('«План» — запрет', sendCall('plan').action === 'deny');
 check('явное allow — без вопроса', sendCall('bypass', { allow: ['mcp__gmail__send_email'] }).action === 'allow');
 check('высокий риск — рекомендуется «Нет»', sendCall('manual').risk === 'high' && sendCall('manual').recommended === 'deny');
 check('правило запомнить не предлагается', suggestRules({ tool: 'mcp__gmail__send_email', cls: 'send' }).length === 0);
+
+console.log('\n[R1.1] Наборы инструментов согласованы с таблицей классов policy.js');
+const offClass = (list, allowed) => [...list].filter((t) => !allowed.includes(classifyTool(t)));
+check('субагенты только для чтения — все класса read', offClass(SUBAGENT_READ_TOOLS, ['read']).length === 0, offClass(SUBAGENT_READ_TOOLS, ['read']).join());
+check('ревизор — все класса read', offClass(REVIEWER_TOOLS, ['read']).length === 0, offClass(REVIEWER_TOOLS, ['read']).join());
+check('инструменты только для кода — все класса read', offClass(CODE_ONLY_TOOLS, ['read']).length === 0, offClass(CODE_ONLY_TOOLS, ['read']).join());
+check('источники внешних данных — read или network', offClass(DATA_TOOLS, ['read', 'network']).length === 0, offClass(DATA_TOOLS, ['read', 'network']).join());
+check('в наборах только встроенные инструменты', [...SUBAGENT_READ_TOOLS, ...REVIEWER_TOOLS, ...CODE_ONLY_TOOLS, ...DATA_TOOLS].every((t) => isBuiltinTool(t)));
 
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

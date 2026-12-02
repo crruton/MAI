@@ -10,7 +10,7 @@ import OpenAI, { toFile } from 'openai';
  * Модуль не зависит от Electron: MAS и разбор модели передаёт вызывающий.
  */
 
-export const VOICE_ENGINES = ['mas', 'provider'];
+const VOICE_ENGINES = ['mas', 'provider'];
 
 /** Настройки голоса с умолчаниями. */
 export function voiceConfig(settings = {}) {

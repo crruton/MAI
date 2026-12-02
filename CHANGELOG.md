@@ -10,6 +10,8 @@
 
 ### Added
 
+- Тест согласованности наборов инструментов (субагенты, ревизор, только для кода, внешние данные) с
+  таблицей классов `policy.js` (R1.1).
 - `npm run coverage` (c8 12.0.0, ADR 0141): покрытие `npm test` в `coverage/lcov.info` — 45% строк;
   `scripts/code-health.mjs` — метрика здоровья кода поверх `repowise health` (цель ≥ 8 по форме
   кода, без вендорного кода и истории правок). Изменение OpenSpec `code-health-refactor`.
@@ -577,6 +579,12 @@
   письма, сообщения, события или публикуют (`send_*`, `post_*`, `reply_*`,
   `create_event`…), спрашиваются во всех режимах, включая «Без вопросов», с
   раскрытым превью того, что уйдёт; «Да, и не спрашивать» для них нет.
+
+### Removed
+
+- `permissions.js`: упрощённый `decide()`, `hiddenToolsForMode()`, `isReadTool/isWriteTool/isShellTool` и их списки
+  инструментов — расходились с рабочим `policy.evaluate` (R1.1). Мёртвые `metricsSnapshot`,
+  `titleBarMetrics`; `export` снят с 77 внутренних символов `electron/lib` (R1.2).
 
 ## [0.2.0] — 2026-11-20
 

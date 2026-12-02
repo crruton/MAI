@@ -67,7 +67,7 @@ function parseFrontmatter(raw) {
 }
 
 /** Порядок: проект → пакеты (ADR 0037) → глобальные; первая команда с именем побеждает. */
-export function commandDirs(projectDir, dataDir, { includeProject = true, extraDirs = [] } = {}) {
+function commandDirs(projectDir, dataDir, { includeProject = true, extraDirs = [] } = {}) {
   const dirs = [];
   if (includeProject && projectDir) dirs.push({ source: 'project', dir: path.join(projectDir, '.mai-code', 'commands') });
   dirs.push(...extraDirs);
