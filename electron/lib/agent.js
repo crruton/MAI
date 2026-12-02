@@ -9,24 +9,17 @@ import { createSubagentTools } from './agent-subagents.js';
 import { reviewVerdict } from './agent-review.js';
 import { buildRequest as buildRequestMessages, createNotices } from './agent-request.js';
 import { executeCall, recordResult } from './agent-tool-calls.js';
+import { createToolset } from './agent-toolset.js';
 import { fsTools } from './tools/fs.js';
-import { shellTools, backgroundTools, setShellPreference, currentShellLabel } from './tools/shell.js';
+import { shellTools, setShellPreference, currentShellLabel } from './tools/shell.js';
 import { skillTools } from './tools/skills.js';
 import { memoryTools } from './tools/memory.js';
-import { repowiseTools } from './tools/repowise.js';
-import { documentTools } from './tools/documents.js';
-import { browserTools } from './tools/browser.js';
-import { notebookTools } from './tools/notebook.js';
-import { diagnosticsTools } from './tools/diagnostics.js';
-import { pdfTools } from './tools/pdf.js';
-import { ocrTools } from './tools/ocr.js';
 import { ocrImage } from './ocr.js';
-import { splitTools, deferredPrompt, searchTools, TOOL_SEARCH_SCHEMA } from './tool-search.js';
-import { webTools } from './tools/web.js';
+import { deferredPrompt } from './tool-search.js';
 import { interactiveTools } from './tools/interactive.js';
 import { todoTools } from './tools/todo.js';
 import { projectInstructions } from './instructions.js';
-import { isReadOnlyDef, NEVER_FOR_SUBAGENT } from './agent-defs.js';
+import { isReadOnlyDef } from './agent-defs.js';
 import { listSkills, uniqueSkills, readAgents, readMemory } from './skills.js';
 import { memoryForPrompt } from './memory-limits.js';
 import { modePrompt } from './permissions.js';
@@ -38,10 +31,9 @@ import { NO_TRACER } from './tracer.js';
 import { createSecretFilter } from './secret-filter.js';
 import { safeSlice } from './text-safe.js';
 import { withTextSafety } from './safe-client.js';
-import { projectPrompt, connectorAllowed } from './projects.js';
+import { projectPrompt } from './projects.js';
 import { effectiveSandbox } from './shell-sandbox.js';
 import { isDataTool, wrapData, DATA_RULE } from './injection.js';
-import { toolEntry } from './tool-runner.js';
 import os from 'node:os';
 import { isImageRejected } from './vision.js';
 import { addUsage } from './usage.js';
@@ -465,8 +457,6 @@ async function runAgentInner({
   // Выключается settings.textToolProtocol = false — тогда агент только отвечает текстом.
   const textToolsAllowed = settings.textToolProtocol !== false;
   let textTools = !caps.tools && textToolsAllowed;
-  // Отложенные инструменты (CC1.12): какие схемы MCP/плагинов модель уже подгрузила.
-  const loadedTools = new Set();
   // Комбинированный режим (CC13.5): основная модель, пока «План» думает другой.
   let onPlanner = false;
   let baseRoute = null;
@@ -479,7 +469,6 @@ async function runAgentInner({
   let runUsage = null;
   // Навыки пакетов (ADR 0037) — вместе с проектными и глобальными.
   const skills = uniqueSkills(listSkills(projectDir, { includeProject: trusted, extraDirs: skillDirs }));
-  const repoTools = settings.repowise?.enabled ? repowiseTools : [];
 
   // Режим и правила читаются на каждый вызов: переключение в интерфейсе
   // действует сразу, в том числе на список инструментов следующей итерации.
@@ -500,14 +489,6 @@ async function runAgentInner({
     getTaint: () => injection.taint,
   };
 
-  const builtin = [...fsTools, ...notebookTools, ...diagnosticsTools, ...documentTools, ...pdfTools, ...ocrTools, ...shellTools, ...backgroundTools, ...(settings.webTools === false ? [] : webTools), ...(settings.browser ? browserTools : []), ...skillTools, ...memoryTools, ...repoTools, ...interactiveTools, ...todoTools].map((t) =>
-    toolEntry(t.schema, { source: 'builtin', run: t.run, precheck: t.precheck, preview: t.preview, assess: t.assess }),
-  );
-  const builtinNames = new Set(builtin.map((t) => t.name));
-  const fromPlugins = pluginTools
-    // Плагин не может подменить встроенный инструмент: иначе он унаследует его класс.
-    .filter((t) => !builtinNames.has(t.schema?.function?.name))
-    .map((t) => toolEntry(t.schema, { source: 'plugin', kind: t.kind, run: t.run, precheck: t.precheck }));
   // Субагенты (agent-subagents.js): изменяемое состояние прогона — функциями.
   const { agentEntry, agentResultEntry, defOf } = createSubagentTools({
     settings, projectDir, attribution, approve, signal, mcp, pluginTools, permissionMode, policy, audit, trusted, checkpoint, hooks, clientFactory, contextWindow, skillDirs, extraDirs, kind, fallback, effort, tracer, runSpan, project, background, agentDefs, emit, subagent, touched,
@@ -520,31 +501,8 @@ async function runAgentInner({
     },
   });
 
-  const buildTools = (mode) => {
-    // Проект (CW1.5): только его коннекторы.
-    const fromMcp = mcp.toolSchemas().filter((schema) => connectorAllowed(project, schema.function.name)).map((schema) =>
-      toolEntry(schema, {
-        source: 'mcp',
-        annotations: schema.annotations,
-        run: (ctx, args) => mcp.call(schema.function.name, args, ctx?.signal),
-      }),
-    );
-    // Субагент (CC8): только инструменты своего типа, без диалога и вложенных субагентов.
-    const allowedForSub = (t) =>
-      !NEVER_FOR_SUBAGENT.has(t.name) && (!subagent?.def?.tools || subagent.def.tools.includes(t.name) || (t.source === 'mcp' && subagent.def.tools.includes('mcp')));
-    const extra = !subagent && agentEntry ? [agentEntry, ...(agentResultEntry ? [agentResultEntry] : [])] : [];
-    const all = [...builtin, ...fromPlugins, ...fromMcp, ...extra].filter((t) => {
-      if (subagent && !allowedForSub(t)) return false;
-      // «Задача» (CW1.1): инструменты про код и репозиторий не нужны.
-      if (kind === 'task' && CODE_ONLY_TOOLS.has(t.name)) return false;
-      // exit_plan нужен только в «Плане»; спросить пользователя в «Только разрешённое» некого.
-      if (t.name === 'exit_plan') return mode === 'plan';
-      if (t.name === 'ask_user') return mode !== 'dontAsk' && typeof ask === 'function';
-      return true;
-    });
-    // В «Плане» модель видит только чтение: ей незачем пытаться писать.
-    return mode === 'plan' ? all.filter((t) => t.cls === 'read') : all;
-  };
+  // Инструменты прогона и шага (agent-toolset.js).
+  const toolset = createToolset({ settings, pluginTools, mcp, project, subagent, kind, ask, agentEntry, agentResultEntry });
 
   // Полная история сохраняется в сессию; обрезается только копия для запроса.
   let history = [...messages];
@@ -606,22 +564,7 @@ async function runAgentInner({
       useResponses = caps.transport === 'responses';
       useImages = caps.vision;
     }
-    const allTools = buildTools(mode);
-    // Много MCP и плагинов (CC1.12): их схемы — по запросу через tool_search.
-    const { exposed, deferred } = splitTools(allTools, loadedTools, { over: settings.deferToolsOver ?? undefined });
-    const searchEntry = deferred.length
-      ? toolEntry(TOOL_SEARCH_SCHEMA, {
-          source: 'builtin',
-          run: (_ctx, a) => {
-            const found = searchTools(deferred, a?.query);
-            if (!found.length) return `Ничего не найдено по «${a?.query || ''}». Посмотри список «Инструменты по запросу» в системном промпте.`;
-            for (const t of found) loadedTools.add(t.name);
-            return `Загружено: ${found.map((t) => t.name).join(', ')}. Их можно вызывать со следующего шага.\n\n${found.map((t) => `${t.name}: ${t.schema.function.description || ''}\nПараметры: ${JSON.stringify(t.schema.function.parameters || {})}`).join('\n\n')}`;
-          },
-        })
-      : null;
-    // tools — что видит модель; allTools — что можно выполнить (вызов неподгруженного тоже сработает).
-    const tools = searchEntry ? [...exposed, searchEntry] : exposed;
+    const { allTools, tools, deferred } = toolset.forStep(mode);
     // Оболочка команд агента (F26, ADR 0096) — из настроек на каждый прогон.
     setShellPreference(settings.shell);
     const system =
