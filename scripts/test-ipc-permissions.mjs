@@ -28,7 +28,7 @@ const handlerFiles = [path.join(root, 'electron', 'main.js'), ...(fs.existsSync(
 const main = handlerFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
 const preload = fs.readFileSync(path.join(root, 'electron', 'preload.cjs'), 'utf8');
 
-const handled = new Set([...main.matchAll(/(?:ipcMain|ipc)\.handle\('([^']+)'/g)].map((m) => m[1]));
+const handled = new Set([...main.matchAll(/(?:ipcMain\.handle|(?<![\w.])handle)\('([^']+)'/g)].map((m) => m[1]));
 const invoked = new Set([...preload.matchAll(/invoke\('([^']+)'/g)].map((m) => m[1]));
 const matrix = new Set(Object.keys(IPC_PERMISSIONS));
 
@@ -75,11 +75,11 @@ check('неизвестный канал → admin', permissionOf('nope:x') === 
 console.log('\n[3] Обработчики self действительно проверяют роль');
 // Тело обработчика — до следующего handle; в main.js это ipcMain.handle, в доменах — ipc.handle.
 const body = (channel) => {
-  const re = new RegExp(`(?:ipcMain|ipc)\\.handle\\('${channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`);
+  const re = new RegExp(`(?:ipcMain\\.handle|(?<![\\w.])handle)\\('${channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`);
   const m = re.exec(main);
   if (!m) return '';
   const rest = main.slice(m.index + 10);
-  const next = rest.search(/(?:ipcMain|ipc)\.handle\(/);
+  const next = rest.search(/(?:ipcMain\.handle|(?<![\w.])handle)\(/);
   return main.slice(m.index, next === -1 ? undefined : m.index + 10 + next);
 };
 for (const [channel, value] of Object.entries(IPC_PERMISSIONS)) {

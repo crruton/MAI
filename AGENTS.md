@@ -68,8 +68,10 @@
 - Работай только внутри папки проекта. Не читай и не меняй чужие песочницы.
 - Не коммить секреты: `.env`, `*.key`, `settings.json`, `sessions.json`,
   `mai-api-key.txt`, токены Keycloak/Multica.
-- Новые IPC-каналы добавляй в `electron/preload.cjs`, `electron/main.js` и
-  документируй в `docs/ARCHITECTURE.md`.
+- Новые IPC-каналы: обработчик — в модуль домена `electron/ipc/<домен>.js` (ADR 0142), метод —
+  в `electron/preload.cjs`, роль — в `electron/lib/ipc-permissions.js`, схема — в
+  `electron/lib/ipc-schemas.js`; документируй в `docs/ARCHITECTURE.md`. Рассинхрон ловит
+  `npm test` (`test-ipc-permissions`, `test-ipc-domains`).
 - Для опасных операций (запись, shell, docker, git push) проверяй роль
   `requireAdmin()` в main-процессе, а не только в UI.
 - Интеграции с внешними сервисами должны деградировать: таймаут, понятная
