@@ -370,7 +370,7 @@
 
 | ID | Задача | P | Дн | Критерий приёмки | Зав. |
 |---|---|---|---|---|---|
-| R0.1 | Покрытие `npm test`: V8 coverage → lcov, отчёт в CI-артефакте, ADR на инструмент | P1 | 1 | есть % покрытия `agent.js`, `main.js`, `renderer/app.js` | — |
+| R0.1 ✓ | **02.12.2026: `npm run coverage` (c8 12.0.0, ADR 0141) — 45% строк, `main.js` и renderer 0% (их тесты в Electron); `scripts/code-health.mjs` — метрика цели.** Покрытие `npm test`: V8 coverage → lcov, отчёт в CI-артефакте, ADR на инструмент | P1 | 1 | есть % покрытия `agent.js`, `main.js`, `renderer/app.js` | — |
 | R0.2 | Базовая линия repowise в `docs/CODE-HEALTH.md`; `repowise health check` по изменённым файлам — вручную перед PR этапов R2–R4 | P2 | 0.5 | нет новых critical в изменённых файлах | — |
 | R0.3 | Характеризующие тесты: цикл агента (chat/responses, инструменты, текстовый протокол, компакция), реестр IPC (каждый канал есть в схеме, main и preload), `openSettings` | P1 | 3 | тесты зелёные до и после R2–R4 | R0.1 |
 | R1.1 | Одна таблица классов инструментов: `BUILTIN` в `policy.js`; списки `permissions.js`, `agent-defs.js`, `agent.js`, `injection.js` выводятся из неё; убрать `decide()`, `hiddenToolsForMode()` | P1 | 1 | одно место добавления инструмента; тест на совпадение классов | — |

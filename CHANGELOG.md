@@ -10,6 +10,9 @@
 
 ### Added
 
+- `npm run coverage` (c8 12.0.0, ADR 0141): покрытие `npm test` в `coverage/lcov.info` — 45% строк;
+  `scripts/code-health.mjs` — метрика здоровья кода поверх `repowise health` (цель ≥ 8 по форме
+  кода, без вендорного кода и истории правок). Изменение OpenSpec `code-health-refactor`.
 - Отчёт о состоянии кода и план рефакторинга `docs/CODE-HEALTH.md` (repowise: сложность, скрытая
   связность, дубли, мёртвый код, расхождения документации, синхронный I/O); эпик R в бэклоге.
 - MAI Ship: токен бота в `MAI_SHIP_GITLAB_TOKEN`, если `GITLAB_TOKEN` проекта уже занят (переменная

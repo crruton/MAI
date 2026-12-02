@@ -152,5 +152,15 @@ repowise считает, что тесты достают 9 из 343 файло�
 функций с CCN > 50 вне вендорного кода, у `agent.js`, `main.js`, `renderer/app.js` есть замер
 покрытия.
 
+## Прогресс
+
+Цель ADR 0141 — форма кода по объёму, без вендорного кода и без истории правок, ≥ 8. Пересчёт:
+`npm run coverage`, `repowise coverage add coverage/lcov.info`,
+`repowise health --recompute --format json > health.json`, `node scripts/code-health.mjs health.json`.
+
+| Дата | Этап | Цель (форма) | repowise (с историей) | Файлов < 6 | Функций CCN > 30 | Покрытие строк |
+|---|---|---|---|---|---|---|
+| 02.12.2026 | база, R0.1 | 5.67 | 4.41 | 59 | 45 | 45% |
+
 **Как перепроверить:** `repowise update` после слияния, затем `repowise health --format md` и
 `repowise dead-code`; индекс лежит в `.repowise/` (вне git).
