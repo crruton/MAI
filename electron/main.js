@@ -33,11 +33,10 @@ import { wrapData } from './lib/injection.js';
 import { createNotifier } from './lib/notify.js';
 import { currentBranch } from './lib/git-guard.js';
 import { listSkills, teamAgentsFile, installBundledSkills } from './lib/skills.js';
-import { readMemoryState, saveMemory, saveMemoryFile, memoryVersion, restoreMemory } from './lib/memory.js';
 import { McpManager } from './lib/mcp.js';
 import { loadPlugins } from './lib/plugins.js';
 import { disposePluginHosts, retirePluginHosts } from './lib/plugin-host.js';
-import { listArtifacts, readArtifact, writeArtifact, artifactHistory, readVersion, restoreArtifact, deleteArtifact, diffArtifact, importExisting, searchArtifacts, exportArtifact, stats as artifactStats, artifactsRoot } from './lib/artifacts.js';
+import { readArtifact, writeArtifact, artifactsRoot } from './lib/artifacts.js';
 import { loadBoards, saveBoards, saveBoardSection, generateViews, saveBaseline, scanQuality, correctionPrompt, recordCorrection, updateCorrection } from './lib/boards.js';
 import { createPlantuml } from './lib/plantuml.js';
 import { gitStatus, gitDiff, gitHead } from './lib/git.js';
@@ -64,6 +63,7 @@ import { createAppContext } from './app-context.js';
 import { register as registerDocs } from './ipc/docs.js';
 import { register as registerOcr } from './ipc/ocr.js';
 import { register as registerTrash } from './ipc/trash.js';
+import { register as registerKnowledge } from './ipc/knowledge.js';
 import { register as registerSettings } from './ipc/settings.js';
 import { register as registerDevops } from './ipc/devops.js';
 import { register as registerIntegrations } from './ipc/integrations.js';
@@ -79,7 +79,6 @@ import { isCliInvocation, parseCliArgs, CLI_HELP, streamLine, resultObject } fro
 import { isSelfCheck, selfCheckOut, runSelfCheck } from './lib/self-check.js';
 import { applySystemCa } from './lib/system-ca.js';
 import { BUILTIN_COMMANDS, listCustomCommands, expandTemplate, searchFiles, resolveMentions, promptArgs, resolveResourceMentions } from './lib/commands.js';
-import { buildExport, fileNameFor, chatToMarkdown, FORMATS } from './lib/export/index.js';
 // Node внутри Electron не доверяет корпоративным корневым сертификатам Windows,
 // и запросы к api-ai.mai.ru падают с «unable to get local issuer certificate».
 // Системные корни подключаются прямо в процессе (ADR 0095): NODE_OPTIONS в
@@ -2248,173 +2247,12 @@ ipcMain.handle('chat:approval', (event, payload = {}) => {
   return true;
 });
 
-// ---------- память ----------
-
-ipcMain.handle('memory:read', (_e, projectDir) => readMemoryState(projectDir));
-ipcMain.handle('memory:write', (_e, { file, content, projectDir }) => {
-  requireRole('developer');
-  return saveMemoryFile(projectOf({ projectDir }), file, content);
-});
-
-/** Быстрая запись `# текст` из поля ввода (CC4.3): строка в конец памяти, без дублей. */
-ipcMain.handle('memory:append', (_e, payload = {}) => {
-  const projectDir = projectOf(payload);
-  const scope = payload.scope === 'global' ? 'global' : 'project';
-  const text = String(payload.text || '').trim().slice(0, 4000);
-  if (!text) return { ok: false, error: 'Пустая запись' };
-  const state = readMemoryState(projectDir);
-  const current = String(state[scope] || '');
-  const line = text.startsWith('- ') ? text : `- ${text}`;
-  if (current.includes(text)) return { ok: true, changed: false, scope };
-  const separator = current.trim() ? (current.endsWith('\n') ? '' : '\n') : '';
-  const result = saveMemory(projectDir, { scope, content: `${current}${separator}${line}\n`, note: 'запись из поля ввода (#)' });
-  return { ok: true, changed: true, scope, version: result.version };
-});
-
-ipcMain.handle('memory:save', (_e, payload) => {
-  requireRole('developer');
-  return saveMemory(projectOf(payload), { scope: payload.scope, content: payload.content, note: payload.note });
-});
-
-ipcMain.handle('memory:version', (_e, payload) =>
-  memoryVersion(projectOf(payload), payload.scope, payload.version),
-);
-
-ipcMain.handle('memory:restore', (_e, payload) => {
-  requireRole('developer');
-  return restoreMemory(projectOf(payload), payload.scope, payload.version);
-});
-
 /** Workspace и проект Multica для папки: личное → проект (git) → настройки MAI (E2.3, ADR 0112). */
 function multicaTarget(projectDir) {
   const dir = projectDir || loadSettings().projectDir;
   const user = { workspaceId: loadSettings().multica?.workspaceId || teamProfile().multica.workspaceId || '' };
   return multica.resolveTarget({ projectDir: dir, trusted: Boolean(dir) && isTrusted(dir), user });
 }
-// ---------- артефакты ----------
-
-ipcMain.handle('artifacts:list', (_e, payload) =>
-  listArtifacts(projectOf(payload), { kind: payload?.kind || '', query: payload?.query || '' }),
-);
-
-ipcMain.handle('artifacts:get', (_e, payload) => readArtifact(projectOf(payload), payload.id));
-
-ipcMain.handle('artifacts:save', (_e, payload) => {
-  requireRole('developer');
-  const projectDir = projectOf(payload);
-  const artifact = writeArtifact(projectDir, payload.artifact || {});
-  return { ok: true, artifact, stats: artifactStats(projectDir) };
-});
-
-ipcMain.handle('artifacts:history', (_e, payload) => artifactHistory(projectOf(payload), payload.id));
-
-ipcMain.handle('artifacts:version', (_e, payload) =>
-  readVersion(projectOf(payload), payload.id, payload.version),
-);
-
-ipcMain.handle('artifacts:restore', (_e, payload) => {
-  requireRole('developer');
-  return restoreArtifact(projectOf(payload), payload.id, payload.version);
-});
-
-ipcMain.handle('artifacts:delete', (_e, payload) => {
-  requireRole('developer');
-  return deleteArtifact(projectOf(payload), payload.id);
-});
-
-ipcMain.handle('artifacts:diff', (_e, payload) =>
-  diffArtifact(projectOf(payload), payload.id, payload.from, payload.to),
-);
-
-ipcMain.handle('artifacts:search', (_e, payload) =>
-  searchArtifacts(projectOf(payload), payload.query || ''),
-);
-
-ipcMain.handle('artifacts:import', (_e, payload) => {
-  requireRole('developer');
-  return importExisting(projectOf(payload));
-});
-
-ipcMain.handle('artifacts:stats', (_e, payload) => artifactStats(projectOf(payload)));
-
-ipcMain.handle('artifacts:openFolder', async (_e, payload) => {
-  const dir = artifactsRoot(projectOf(payload));
-  fs.mkdirSync(dir, { recursive: true });
-  await shell.openPath(dir);
-  return dir;
-});
-
-ipcMain.handle('artifacts:export', async (event, payload) => {
-  const projectDir = projectOf(payload);
-  const artifact = readArtifact(projectDir, payload.id);
-  const ext = artifact.kind === 'openapi' ? 'json' : artifact.kind === 'plugin' ? 'js' : artifact.kind === 'diagram' ? 'puml' : 'md';
-  const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
-    defaultPath: path.join(projectDir, `${artifact.slug}.${ext}`),
-    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
-  });
-  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-  exportArtifact(projectDir, payload.id, result.filePath);
-  return { ok: true, file: result.filePath };
-});
-
-/**
- * Экспорт ответа агента в файл: md, txt, docx, xlsx.
- *
- * Сборка содержимого — в `electron/lib/export`, здесь только диалог сохранения
- * и запись. Форматы не требуют сети и внешних библиотек. См. ADR 0025.
- */
-async function saveExport(event, markdown, format, title) {
-  const key = String(format || 'md').toLowerCase();
-  if (!FORMATS[key]) {
-    return { ok: false, error: `Неизвестный формат: ${format}. Доступны: ${Object.keys(FORMATS).join(', ')}` };
-  }
-  const text = String(markdown || '');
-  if (!text.trim()) return { ok: false, error: 'Нечего сохранять: ответ пуст' };
-
-  let built;
-  try {
-    built = buildExport(text, key, { title });
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
-
-  const window = BrowserWindow.fromWebContents(event.sender);
-  const { canceled, filePath } = await dialog.showSaveDialog(window, {
-    title: 'Скачать ответ',
-    defaultPath: path.join(app.getPath('downloads'), fileNameFor(text, built.ext)),
-    filters: [{ name: FORMATS[key].name, extensions: [built.ext] }],
-  });
-  if (canceled || !filePath) return { ok: false, canceled: true };
-
-  try {
-    fs.writeFileSync(filePath, built.data);
-  } catch (err) {
-    return { ok: false, error: `Не удалось записать файл: ${err.message}` };
-  }
-  return { ok: true, file: filePath, format: key };
-}
-
-ipcMain.handle('export:message', async (event, payload) =>
-  saveExport(event, payload?.markdown, payload?.format, payload?.title),
-);
-
-ipcMain.handle('export:chat', async (event, payload) => {
-  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
-  const markdown = chatToMarkdown(messages, { title: payload?.title });
-  return saveExport(event, markdown, payload?.format, payload?.title);
-});
-
-ipcMain.handle('artifacts:applyToFile', (_e, payload) => {
-  requireRole('developer');
-  const projectDir = projectOf(payload);
-  const artifact = readArtifact(projectDir, payload.id);
-  const target = artifact.meta?.file;
-  if (!target) return { ok: false, error: 'У артефакта нет привязанного файла' };
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, artifact.content, 'utf8');
-  return { ok: true, file: target };
-});
-
 // ---------- доски ----------
 
 ipcMain.handle('boards:open', (_e, payload) => openBoardWindow(payload?.board || 'delivery', payload?.focus || ''));
@@ -3021,6 +2859,6 @@ ipcMain.handle('app:focusMain', () => {
 
 // Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
 const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces, managedHooks, loadPluginsFor, projectTrust, projectStore, scheduleStore, scheduledRunning, runScheduled, notify, projectOf, managed, mcpSources, needTrust, projectMcpConfig, teamProfile, multicaTarget, applyTheme, refreshTeamProfile });
-for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions, registerProjects, registerSchedule, registerIntegrations, registerDevops, registerSettings]) register(ipcMain, ipcContext);
+for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions, registerProjects, registerSchedule, registerIntegrations, registerDevops, registerSettings, registerKnowledge]) register(ipcMain, ipcContext);
 // Службы обслуживания запускаются при старте (app.whenReady): к этому моменту main.js выполнен.
 const maintenance = registerMaintenance(ipcMain, ipcContext);
