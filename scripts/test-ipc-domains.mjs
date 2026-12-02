@@ -58,7 +58,16 @@ for (const file of files) {
   check(path.relative(root, file).split(path.sep).join('/'), missing.length === 0, missing.join(', '));
 }
 
-console.log('\n[2] разбор');
+console.log('\n[2] поля контекста: всё, что домен берёт из ctx, main.js передаёт в createAppContext');
+const mainSource = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
+const given = new Set((mainSource.match(/createAppContext\(\{([^}]+)\}\)/)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean));
+for (const file of files.filter((f) => f.includes(`${path.sep}ipc${path.sep}`))) {
+  const taken = (fs.readFileSync(file, 'utf8').match(/const \{([^}]+)\} = ctx;/)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const lost = taken.filter((k) => !given.has(k));
+  check(`${path.basename(file)}: ${taken.length} полей`, lost.length === 0, `нет в createAppContext: ${lost.join(', ')}`);
+}
+
+console.log('\n[3] разбор');
 check('export { a as b } — экспортируется b', exportedNames('export { a as b };').has('b'));
 check('import { a as b } — ищется a', namedImports("import { a as b } from './x.js';")[0].name === 'a');
 

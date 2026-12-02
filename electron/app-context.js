@@ -21,12 +21,18 @@
  * @property {(task: object, opts?: object) => Promise<object>} runScheduled — запуск плановой задачи
  * @property {(kind: string, msg: object) => Promise<void>} notify — уведомления (CW5.4, ADR 0081)
  * @property {(payload: object) => string} projectOf — папка проекта из запроса окна
+ * @property {() => object} managed — управляемые настройки организации
+ * @property {(projectDir: string) => object[]} mcpSources — источники MCP-серверов папки
+ * @property {(projectDir: string) => void} needTrust — исключение, если папка не доверена
+ * @property {(projectDir: string, file?: string) => object} projectMcpConfig — MCP проекта
+ * @property {() => object} teamProfile — профиль команды (E2.2, ADR 0118)
+ * @property {(projectDir?: string) => object} multicaTarget — workspace и проект Multica (E2.3)
  */
 
-const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces', 'managedHooks', 'loadPluginsFor', 'projectTrust', 'projectStore', 'scheduleStore', 'scheduledRunning', 'runScheduled', 'notify', 'projectOf'];
+// Состав полей проверяет scripts/test-ipc-domains.mjs: всё, что домен берёт из ctx, передаётся сюда.
 
 /** @returns {AppContext} */
 export function createAppContext(parts) {
-  for (const key of REQUIRED) if (!parts?.[key]) throw new Error(`app-context: нужен ${key}`);
+  for (const [key, value] of Object.entries(parts || {})) if (value === undefined) throw new Error(`app-context: нет значения ${key}`);
   return Object.freeze({ ...parts });
 }
