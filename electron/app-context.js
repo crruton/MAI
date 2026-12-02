@@ -16,9 +16,14 @@
  * @property {(projectDir: string) => Promise<object>} loadPluginsFor — плагины папки (ADR 0030)
  * @property {(projectDir: string) => object} projectTrust — состояние доверия папки (ADR 0028)
  * @property {() => object} projectStore — хранилище проектов (CW1.5, ADR 0065)
+ * @property {() => object} scheduleStore — хранилище плановых задач (CW5.1, ADR 0050)
+ * @property {Set<string>} scheduledRunning — id плановых задач, которые идут сейчас
+ * @property {(task: object, opts?: object) => Promise<object>} runScheduled — запуск плановой задачи
+ * @property {(kind: string, msg: object) => Promise<void>} notify — уведомления (CW5.4, ADR 0081)
+ * @property {(payload: object) => string} projectOf — папка проекта из запроса окна
  */
 
-const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces', 'managedHooks', 'loadPluginsFor', 'projectTrust', 'projectStore'];
+const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces', 'managedHooks', 'loadPluginsFor', 'projectTrust', 'projectStore', 'scheduleStore', 'scheduledRunning', 'runScheduled', 'notify', 'projectOf'];
 
 /** @returns {AppContext} */
 export function createAppContext(parts) {
