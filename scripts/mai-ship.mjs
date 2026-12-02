@@ -16,6 +16,7 @@
  * В CI проект и MR берутся из CI_PROJECT_ID и CI_MERGE_REQUEST_IID, адрес — из CI_SERVER_URL.
  * Переменные:
  *   GITLAB_TOKEN             токен бот-учётки mai-ship-approver (право апрува, без push)
+ *   MAI_SHIP_GITLAB_TOKEN    то же, если GITLAB_TOKEN проекта занят другим; важнее GITLAB_TOKEN
  *   SHIP_APPROVER_BASE_URL   OpenAI-совместимый шлюз для классификаторов
  *   SHIP_APPROVER_API_KEY    ключ шлюза
  *   SHIP_REVIEWER_BASE_URL   шлюз модели ревьюера (providers.reviewer), SHIP_REVIEWER_API_KEY — ключ
@@ -46,6 +47,9 @@ const option = (name) => {
   return i >= 0 ? args[i + 1] || '' : '';
 };
 const env = process.env;
+// Свой токен Ship, если у проекта уже есть GITLAB_TOKEN для других задач: переменная проекта
+// важнее переменных .gitlab-ci.yml, поэтому переопределить GITLAB_TOKEN в джобе нельзя.
+if (env.MAI_SHIP_GITLAB_TOKEN) env.GITLAB_TOKEN = env.MAI_SHIP_GITLAB_TOKEN;
 // Спаны CLI — отдельный сервис в Tempo (E3.G3); задан явно — не трогаем.
 env.OTEL_SERVICE_NAME ||= 'mai-ship';
 const telemetry = await import('../electron/lib/telemetry.js');
