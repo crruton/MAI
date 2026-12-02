@@ -14,6 +14,9 @@ import { isDataTool, detectInjection } from './injection.js';
 import { classifyTool } from './policy.js';
 import { isImageFile } from './vision.js';
 import { parseArgs } from './agent.js';
+import { normalizeRoots } from './workroots.js';
+import { effectiveSandbox } from './shell-sandbox.js';
+import { ocrImage } from './ocr.js';
 
 /** Выполнить вызов. @returns {Promise<{ call: object, args: object, outcome: object }>} */
 export async function executeCall(call, env) {
@@ -144,4 +147,44 @@ export function recordResult(item, env) {
       ...(images ? { images } : {}),
     });
     snapshot();
+}
+
+/**
+ * Контекст вызова инструментов на шаге: рабочие папки, вывод, отметки чтения, песочница, OCR,
+ * поиск и т. п. (вынесено из runAgentInner). `vision` — функция: модель может перестать принимать картинки.
+ */
+export function createToolContext({ projectDir, attribution, extraDirs, settings, readFiles, route, kind, project, trusted, ask, skillDirs }) {
+  return {
+    projectDir,
+    // Кто и какой моделью делает коммит (E2.7, ADR 0116).
+    attribution,
+    // Папка длинных выводов (CC1.13) — тоже рабочая: агент дочитывает её read_file/grep.
+    roots: normalizeRoots(projectDir, [...extraDirs, ...(settings.outputDir ? [{ dir: settings.outputDir, name: 'вывод' }] : [])]),
+    outputDir: settings.outputDir || null,
+    // Какие файлы агент прочитал в этом прогоне — правка вслепую запрещена (CC1.2).
+    readFiles,
+    // Видит ли модель картинки — read_file отвечает по-разному (CC1.3).
+    vision: () => route.useImages,
+    allowOutsideProject: settings.allowOutsideProject,
+    guardrails: settings.guardrails,
+    repowise: settings.repowise,
+    // Песочница с учётом вида чата и проекта (CW1.3).
+    shellSandbox: effectiveSandbox(settings.shellSandbox, { kind, project }),
+    trashDir: settings.trashDir,
+    // PDF из Markdown через Chromium (CW2.4) — функция из main.
+    renderPdf: settings.renderPdf,
+    renderPng: settings.renderPng,
+    browser: settings.browser || null,
+    // OCR (F19): тот же движок, что у кнопки вложения; настройки — из приложения.
+    ocr: settings.ocr?.enabled === false ? null : (filePath, opts = {}) => ocrImage({ filePath, ...opts, settings }),
+    previewDir: settings.previewDir,
+    // Защищённые ветки (CC11.6): по умолчанию main и master.
+    protectedBranches: Array.isArray(settings.protectedBranches) ? settings.protectedBranches : undefined,
+    // Поиск: провайдер и ключ из настроек (ADR 0056).
+    webConfig: settings.webSearch || {},
+    dockerAvailable: settings.dockerAvailable,
+    trusted,
+    ask,
+    skillDirs,
+  };
 }

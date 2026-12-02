@@ -43,7 +43,10 @@ export function namedImports(source) {
 }
 
 const ipcDir = path.join(root, 'electron', 'ipc');
-const files = [path.join(root, 'electron', 'main.js'), path.join(root, 'electron', 'app-context.js'), ...fs.readdirSync(ipcDir).filter((f) => f.endsWith('.js')).map((f) => path.join(ipcDir, f))];
+// Все модули main-процесса: перенос кода между ними (эпик R) ломает импорты, а Electron
+// показывает это модальным окном только при запуске.
+const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(m?js)$/.test(e.name) ? [path.join(dir, e.name)] : []));
+const files = walk(path.join(root, 'electron'));
 console.log(`[1] именованные импорты ${files.length} файлов существуют`);
 for (const file of files) {
   const missing = [];
