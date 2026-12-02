@@ -30,14 +30,12 @@ import { createBufferedTracer, localTraceKey, mrTraceIds } from './lib/ship/trac
 import { createProjectStore } from './lib/projects.js';
 import { renderPdf, renderPng } from './lib/pdf-render.js';
 import { createAgentBrowser } from './lib/browser-agent.js';
-import { listMarketplaces, refreshMarketplace, installFromMarketplace, normalizeMarketplace, catalogDir, CATALOG } from './lib/marketplace.js';
+import { catalogDir, CATALOG } from './lib/marketplace.js';
 import { readManaged, readProjectLevels, mergeLevels, updateLocalRules, projectSettingsFiles, updateLocalMcp } from './lib/settings-levels.js';
-import { listPackages, packageDirs, packageHooks, packageMcpServers, installPackage, uninstallPackage } from './lib/packages.js';
+import { listPackages, packageDirs, packageHooks, packageMcpServers } from './lib/packages.js';
 import { userLine } from './lib/attribution.js';
 import { profileSource, profileDir, refreshProfile, readProfile, mergeMarketplaces } from './lib/team-profile.js';
-import { listRoles, installRole } from './lib/roles.js';
-import { installRoleSkills, catalogRoles } from './lib/catalog-roles.js';
-import { skillConflicts, uniqueSkills } from './lib/skills.js';
+import { uniqueSkills } from './lib/skills.js';
 import { wrapData } from './lib/injection.js';
 import { localConnectors } from './lib/local-connectors.js';
 import { createNotifier } from './lib/notify.js';
@@ -103,6 +101,7 @@ import { createAppContext } from './app-context.js';
 import { register as registerDocs } from './ipc/docs.js';
 import { register as registerOcr } from './ipc/ocr.js';
 import { register as registerTrash } from './ipc/trash.js';
+import { register as registerPackages, ownMarketplaces } from './ipc/packages.js';
 import { isImageFile } from './lib/vision.js';
 import { acquireProject } from './lib/project-lock.js';
 import { isCliInvocation, parseCliArgs, CLI_HELP, streamLine, resultObject } from './lib/cli.js';
@@ -2418,109 +2417,6 @@ ipcMain.handle('checkpoints:rewind', (event, payload = {}) => {
   }
 });
 
-// ---------- пакеты плагинов (ADR 0037) ----------
-
-ipcMain.handle('packages:list', (_e, projectDir) => {
-  const settings = loadSettings();
-  const dir = projectDir || settings.projectDir;
-  return {
-    packages: listPackages(dir, dataDir(), { includeProject: isTrusted(dir), settings: settings.packages || {} }),
-    trusted: isTrusted(dir),
-    globalDir: path.join(dataDir(), 'packages'),
-  };
-});
-
-// Наборы по ролям и онбординг (CW6.1, CW6.2, ADR 0070).
-const rolesDir = () => path.join(app.getAppPath(), 'roles');
-ipcMain.handle('roles:list', () => {
-  const settings = loadSettings();
-  const installed = new Set(listPackages('', dataDir(), { includeProject: false }).map((p) => p.name));
-  return {
-    roles: listRoles(rolesDir()).map(({ dir: _dir, ...role }) => ({ ...role, installed: installed.has(role.package) })),
-    onboarding: settings.onboarding || null,
-  };
-});
-
-/**
- * Каталоги команды для навыков роли (E1.7, ADR 0115): подключённые в /packages, у которых
- * в индексе есть роли, и корень MAI, если приложение запущено из исходников.
- */
-function teamCatalogs() {
-  const own = path.join(__dirname, '..');
-  const list = marketplaces().filter((m) => Object.keys(catalogRoles(catalogDir(m, dataDir()))).length);
-  if (!list.length && fs.existsSync(path.join(own, CATALOG))) list.push({ name: 'mai-team', url: own });
-  return list;
-}
-
-ipcMain.handle('roles:install', async (_e, id) => {
-  try {
-    const { role, package: pkg } = installRole({ id, rolesDir: rolesDir(), dataDir: dataDir() });
-    // Набор включён, даже если раньше его выключали; роль запоминается.
-    const settings = loadSettings();
-    saveSettings({ packages: { ...(settings.packages || {}), [pkg.name]: { ...(settings.packages?.[pkg.name] || {}), enabled: true } }, onboarding: { ...(settings.onboarding || {}), role: role.id } });
-    audit({ at: new Date().toISOString(), tool: 'role:install', source: 'user', cls: 'external', subject: `${role.id} → ${pkg.name} ${role.version}`, decision: 'allow' });
-    // Навыки роли из каталога команды: новые ставятся, более новые версии обновляются.
-    const catalogSkills = { installed: [], updated: [], skipped: [], errors: [] };
-    for (const market of teamCatalogs()) {
-      const r = installRoleSkills({ market, role: role.id, dataDir: dataDir() });
-      for (const key of Object.keys(catalogSkills)) catalogSkills[key].push(...r[key]);
-    }
-    if (catalogSkills.installed.length || catalogSkills.updated.length) {
-      audit({ at: new Date().toISOString(), tool: 'role:catalog-skills', source: 'user', cls: 'external', subject: `${role.id}: +${catalogSkills.installed.join(',')} ↑${catalogSkills.updated.join(',')}`, decision: 'allow' });
-    }
-    const { dir: _dir, ...clean } = role;
-    return { ok: true, role: clean, package: { name: pkg.name, parts: pkg.parts }, catalogSkills, warnings: [...packageSkillWarnings(pkg.name), ...catalogSkills.errors] };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-/** Навыки только что установленного пакета против уже стоящих (CC10.5). */
-function packageSkillWarnings(pkgName) {
-  try {
-    const dir = loadSettings().projectDir;
-    const all = listSkills(dir, { includeProject: isTrusted(dir), extraDirs: packageDirs(packagesFor(dir), 'skills') });
-    const mine = all.filter((s) => s.scope === `package:${pkgName}`).map((s) => s.name);
-    return skillConflicts(all, mine, `package:${pkgName}`);
-  } catch {
-    return [];
-  }
-}
-
-/** Установка из папки или git-URL в глобальные пакеты. Код пакета исполняется — только admin. */
-ipcMain.handle('packages:install', async (_e, payload = {}) => {
-  try {
-    const pkg = installPackage({ from: payload.from, dataDir: dataDir(), replace: payload.replace === true });
-    retirePluginHosts();
-    await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
-    audit({ at: new Date().toISOString(), tool: 'package:install', source: 'user', cls: 'external', subject: `${pkg.name} ← ${String(payload.from).slice(0, 300)}`, decision: 'allow' });
-    return { ok: true, package: pkg, warnings: packageSkillWarnings(pkg.name) };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-ipcMain.handle('packages:uninstall', async (_e, name) => {
-  try {
-    uninstallPackage({ name, dataDir: dataDir() });
-    retirePluginHosts();
-    await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-ipcMain.handle('packages:toggle', async (_e, payload = {}) => {
-  const settings = loadSettings();
-  const packages = { ...(settings.packages || {}) };
-  packages[String(payload.name)] = { ...(packages[payload.name] || {}), enabled: payload.enabled === true };
-  saveSettings({ packages });
-  retirePluginHosts();
-  await mcp.sync(mcpConfigs(settings.projectDir)).catch(() => {});
-  return { ok: true };
-});
-
 /* ---------- проекты (CW1.5, ADR 0065) ---------- */
 
 let projectStoreInstance = null;
@@ -2655,76 +2551,12 @@ ipcMain.handle('results:show', (_e, payload = {}) => {
   }
 });
 
-/* ---------- маркетплейс пакетов (CC10.2, ADR 0042) ---------- */
-
-/** Каталоги, подключённые пользователем: их меняют marketplace:add и marketplace:remove. */
-function ownMarketplaces() {
-  const list = loadSettings().marketplaces;
-  return Array.isArray(list) ? list.filter((m) => m && m.name && m.url) : [];
-}
+/* ---------- маркетплейс пакетов: обработчики — electron/ipc/packages.js (ADR 0142) ---------- */
 
 /** Каталоги с учётом профиля команды (ADR 0118): личный сильнее при совпадении имени. */
 function marketplaces() {
   return mergeMarketplaces(ownMarketplaces(), teamProfile().marketplaces);
 }
-
-function marketplaceView() {
-  const settings = loadSettings();
-  const installed = listPackages(settings.projectDir, dataDir(), { includeProject: false, settings: settings.packages || {} });
-  return { marketplaces: listMarketplaces(marketplaces(), dataDir(), installed) };
-}
-
-ipcMain.handle('marketplace:list', () => marketplaceView());
-
-ipcMain.handle('marketplace:add', (_e, payload = {}) => {
-  try {
-    const market = normalizeMarketplace(payload);
-    const list = ownMarketplaces().filter((m) => m.name !== market.name);
-    refreshMarketplace(market, dataDir());
-    saveSettings({ marketplaces: [...list, market] });
-    audit({ at: new Date().toISOString(), tool: 'marketplace:add', source: 'user', cls: 'external', subject: `${market.name} ← ${market.url.slice(0, 300)}`, decision: 'allow' });
-    return { ok: true, ...marketplaceView() };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-ipcMain.handle('marketplace:remove', (_e, name) => {
-  saveSettings({ marketplaces: ownMarketplaces().filter((m) => m.name !== name) });
-  removeTree(path.join(dataDir(), 'marketplaces', String(name).replace(/[^a-z0-9._-]/gi, '')));
-  return { ok: true, ...marketplaceView() };
-});
-
-ipcMain.handle('marketplace:refresh', () => {
-  const errors = [];
-  for (const market of marketplaces()) {
-    try {
-      refreshMarketplace(market, dataDir());
-    } catch (err) {
-      errors.push(err?.message || String(err));
-    }
-  }
-  return { ok: !errors.length, errors, ...marketplaceView() };
-});
-
-/** Установка и обновление из каталога. Пакет — исполняемый код: только admin, в журнал. */
-ipcMain.handle('marketplace:install', async (_e, payload = {}) => {
-  try {
-    const market = marketplaces().find((m) => m.name === payload.marketplace);
-    if (!market) throw new Error(`Каталог «${payload.marketplace}» не подключён`);
-    const { package: pkg, origin } = installFromMarketplace({ market, name: String(payload.name || ''), dataDir: dataDir(), replace: payload.replace === true });
-    const settings = loadSettings();
-    const packages = { ...(settings.packages || {}) };
-    packages[pkg.name] = { ...(packages[pkg.name] || {}), origin };
-    saveSettings({ packages });
-    retirePluginHosts();
-    await mcp.sync(mcpConfigs(settings.projectDir)).catch(() => {});
-    audit({ at: new Date().toISOString(), tool: 'package:install', source: 'user', cls: 'external', subject: `${pkg.name} ${pkg.version} ← каталог ${market.name}`, decision: 'allow' });
-    return { ok: true, package: pkg, warnings: packageSkillWarnings(pkg.name), ...marketplaceView() };
-  } catch (err) {
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
 
 /** Типы субагентов для `/agents` (CC8.2). */
 ipcMain.handle('agents:defs', (_e, projectDir) => {
@@ -4267,5 +4099,5 @@ ipcMain.handle('app:focusMain', () => {
 });
 
 // Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
-const ipcContext = createAppContext({ audit });
-for (const register of [registerDocs, registerOcr, registerTrash]) register(ipcMain, ipcContext);
+const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces });
+for (const register of [registerDocs, registerOcr, registerTrash, registerPackages]) register(ipcMain, ipcContext);

@@ -7,10 +7,17 @@
  *
  * @typedef {object} AppContext
  * @property {(record: object) => void} audit — запись в журнал аудита (ADR 0027)
+ * @property {(projectDir: string) => boolean} isTrusted — доверена ли папка проекта (ADR 0028)
+ * @property {(projectDir: string) => object[]} packagesFor — включённые пакеты для папки
+ * @property {object} mcp — менеджер MCP-серверов (McpManager)
+ * @property {(projectDir: string) => object} mcpConfigs — конфигурации MCP для папки
+ * @property {() => object[]} marketplaces — каталоги пакетов с учётом профиля команды (ADR 0118)
  */
 
+const REQUIRED = ['audit', 'isTrusted', 'packagesFor', 'mcp', 'mcpConfigs', 'marketplaces'];
+
 /** @returns {AppContext} */
-export function createAppContext({ audit }) {
-  if (typeof audit !== 'function') throw new Error('app-context: нужен audit');
-  return { audit };
+export function createAppContext(parts) {
+  for (const key of REQUIRED) if (!parts?.[key]) throw new Error(`app-context: нужен ${key}`);
+  return Object.freeze({ ...parts });
 }
