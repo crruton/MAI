@@ -65,9 +65,14 @@ PR через `gh`) с описанием по навыку `to-mr`. Draft не 
 
 1. Положите в `main` проекта `.mai-code/ship.yaml` и `.mai-code/approval-policy.yaml`. Примеры —
    `openspec/changes/mai-ship-gitlab/examples/`. Начинайте с `mode: observe`.
-2. Заведите бот-учётку `mai-ship-approver`: право апрува, без push.
-3. Переменные CI/CD (protected + masked): `GITLAB_TOKEN` (токен бота), `SHIP_APPROVER_BASE_URL`,
-   `SHIP_APPROVER_API_KEY` (OpenAI-совместимый шлюз модели approver'а).
+2. Заведите бот-учётку `mai-ship-approver`: право апрува, без push. Проще — токен проекта
+   (Settings → Access tokens, scope `api`): GitLab сам создаёт бота `project_<id>_bot_…`; для
+   observe хватит роли Reporter (комментарии и метки), для enforce нужна Developer (апрув).
+   Логин бота — в `MAI_SHIP_BOT_USERNAME`, иначе отчёт не узнает его комментарии.
+3. Переменные CI/CD (masked; **не** protected — иначе их не видят MR-pipeline из незащищённых
+   веток): `GITLAB_TOKEN` (токен бота), `SHIP_APPROVER_BASE_URL`,
+   `SHIP_APPROVER_API_KEY` (OpenAI-совместимый шлюз модели approver'а). Если `GITLAB_TOKEN` у
+   проекта уже занят, токен бота — в `MAI_SHIP_GITLAB_TOKEN`: он важнее `GITLAB_TOKEN`.
 4. В `.gitlab-ci.yml`:
 
    ```yaml

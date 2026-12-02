@@ -36,8 +36,8 @@ let r = run(['ship', '--help']);
 check('mai ship --help — без Electron, код 0', r.status === 0 && /mai ship <review\|approve\|steward\|report\|trace>/.test(r.stdout), r.stderr);
 r = run(['ship', 'deploy']);
 check('неизвестная роль — код 1 и понятная ошибка', r.status === 1 && /роль: review, approve, steward, report или trace/.test(r.stderr + r.stdout));
-r = run(['ship', 'review', '--mr', 'https://127.0.0.1:9/g/app/-/merge_requests/7', '--dry-run'], { GITLAB_TOKEN: 'x', GITLAB_URL: '', CI_SERVER_URL: '', CI_PROJECT_ID: '', CI_MERGE_REQUEST_IID: '' });
-check('--mr <ссылка>: идёт в GitLab из ссылки (а не «нужны --project и --mr»)', r.status === 1 && !/нужны --project/.test(r.stderr + r.stdout) && /fetch failed|ECONNREFUSED/.test(r.stderr + r.stdout), r.stderr + r.stdout);
+r = run(['ship', 'review', '--mr', 'https://127.0.0.1:9/g/app/-/merge_requests/7', '--dry-run'], { GITLAB_TOKEN: '', MAI_SHIP_GITLAB_TOKEN: 'x', GITLAB_URL: '', CI_SERVER_URL: '', CI_PROJECT_ID: '', CI_MERGE_REQUEST_IID: '' });
+check('--mr <ссылка>, токен из MAI_SHIP_GITLAB_TOKEN: идёт в GitLab из ссылки (а не «нужны --project и --mr» или «не задан токен»)', r.status === 1 && !/нужны --project/.test(r.stderr + r.stdout) && /fetch failed|ECONNREFUSED/.test(r.stderr + r.stdout), r.stderr + r.stdout);
 
 console.log('[3] CI-шаблон и образ');
 const ci = parseYaml(fs.readFileSync(path.join(root, 'ci', 'mai-ship.gitlab-ci.yml'), 'utf8'));

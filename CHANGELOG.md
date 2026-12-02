@@ -10,6 +10,9 @@
 
 ### Added
 
+- MAI Ship: токен бота в `MAI_SHIP_GITLAB_TOKEN`, если `GITLAB_TOKEN` проекта уже занят (переменная
+  проекта важнее переменных `.gitlab-ci.yml`). Бот — токен проекта. Переменные CI — masked, не
+  protected: иначе MR-pipeline из незащищённых веток их не видит (найдено при подключении пилота).
 - Навык каталога `marketplace-publish` (E4.6, роль developer): агент готовит `mai-app.yaml`,
   проверяет Dockerfile под требования витрины, подключает `ci/marketplace-publish.gitlab-ci.yml`
   и открывает MR; шаблоны манифеста и `include`, 3 сценария eval.
