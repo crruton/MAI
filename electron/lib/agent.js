@@ -1,12 +1,13 @@
 import path from 'node:path';
 import OpenAI from 'openai';
 import { cleanTitle } from './titles.js';
-import { isToolsUnsupported, textToolsPrompt, parseTextToolCalls, toTextProtocol } from './text-tools.js';
+import { isToolsUnsupported, parseTextToolCalls } from './text-tools.js';
 import { providerUserAgent } from './config.js';
 import { isResponsesRequired, supportsTemperature } from './responses.js';
 import { createGateway, modelTurn } from './agent-turn.js';
 import { createSubagentTools } from './agent-subagents.js';
 import { reviewVerdict } from './agent-review.js';
+import { buildRequest as buildRequestMessages, createNotices } from './agent-request.js';
 import { fsTools } from './tools/fs.js';
 import { shellTools, backgroundTools, setShellPreference, currentShellLabel } from './tools/shell.js';
 import { skillTools } from './tools/skills.js';
@@ -34,17 +35,17 @@ import { normalizeRoots, describeRoots, resolveIn } from './workroots.js';
 import { isTransient, needsFallback, retryDelay, describeError, sleep, RETRY_DELAYS } from './retry.js';
 import { modelCapabilities } from './capabilities.js';
 import { NO_TRACER } from './tracer.js';
-import { createSecretFilter, maskMessages, filterNotice } from './secret-filter.js';
-import { sanitizeMessages, safeSlice } from './text-safe.js';
+import { createSecretFilter } from './secret-filter.js';
+import { safeSlice } from './text-safe.js';
 import { withTextSafety } from './safe-client.js';
 import { projectPrompt, connectorAllowed } from './projects.js';
 import { effectiveSandbox } from './shell-sandbox.js';
 import { isDataTool, detectInjection, wrapData, DATA_RULE } from './injection.js';
 import { runToolCall, toolEntry } from './tool-runner.js';
 import os from 'node:os';
-import { attachImages, attachToolImages, isImageRejected, isImageFile } from './vision.js';
+import { isImageRejected, isImageFile } from './vision.js';
 import { addUsage } from './usage.js';
-import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction, trimLimitFor } from './context.js';
+import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction } from './context.js';
 
 const BASE_PROMPT = `Ты — MAI Code, агент для программирования на рабочей машине пользователя.
 
@@ -471,11 +472,10 @@ async function runAgentInner({
   let baseRoute = null;
   // Изображения из вложений — только моделям, которые их принимают (бэклог F1).
   let useImages = caps.vision;
-  let imageNoticeShown = false;
-  let trimNoticeShown = false;
   // Фильтр секретов в запросах (N3, ADR 0099): по умолчанию маскирует.
   const secretFilter = createSecretFilter({ mode: settings.secretFilter || 'mask' });
-  let secretNotice = '';
+  // Уведомления об обрезке, картинках и секретах — по разу за прогон (agent-request.js).
+  const notices = createNotices();
   let runUsage = null;
   // Навыки пакетов (ADR 0037) — вместе с проектными и глобальными.
   const skills = uniqueSkills(listSkills(projectDir, { includeProject: trusted, extraDirs: skillDirs }));
@@ -660,41 +660,8 @@ async function runAgentInner({
       }
     }
 
-    // Картинки прикрепляются к той же обрезанной копии, из которой собран запрос:
-    // индексы сообщений должны совпадать (бэклог F1).
-    const buildRequest = (withImages) => {
-      // Модель видит сводку и сообщения после последней компакции; обрезка — страховка.
-      const trimmed = trimMessages(activeHistory(history), trimLimitFor(contextWindow));
-      // Обрезка — последняя страховка, но не молчаливая (ADR 0131).
-      if (trimmed.includes(TRIM_NOTE) && !trimNoticeShown) {
-        trimNoticeShown = true;
-        emit({ type: 'notice', text: 'Контекст переполнен: часть ранних шагов не передана модели. Текущая задача сохранена; выполните /compact, чтобы сжать историю в сводку.' });
-      }
-      let api = trimmed.map(toApiMessage);
-      if (withImages) {
-        const attached = attachImages(api, trimmed, projectDir);
-        api = attached.messages;
-        // Картинки из read_file (CC1.3) — после результатов шага; индексы ещё совпадают.
-        api = attachToolImages(api, trimmed).messages;
-        if (attached.skipped && !imageNoticeShown) {
-          imageNoticeShown = true;
-          emit({ type: 'notice', text: `Изображений не передано: ${attached.skipped} (тип, размер или лимит запроса).` });
-        }
-      }
-      // Текстовый протокол: вызовы и результаты — текстом, инструменты — в системном промпте.
-      const request = textTools ? [{ role: 'system', content: `${system}\n\n${textToolsPrompt(tools.map((t) => t.schema))}` }, ...toTextProtocol(api)] : [{ role: 'system', content: system }, ...api];
-      // Секреты — знаками [СКРЫТО:…] до отправки; уведомление — когда появились новые.
-      const masked = maskMessages(request, secretFilter);
-      // Одиночные суррогаты (обрезка посреди эмодзи) шлюз отвергает с 400 (ADR 0107).
-      const safe = sanitizeMessages(masked);
-      const notice = filterNotice(secretFilter.found(), secretFilter.mode);
-      if (notice && notice !== secretNotice) {
-        secretNotice = notice;
-        if (secretFilter.mode === 'block') throw Object.assign(new Error(notice), { secretBlocked: true });
-        emit({ type: 'notice', text: notice });
-      }
-      return safe;
-    };
+    // Запрос на ход (agent-request.js): обрезка, картинки, текстовый протокол, маскировка секретов.
+    const buildRequest = (withImages) => buildRequestMessages({ history, contextWindow, projectDir, withImages, textTools, system, tools, secretFilter, notices, emit });
 
     let content = '';
     let reasoning = '';
