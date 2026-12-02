@@ -62,7 +62,7 @@ console.log('\n[2] поля контекста: всё, что домен бер
 const mainSource = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
 const given = new Set((mainSource.match(/createAppContext\(\{([^}]+)\}\)/)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean));
 for (const file of files.filter((f) => f.includes(`${path.sep}ipc${path.sep}`))) {
-  const taken = (fs.readFileSync(file, 'utf8').match(/const \{([^}]+)\} = ctx;/)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const taken = (fs.readFileSync(file, 'utf8').match(/\(\{([^}]+)\} = ctx\);/)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
   const lost = taken.filter((k) => !given.has(k));
   check(`${path.basename(file)}: ${taken.length} полей`, lost.length === 0, `нет в createAppContext: ${lost.join(', ')}`);
 }
