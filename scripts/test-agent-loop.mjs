@@ -4,6 +4,7 @@
  * Запуск: npx electron scripts/test-agent-loop.mjs (agent.js тянет config.js,
  * которому нужен electron.app). Сеть не нужна: клиент OpenAI подменяется.
  */
+import { finishCoverage } from './lib/electron-test-coverage.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1586,4 +1587,5 @@ fs.rmSync(project, { recursive: true, force: true });
 
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
 disposePluginHosts();
+await finishCoverage();
 process.exit(fail ? 1 : 0);

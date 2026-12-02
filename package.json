@@ -70,7 +70,9 @@
     "obs:smoke": "node scripts/otel-smoke.mjs",
     "harbor:check": "node scripts/harbor-check.mjs",
     "postinstall": "install-electron",
-    "coverage": "c8 --all --reporter=lcov --reporter=text-summary --report-dir coverage --include \"electron/**\" --include \"renderer/**\" --include \"bin/**\" --include \"scripts/*.mjs\" --include \"services/**\" --exclude \"scripts/test-*\" --exclude \"scripts/smoke-*\" --exclude \"**/test/**\" --exclude \"node_modules/**\" npm test"
+    "coverage": "c8 --all --reporter=lcov --reporter=text-summary --report-dir coverage --include \"electron/**\" --include \"renderer/**\" --include \"bin/**\" --include \"scripts/*.mjs\" --include \"services/**\" --exclude \"scripts/test-*\" --exclude \"scripts/smoke-*\" --exclude \"scripts/lib/**\" --exclude \"**/test/**\" --exclude \"node_modules/**\" npm run coverage:suite",
+    "coverage:suite": "npm test && node scripts/test-app-ipc.mjs && electron scripts/test-ui.mjs && electron scripts/test-agent-loop.mjs",
+    "test:app": "node scripts/test-app-ipc.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",
