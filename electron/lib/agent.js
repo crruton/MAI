@@ -10,6 +10,7 @@ import { reviewVerdict } from './agent-review.js';
 import { buildRequest as buildRequestMessages, createNotices } from './agent-request.js';
 import { executeCall, recordResult } from './agent-tool-calls.js';
 import { createToolset } from './agent-toolset.js';
+import { createRoute } from './agent-route.js';
 import { fsTools } from './tools/fs.js';
 import { shellTools, setShellPreference, currentShellLabel } from './tools/shell.js';
 import { skillTools } from './tools/skills.js';
@@ -26,7 +27,6 @@ import { modePrompt } from './permissions.js';
 import { effectiveMode, mergeRules, browserSiteRules } from './policy.js';
 import { normalizeRoots, describeRoots } from './workroots.js';
 import { isTransient, needsFallback, retryDelay, describeError, sleep, RETRY_DELAYS } from './retry.js';
-import { modelCapabilities } from './capabilities.js';
 import { NO_TRACER } from './tracer.js';
 import { createSecretFilter } from './secret-filter.js';
 import { safeSlice } from './text-safe.js';
@@ -440,7 +440,6 @@ async function runAgentInner({
   // defaultHeaders собираем отдельно для каждого провайдера: User-Agent
   // основного не должен перетекать в клиент ревизора.
   const makeClient = clientFactory || ((options) => new OpenAI(options));
-  let client = withTextSafety(makeClient(clientOptions(provider)));
   const reviewerClient = reviewer?.provider?.baseURL && reviewer?.provider?.apiKey
     ? withTextSafety(makeClient(clientOptions(reviewer.provider, { maxRetries: 2 })))
     : null;
@@ -448,20 +447,18 @@ async function runAgentInner({
   // /v1/chat/completions. Запоминаем выбор транспорта на всю сессию,
   // чтобы не ловить 400 на каждой итерации.
   // Возможности модели (CC13.1): транспорт, зрение, temperature, глубина рассуждений.
-  let caps = modelCapabilities(model, provider);
-  let useResponses = caps.transport === 'responses';
   // Что шлюз не принимает (метки кэша CC5.4, глубина рассуждений CC7.11, stream_options A3.8)
   // и показано ли предупреждение про инструменты — на весь прогон (agent-turn.js).
   const gateway = createGateway();
   // Модель без tool calling (CC13.4, ADR 0078): инструменты — текстовым протоколом.
   // Выключается settings.textToolProtocol = false — тогда агент только отвечает текстом.
   const textToolsAllowed = settings.textToolProtocol !== false;
-  let textTools = !caps.tools && textToolsAllowed;
+  // Маршрут модели (agent-route.js): клиент, модель, провайдер, возможности, транспорт, картинки.
+  const route = createRoute({ provider, model, makeClient: (prov) => withTextSafety(makeClient(clientOptions(prov))), textToolsAllowed });
   // Комбинированный режим (CC13.5): основная модель, пока «План» думает другой.
   let onPlanner = false;
   let baseRoute = null;
   // Изображения из вложений — только моделям, которые их принимают (бэклог F1).
-  let useImages = caps.vision;
   // Фильтр секретов в запросах (N3, ADR 0099): по умолчанию маскирует.
   const secretFilter = createSecretFilter({ mode: settings.secretFilter || 'mask' });
   // Уведомления об обрезке, картинках и секретах — по разу за прогон (agent-request.js).
@@ -493,8 +490,8 @@ async function runAgentInner({
   const { agentEntry, agentResultEntry, defOf } = createSubagentTools({
     settings, projectDir, attribution, approve, signal, mcp, pluginTools, permissionMode, policy, audit, trusted, checkpoint, hooks, clientFactory, contextWindow, skillDirs, extraDirs, kind, fallback, effort, tracer, runSpan, project, background, agentDefs, emit, subagent, touched,
     history: () => history,
-    model: () => model,
-    provider: () => provider,
+    model: () => route.model,
+    provider: () => route.provider,
     usingFallback: () => usingFallback,
     addUsage: (usage) => {
       runUsage = addUsage(runUsage, usage);
@@ -549,20 +546,14 @@ async function runAgentInner({
     const wantPlanner = Boolean(planner?.provider && planner.model) && mode === 'plan' && !usingFallback;
     if (wantPlanner !== onPlanner) {
       if (wantPlanner) {
-        baseRoute = { client, model, provider, caps };
-        client = withTextSafety(makeClient(clientOptions(planner.provider)));
-        model = planner.model;
-        provider = planner.provider;
-        caps = modelCapabilities(model, provider);
-        emit({ type: 'notice', text: `План составляет ${planner.label || model}` });
+        baseRoute = route.snapshot();
+        route.use(planner.provider, planner.model);
+        emit({ type: 'notice', text: `План составляет ${planner.label || route.model}` });
       } else {
-        ({ client, model, provider, caps } = baseRoute);
-        emit({ type: 'notice', text: `План утверждён — выполняет ${model}` });
+        route.restore(baseRoute);
+        emit({ type: 'notice', text: `План утверждён — выполняет ${route.model}` });
       }
       onPlanner = wantPlanner;
-      textTools = !caps.tools && textToolsAllowed;
-      useResponses = caps.transport === 'responses';
-      useImages = caps.vision;
     }
     const { allTools, tools, deferred } = toolset.forStep(mode);
     // Оболочка команд агента (F26, ADR 0096) — из настроек на каждый прогон.
@@ -581,7 +572,7 @@ async function runAgentInner({
       try {
         // Хук PreCompact может подсказать, что обязательно сохранить в сводке.
         const pre = hooks?.has('PreCompact') ? await hooks.run('PreCompact', { trigger: 'auto' }) : null;
-        const marker = await compactHistory({ client, model, history, signal, keepTokens: Math.round(contextWindow * 0.25), auto: true, instructions: pre?.context?.join('\n') || '' });
+        const marker = await compactHistory({ client: route.client, model: route.model, history, signal, keepTokens: Math.round(contextWindow * 0.25), auto: true, instructions: pre?.context?.join('\n') || '' });
         if (marker) {
           emit({ type: 'compaction', marker });
           snapshot();
@@ -604,7 +595,7 @@ async function runAgentInner({
     }
 
     // Запрос на ход (agent-request.js): обрезка, картинки, текстовый протокол, маскировка секретов.
-    const buildRequest = (withImages) => buildRequestMessages({ history, contextWindow, projectDir, withImages, textTools, system, tools, secretFilter, notices, emit });
+    const buildRequest = (withImages) => buildRequestMessages({ history, contextWindow, projectDir, withImages, textTools: route.textTools, system, tools, secretFilter, notices, emit });
 
     let content = '';
     let reasoning = '';
@@ -623,11 +614,11 @@ async function runAgentInner({
 
     // Ход модели (agent-turn.js): частичный результат виден и при ошибке посреди потока.
     const runTurn = async (requestMessages) => {
-      const out = { content, reasoning, calls: validCalls, usage: turnUsage, useResponses };
+      const out = { content, reasoning, calls: validCalls, usage: turnUsage, useResponses: route.useResponses };
       try {
-        await modelTurn({ client, model, caps, textTools, gateway, requestMessages, tools, settings, effort, guard, signal, emit, out });
+        await modelTurn({ client: route.client, model: route.model, caps: route.caps, textTools: route.textTools, gateway, requestMessages, tools, settings, effort, guard, signal, emit, out });
       } finally {
-        ({ content, reasoning, calls: validCalls, usage: turnUsage, useResponses } = out);
+        ({ content, reasoning, calls: validCalls, usage: turnUsage, useResponses: route.useResponses } = out);
       }
     };
 
@@ -639,7 +630,7 @@ async function runAgentInner({
     };
     // Текстовый протокол (CC13.4): вызовы — из блоков <tool_call> в ответе.
     const takeTextCalls = () => {
-      if (!textTools || validCalls.length || !content.includes('<tool_call>')) return;
+      if (!route.textTools || validCalls.length || !content.includes('<tool_call>')) return;
       const parsed = parseTextToolCalls(content);
       content = parsed.text;
       validCalls = parsed.calls;
@@ -647,29 +638,29 @@ async function runAgentInner({
     };
     const attempt = async () => {
       try {
-        await runTurn(buildRequest(useImages));
+        await runTurn(buildRequest(route.useImages));
         takeTextCalls();
       } catch (err) {
         // Шлюз отверг инструменты (CC13.4): дальше — текстовый протокол, этот же шаг заново.
-        if (!signal.aborted && !textTools && textToolsAllowed && isToolsUnsupported(err)) {
-          caps = { ...caps, tools: false };
-          textTools = true;
+        if (!signal.aborted && !route.textTools && textToolsAllowed && isToolsUnsupported(err)) {
+          route.caps = { ...route.caps, tools: false };
+          route.textTools = true;
           gateway.toolsNoticeShown = true;
           resetTurn();
-          emit({ type: 'notice', level: 'warn', text: `${model} не поддерживает вызов инструментов — перехожу на текстовый протокол` });
+          emit({ type: 'notice', level: 'warn', text: `${route.model} не поддерживает вызов инструментов — перехожу на текстовый протокол` });
           return attempt();
         }
         // Шлюз не принял изображение — повторяем шаг без картинок, один раз на прогон.
-        if (signal.aborted || !useImages || !isImageRejected(err)) throw err;
-        useImages = false;
+        if (signal.aborted || !route.useImages || !isImageRejected(err)) throw err;
+        route.useImages = false;
         resetTurn();
-        emit({ type: 'notice', text: `${model} не принял изображение — продолжаю без картинок (путь к файлу и OCR в тексте запроса).` });
+        emit({ type: 'notice', text: `${route.model} не принял изображение — продолжаю без картинок (путь к файлу и OCR в тексте запроса).` });
         await runTurn(buildRequest(false));
         takeTextCalls();
       }
     };
     // Спан шага (F22): запрос к модели с повторами.
-    const stepSpan = tracer.start('agent.step', { 'agent.model': model, 'agent.iteration': iteration + 1 }, runSpan);
+    const stepSpan = tracer.start('agent.step', { 'agent.model': route.model, 'agent.iteration': iteration + 1 }, runSpan);
     let retries = 0;
     try {
       // Повторы при временных сбоях (CC13.3) и запасная модель (CC13.2), ADR 0057.
@@ -683,7 +674,7 @@ async function runAgentInner({
           const clean = !content && !reasoning && !validCalls.length;
           if (clean && isTransient(err) && retry < RETRY_DELAYS.length) {
             const wait = retryDelay(err, retry);
-            emit({ type: 'notice', level: 'warn', text: `${model}: ${describeError(err)} — повтор через ${Math.round(wait / 1000)} с (${retry + 1} из ${RETRY_DELAYS.length})` });
+            emit({ type: 'notice', level: 'warn', text: `${route.model}: ${describeError(err)} — повтор через ${Math.round(wait / 1000)} с (${retry + 1} из ${RETRY_DELAYS.length})` });
             await sleep(wait, signal);
             resetTurn();
             retries += 1;
@@ -691,18 +682,12 @@ async function runAgentInner({
           }
           if (clean && fallback?.provider && !usingFallback && needsFallback(err)) {
             usingFallback = true;
-            const failed = model;
-            client = withTextSafety(makeClient(clientOptions(fallback.provider)));
-            model = fallback.model;
-            provider = fallback.provider;
-            caps = modelCapabilities(model, provider);
-            textTools = !caps.tools && textToolsAllowed;
-            useResponses = caps.transport === 'responses';
-            useImages = caps.vision;
+            const failed = route.model;
+            route.use(fallback.provider, fallback.model);
             resetTurn();
             retry = -1;
-            emit({ type: 'notice', level: 'warn', text: `${failed} недоступна (${describeError(err)}) — дальше отвечает запасная модель ${fallback.label || model}` });
-            emit({ type: 'model:fallback', from: failed, to: fallback.label || model });
+            emit({ type: 'notice', level: 'warn', text: `${failed} недоступна (${describeError(err)}) — дальше отвечает запасная модель ${fallback.label || route.model}` });
+            emit({ type: 'model:fallback', from: failed, to: fallback.label || route.model });
             continue;
           }
           throw err;
@@ -711,8 +696,8 @@ async function runAgentInner({
       // Сторож оборвал поток: пустой ответ — не успех, а простой шлюза.
       if (guard.timedOut() && !signal.aborted) throw new Error('Модель не отвечала');
       stepSpan.end({
-        'agent.model': model,
-        'agent.transport': useResponses ? 'responses' : 'chat',
+        'agent.model': route.model,
+        'agent.transport': route.useResponses ? 'responses' : 'chat',
         'agent.retries': retries,
         'agent.fallback': usingFallback,
         'agent.tool_calls': validCalls.length,
@@ -720,7 +705,7 @@ async function runAgentInner({
         'gen_ai.usage.output_tokens': turnUsage?.output ?? turnUsage?.completion_tokens,
       });
     } catch (err) {
-      stepSpan.end({ 'agent.model': model, 'agent.retries': retries }, signal.aborted ? 'остановлено' : err?.message || String(err));
+      stepSpan.end({ 'agent.model': route.model, 'agent.retries': retries }, signal.aborted ? 'остановлено' : err?.message || String(err));
       // Простой превращаем в понятную ошибку: иначе пользователь видит
       // «Request was aborted» и не понимает, что делать.
       if (guard.timedOut() && !signal.aborted) {
@@ -733,7 +718,7 @@ async function runAgentInner({
       guard.stop();
     }
 
-    const assistantMessage = { role: 'assistant', content: content || null, model };
+    const assistantMessage = { role: 'assistant', content: content || null, model: route.model };
     if (turnUsage) {
       assistantMessage.usage = turnUsage;
       runUsage = addUsage(runUsage, turnUsage);
@@ -773,8 +758,8 @@ async function runAgentInner({
       if (!subagent && reviewerClient && reviewRound < maxReviewRounds) {
         const task = String(userTask || '');
         reviewRound += 1;
-        emit({ type: 'review:start', round: reviewRound, model: reviewer.model || model });
-        const verdict = await reviewVerdict({ reviewer, model, touched, settings, projectDir, currentMode, kind, task, content, signal, mcp, policyCtx, trusted, clientFactory, extraDirs, tracer, runSpan, reviewerClient, emit });
+        emit({ type: 'review:start', round: reviewRound, model: reviewer.model || route.model });
+        const verdict = await reviewVerdict({ reviewer, model: route.model, touched, settings, projectDir, currentMode, kind, task, content, signal, mcp, policyCtx, trusted, clientFactory, extraDirs, tracer, runSpan, reviewerClient, emit });
         emit({ type: 'review:result', round: reviewRound, ...verdict });
         if (verdict.verdict === 'revise') {
           history.push({
@@ -800,7 +785,7 @@ async function runAgentInner({
       // Какие файлы агент прочитал в этом прогоне — правка вслепую запрещена (CC1.2).
       readFiles,
       // Видит ли модель картинки — read_file отвечает по-разному (CC1.3).
-      vision: () => useImages,
+      vision: () => route.useImages,
       allowOutsideProject: settings.allowOutsideProject,
       guardrails: settings.guardrails,
       repowise: settings.repowise,
