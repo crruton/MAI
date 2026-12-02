@@ -3,14 +3,8 @@ import OpenAI from 'openai';
 import { cleanTitle } from './titles.js';
 import { isToolsUnsupported, textToolsPrompt, parseTextToolCalls, toTextProtocol } from './text-tools.js';
 import { providerUserAgent } from './config.js';
-import {
-  splitSystem,
-  toInput,
-  toResponseTools,
-  streamResponseTurn,
-  isResponsesRequired,
-  supportsTemperature,
-} from './responses.js';
+import { isResponsesRequired, supportsTemperature } from './responses.js';
+import { createGateway, modelTurn } from './agent-turn.js';
 import { fsTools } from './tools/fs.js';
 import { shellTools, backgroundTools, setShellPreference, currentShellLabel } from './tools/shell.js';
 import { skillTools } from './tools/skills.js';
@@ -37,7 +31,7 @@ import { modePrompt } from './permissions.js';
 import { effectiveMode, mergeRules, classifyTool, browserSiteRules } from './policy.js';
 import { normalizeRoots, describeRoots, resolveIn } from './workroots.js';
 import { isTransient, needsFallback, retryDelay, describeError, sleep, RETRY_DELAYS } from './retry.js';
-import { modelCapabilities, requestOptions, withCacheControl } from './capabilities.js';
+import { modelCapabilities, requestOptions } from './capabilities.js';
 import { NO_TRACER } from './tracer.js';
 import { createSecretFilter, maskMessages, filterNotice } from './secret-filter.js';
 import { sanitizeMessages, safeSlice } from './text-safe.js';
@@ -48,8 +42,8 @@ import { isDataTool, detectInjection, wrapData, DATA_RULE } from './injection.js
 import { runToolCall, toolEntry, normalizeAnswer } from './tool-runner.js';
 import { repoRoot, realPath, createWorktree, worktreeChanges, applyChanges, removeWorktree } from './worktree.js';
 import os from 'node:os';
-import { attachImages, attachToolImages, isImageRejected, supportsVision, isImageFile } from './vision.js';
-import { addUsage, isStreamOptionsRejected, normalizeUsage } from './usage.js';
+import { attachImages, attachToolImages, isImageRejected, isImageFile } from './vision.js';
+import { addUsage } from './usage.js';
 import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction, trimLimitFor } from './context.js';
 
 const BASE_PROMPT = `Ты — MAI Code, агент для программирования на рабочей машине пользователя.
@@ -384,42 +378,6 @@ function idleGuard(signal, ms, onIdle) {
 }
 
 /**
- * Обёртка потока: каждый `next()` рвётся по сигналу.
- *
- * SDK получает signal, но не все шлюзы и не все версии SDK его соблюдают:
- * `for await` тогда ждёт вечно. Обёртка гарантирует выход по тишине.
- * Закрытие потока не ожидается: `return()` зависшего генератора сам ждёт
- * ответа шлюза, а нам нужен немедленный выход.
- */
-async function* abortableStream(stream, signal) {
-  const iterator = stream[Symbol.asyncIterator]();
-  const close = () => {
-    try {
-      iterator.return?.()?.catch?.(() => {});
-    } catch {
-      /* поток уже закрыт */
-    }
-  };
-  try {
-    for (;;) {
-      if (signal?.aborted) return;
-      const next = iterator.next();
-      const aborted = new Promise((resolve) => {
-        const onAbort = () => resolve({ aborted: true });
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      const result = await Promise.race([next, aborted]);
-      if (result?.aborted) return;
-      if (result.done) return;
-      yield result.value;
-    }
-  } finally {
-    close();
-  }
-}
-
-/**
  * Прогон агента. Обёртка открывает спан прогона (F22, ADR 0063) и закрывает его
  * при любом выходе; субагент вкладывается в спан вызвавшего его инструмента.
  */
@@ -499,10 +457,9 @@ async function runAgentInner({
   // Возможности модели (CC13.1): транспорт, зрение, temperature, глубина рассуждений.
   let caps = modelCapabilities(model, provider);
   let useResponses = caps.transport === 'responses';
-  let effortSupported = true;
-  // Кэш промпта (CC5.4): шлюз отверг cache_control — дальше без меток.
-  let cacheSupported = true;
-  let toolsNoticeShown = false;
+  // Что шлюз не принимает (метки кэша CC5.4, глубина рассуждений CC7.11, stream_options A3.8)
+  // и показано ли предупреждение про инструменты — на весь прогон (agent-turn.js).
+  const gateway = createGateway();
   // Модель без tool calling (CC13.4, ADR 0078): инструменты — текстовым протоколом.
   // Выключается settings.textToolProtocol = false — тогда агент только отвечает текстом.
   const textToolsAllowed = settings.textToolProtocol !== false;
@@ -519,9 +476,6 @@ async function runAgentInner({
   // Фильтр секретов в запросах (N3, ADR 0099): по умолчанию маскирует.
   const secretFilter = createSecretFilter({ mode: settings.secretFilter || 'mask' });
   let secretNotice = '';
-  // usage в потоке chat.completions приходит только с stream_options (A3.8).
-  // Шлюз, который этот параметр не знает, отвечает 400 — тогда выключаем.
-  let streamUsage = true;
   let runUsage = null;
   // Навыки пакетов (ADR 0037) — вместе с проектными и глобальными.
   const skills = uniqueSkills(listSkills(projectDir, { includeProject: trusted, extraDirs: skillDirs }));
@@ -931,101 +885,13 @@ async function runAgentInner({
       });
     });
 
+    // Ход модели (agent-turn.js): частичный результат виден и при ошибке посреди потока.
     const runTurn = async (requestMessages) => {
-      const runViaResponses = async () => {
-        const { system: instructions, rest } = splitSystem(requestMessages);
-        const turn = await streamResponseTurn({
-          client,
-          model,
-          instructions,
-          input: toInput(rest.map(toApiMessage)),
-          tools: caps.tools && !textTools ? toResponseTools(tools) : [],
-          temperature: caps.temperature ? settings.temperature ?? 0.3 : null,
-          effort: effortSupported && caps.effort.includes(effort) ? effort : '',
-          signal: guard.signal,
-          emit,
-          touch: guard.touch,
-        });
-        content = turn.content;
-        reasoning = turn.reasoning;
-        validCalls = turn.toolCalls;
-      };
-
-      if (useResponses) {
-        await runViaResponses();
-      } else {
-        try {
-          if (!caps.tools && !toolsNoticeShown) {
-            toolsNoticeShown = true;
-            emit({ type: 'notice', level: 'warn', text: textTools ? `${model} не поддерживает вызов инструментов — инструменты через текстовый протокол` : `${model} не вызывает инструменты — агент только отвечает текстом` });
-          }
-          const body = {
-            model,
-            // Кэш промпта (CC5.4): метки cache_control там, где провайдер их понимает.
-            messages: caps.cache && cacheSupported && settings.promptCache !== false ? withCacheControl(requestMessages) : requestMessages,
-            ...(caps.tools && !textTools ? { tools: tools.map((t) => t.schema) } : {}),
-            ...requestOptions(caps, { temperature: settings.temperature ?? 0.3, effort: effortSupported ? effort : '' }),
-            stream: true,
-          };
-          let stream;
-          try {
-            stream = await client.chat.completions.create(
-              streamUsage ? { ...body, stream_options: { include_usage: true } } : body,
-              { signal: guard.signal },
-            );
-          } catch (err) {
-            // Шлюз не знает reasoning_effort — повторяем без него и больше не шлём (CC7.11).
-            if (cacheSupported && body.messages !== requestMessages && /cache_control/i.test(String(err?.message || ''))) {
-              cacheSupported = false;
-              body.messages = requestMessages;
-              emit({ type: 'notice', text: `${model}: шлюз не принимает метки кэша — без них` });
-              stream = await client.chat.completions.create(streamUsage ? { ...body, stream_options: { include_usage: true } } : body, { signal: guard.signal });
-            } else if (body.reasoning_effort && /reasoning_effort|reasoning|unrecognized|unknown param|extra.?(inputs|fields)/i.test(String(err?.message || ''))) {
-              effortSupported = false;
-              delete body.reasoning_effort;
-              emit({ type: 'notice', text: `${model}: шлюз не принимает глубину рассуждений — без неё` });
-              stream = await client.chat.completions.create(streamUsage ? { ...body, stream_options: { include_usage: true } } : body, { signal: guard.signal });
-            } else {
-              if (!streamUsage || !isStreamOptionsRejected(err)) throw err;
-              streamUsage = false;
-              stream = await client.chat.completions.create(body, { signal: guard.signal });
-            }
-          }
-
-          const calls = [];
-          for await (const chunk of abortableStream(stream, guard.signal)) {
-            if (signal.aborted) break;
-            guard.touch();
-            if (chunk.usage) turnUsage = normalizeUsage(chunk.usage);
-            const delta = chunk.choices?.[0]?.delta;
-            if (!delta) continue;
-            const reasoningDelta = delta.reasoning_content || delta.reasoning;
-            if (reasoningDelta) {
-              reasoning += reasoningDelta;
-              emit({ type: 'reasoning', text: reasoningDelta });
-            }
-            if (delta.content) {
-              content += delta.content;
-              emit({ type: 'delta', text: delta.content });
-            }
-            for (const call of delta.tool_calls || []) {
-              const index = call.index ?? calls.length;
-              calls[index] ??= { id: '', name: '', arguments: '' };
-              if (call.id) calls[index].id = call.id;
-              if (call.function?.name) calls[index].name = call.function.name;
-              if (call.function?.arguments) calls[index].arguments += call.function.arguments;
-            }
-          }
-          validCalls = calls.filter((c) => c && c.name);
-        } catch (err) {
-          // Шлюз требует /v1/responses — повторяем этот же шаг новым транспортом.
-          if (signal.aborted || guard.timedOut() || !isResponsesRequired(err)) throw err;
-          useResponses = true;
-          content = '';
-          reasoning = '';
-          emit({ type: 'notice', text: `${model}: только /v1/responses — переключаюсь на него.` });
-          await runViaResponses();
-        }
+      const out = { content, reasoning, calls: validCalls, usage: turnUsage, useResponses };
+      try {
+        await modelTurn({ client, model, caps, textTools, gateway, requestMessages, tools, settings, effort, guard, signal, emit, out });
+      } finally {
+        ({ content, reasoning, calls: validCalls, usage: turnUsage, useResponses } = out);
       }
     };
 
@@ -1052,7 +918,7 @@ async function runAgentInner({
         if (!signal.aborted && !textTools && textToolsAllowed && isToolsUnsupported(err)) {
           caps = { ...caps, tools: false };
           textTools = true;
-          toolsNoticeShown = true;
+          gateway.toolsNoticeShown = true;
           resetTurn();
           emit({ type: 'notice', level: 'warn', text: `${model} не поддерживает вызов инструментов — перехожу на текстовый протокол` });
           return attempt();
