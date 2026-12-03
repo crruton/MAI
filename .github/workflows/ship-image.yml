@@ -9,6 +9,7 @@ on:
       - 'electron/**'
       - 'bin/**'
       - 'scripts/mai-ship.mjs'
+      - 'scripts/lib/args.mjs'
       - 'package.json'
       - 'package-lock.json'
       - 'ci/ship.Dockerfile*'
@@ -38,6 +39,7 @@ jobs:
       - name: Проверка образа
         run: |
           docker run --rm mai-ship:test mai ship --help
+          docker run --rm mai-ship:test node /opt/mai/scripts/mai-ship.mjs --help
           docker run --rm mai-ship:test node -e "Promise.all(['/opt/mai/electron/lib/agent.js','/opt/mai/electron/lib/ship/steward.js'].map((m) => import(m))).then(() => console.log('ok'))"
           docker run --rm mai-ship:test git --version
 
