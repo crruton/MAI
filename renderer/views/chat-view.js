@@ -303,91 +303,73 @@ export function pickExportFormat(anchor, { chatFile = false } = {}) {
   });
 }
 
+/** Реплика пользователя: «изменить» и «вернуться сюда» — у сохранённого чата, пока агент не работает. */
+function userNode(message, index) {
+  const edited = state.checkpointTurns?.has(index);
+  const actions = state.sessionId && index >= 0 && !state.running;
+  return el('div', { class: `msg msg-user${state.editingTurn === index ? ' editing' : ''}` }, [
+    actions ? el('button', { class: 'edit-btn', type: 'button', title: 'Изменить и отправить заново: сообщение и всё после него заменятся', text: '✎', onclick: () => startEdit(index) }) : null,
+    actions
+      ? el('button', {
+          class: `rewind-btn${edited ? ' edited' : ''}`,
+          type: 'button',
+          title: edited ? 'Вернуться сюда: откатить правки файлов и диалог' : 'Вернуться сюда: откатить диалог',
+          text: '↺',
+          onclick: () => openRewind(index),
+        })
+      : null,
+    el('div', { class: 'bubble', text: message.display || message.content || '' }),
+  ]);
+}
+
+function compactionNode(message) {
+  return el('div', { class: 'msg msg-compaction' }, [
+    el('details', { class: 'compaction-card' }, [
+      el('summary', { text: `Контекст ${message.auto ? 'автоматически ' : ''}сжат: ${message.messages || 0} сообщений → сводка${message.instructions ? ` (учтено: ${message.instructions})` : ''}` }),
+      el('div', { class: 'md', html: renderMarkdown(message.content || '') }),
+    ]),
+  ]);
+}
+
+/** Карточка замечания (хук или ревизор): заголовок и текст без служебного префикса. */
+function remarkNode(cardClass, head, text) {
+  return el('div', { class: 'msg msg-review' }, [el('div', { class: cardClass }, [el('div', { class: 'review-head', text: head }), el('div', { class: 'md', html: renderMarkdown(text) })])]);
+}
+
+/** Токены шага (A3.8): вход · выход, из входа — кэш. */
+function usageBadge(u) {
+  return el('span', {
+    class: 'msg-usage',
+    text: `↑${contextLabel(u.input)} ↓${contextLabel(u.output)}`,
+    title: `Токены шага: вход ${u.input}${u.cached ? ` (из кэша ${u.cached})` : ''}, выход ${u.output}, всего ${u.total}`,
+  });
+}
+
+function assistantNode(message) {
+  const head = el('div', { class: 'msg-head' }, [el('div', { class: 'msg-name', text: `MAI · ${modelLabel(message.model || state.model)}` })]);
+  if (message.usage) head.append(usageBadge(message.usage));
+  if (message.content) head.append(exportMenu(message.content));
+  const body = el('div', { class: 'msg-body' }, [head]);
+  if (message.reasoning) body.append(thinkingBlock(message.reasoning));
+  if (message.content) body.append(el('div', { class: 'md', html: renderMarkdown(message.content) }));
+  if (message.tool_calls?.length) body.append(el('div', { class: 'tools' }, message.tool_calls.map((call) => toolCard(call.id, call.function.name, safeJson(call.function.arguments)))));
+  return el('div', { class: 'msg msg-assistant' }, [el('div', { class: 'avatar', text: 'M' }), body]);
+}
+
+/** Узел сообщения по роли. */
+const MESSAGE_NODES = {
+  user: userNode,
+  'ship-status': (message) => shipStatusNode(message),
+  runtime: (message) => runtimeNode(message.name || 'Рантайм', message.content || '', message.code, false),
+  compaction: compactionNode,
+  hook: (message) => remarkNode('review-card hook-card', `Хук ${message.event || ''} · работа не принята`, String(message.content || '').replace(/^\[Хук [^\]]+\]\s*/, '')),
+  // Замечание ревизора — не реплика пользователя (ADR 0027, A3.4).
+  review: (message) => remarkNode('review-card', `Ревизор · раунд ${message.round || ''} · на доработку`, String(message.content || '').replace(/^\[Ревизор, раунд \d+\]\s*/, '')),
+  assistant: assistantNode,
+};
+
 export function messageNode(message, index = -1) {
-  if (message.role === 'user') {
-    const edited = state.checkpointTurns?.has(index);
-    return el('div', { class: `msg msg-user${state.editingTurn === index ? ' editing' : ''}` }, [
-      state.sessionId && index >= 0 && !state.running
-        ? el('button', {
-            class: 'edit-btn',
-            type: 'button',
-            title: 'Изменить и отправить заново: сообщение и всё после него заменятся',
-            text: '✎',
-            onclick: () => startEdit(index),
-          })
-        : null,
-      state.sessionId && index >= 0 && !state.running
-        ? el('button', {
-            class: `rewind-btn${edited ? ' edited' : ''}`,
-            type: 'button',
-            title: edited ? 'Вернуться сюда: откатить правки файлов и диалог' : 'Вернуться сюда: откатить диалог',
-            text: '↺',
-            onclick: () => openRewind(index),
-          })
-        : null,
-      el('div', { class: 'bubble', text: message.display || message.content || '' }),
-    ]);
-  }
-  if (message.role === 'ship-status') return shipStatusNode(message);
-  if (message.role === 'runtime') {
-    return runtimeNode(message.name || 'Рантайм', message.content || '', message.code, false);
-  }
-  if (message.role === 'compaction') {
-    return el('div', { class: 'msg msg-compaction' }, [
-      el('details', { class: 'compaction-card' }, [
-        el('summary', {
-          text: `Контекст ${message.auto ? 'автоматически ' : ''}сжат: ${message.messages || 0} сообщений → сводка${message.instructions ? ` (учтено: ${message.instructions})` : ''}`,
-        }),
-        el('div', { class: 'md', html: renderMarkdown(message.content || '') }),
-      ]),
-    ]);
-  }
-  if (message.role === 'hook') {
-    return el('div', { class: 'msg msg-review' }, [
-      el('div', { class: 'review-card hook-card' }, [
-        el('div', { class: 'review-head', text: `Хук ${message.event || ''} · работа не принята` }),
-        el('div', { class: 'md', html: renderMarkdown(String(message.content || '').replace(/^\[Хук [^\]]+\]\s*/, '')) }),
-      ]),
-    ]);
-  }
-  if (message.role === 'review') {
-    // Замечание ревизора — не реплика пользователя (ADR 0027, A3.4).
-    return el('div', { class: 'msg msg-review' }, [
-      el('div', { class: 'review-card' }, [
-        el('div', { class: 'review-head', text: `Ревизор · раунд ${message.round || ''} · на доработку` }),
-        el('div', { class: 'md', html: renderMarkdown(String(message.content || '').replace(/^\[Ревизор, раунд \d+\]\s*/, '')) }),
-      ]),
-    ]);
-  }
-  if (message.role === 'assistant') {
-    const head = el('div', { class: 'msg-head' }, [
-      el('div', { class: 'msg-name', text: `MAI · ${modelLabel(message.model || state.model)}` }),
-    ]);
-    if (message.usage) {
-      // Токены шага (A3.8): вход · выход, из входа — кэш.
-      const u = message.usage;
-      head.append(
-        el('span', {
-          class: 'msg-usage',
-          text: `↑${contextLabel(u.input)} ↓${contextLabel(u.output)}`,
-          title: `Токены шага: вход ${u.input}${u.cached ? ` (из кэша ${u.cached})` : ''}, выход ${u.output}, всего ${u.total}`,
-        }),
-      );
-    }
-    if (message.content) head.append(exportMenu(message.content));
-    const body = el('div', { class: 'msg-body' }, [head]);
-    if (message.reasoning) body.append(thinkingBlock(message.reasoning));
-    if (message.content) body.append(el('div', { class: 'md', html: renderMarkdown(message.content) }));
-    if (message.tool_calls?.length) {
-      const tools = el('div', { class: 'tools' });
-      for (const call of message.tool_calls) {
-        tools.append(toolCard(call.id, call.function.name, safeJson(call.function.arguments)));
-      }
-      body.append(tools);
-    }
-    return el('div', { class: 'msg msg-assistant' }, [el('div', { class: 'avatar', text: 'M' }), body]);
-  }
-  return null;
+  return Object.hasOwn(MESSAGE_NODES, message.role) ? MESSAGE_NODES[message.role](message, index) : null;
 }
 
 export function liveNode() {
@@ -436,6 +418,29 @@ export function safeJson(raw) {
   }
 }
 
+const toolPath = (value) => String(value || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+const diffStats = (result) => (result?.diff ? ` +${result.diff.added} −${result.diff.removed}` : '');
+function readRange(args) {
+  if (!args.offset && !args.limit) return '';
+  const from = args.offset || 1;
+  return `:${from}${args.limit ? `-${from + args.limit - 1}` : ''}`;
+}
+
+/** Заголовки известных инструментов: имя → (args, result) → { verb, detail }. */
+const TOOL_TITLES = {
+  read_file: (args) => ({ verb: 'Read', detail: `${toolPath(args.path)}${readRange(args)}` }),
+  list_files: (args) => ({ verb: 'List', detail: toolPath(args.path) || '.' }),
+  grep: (args) => ({ verb: 'Grep', detail: `${args.pattern || ''}${args.path ? ` в ${toolPath(args.path)}` : ''}` }),
+  write_file: (args, result) => ({ verb: result?.diff?.created ? 'Create' : 'Write', detail: `${toolPath(args.path)}${diffStats(result)}` }),
+  edit_file: (args, result) => ({ verb: 'Edit', detail: `${toolPath(args.path)}${diffStats(result)}` }),
+  run_shell: (args) => ({ verb: 'Bash', detail: String(args.command || '') }),
+  memory_append: (args) => ({ verb: 'Memory', detail: `+ ${args.scope || 'project'}` }),
+  ask_user: (args) => ({ verb: 'Ask', detail: args.questions?.[0]?.question || '' }),
+  exit_plan: () => ({ verb: 'Plan', detail: 'план на согласование' }),
+  load_skill: (args) => ({ verb: 'Skill', detail: args.name || '' }),
+  agent: (args) => ({ verb: `Agent ${args.type || ''}`.trim(), detail: args.description || String(args.prompt || '').slice(0, 120) }),
+};
+
 /** Заголовок карточки инструмента по-человечески (CC7.2): «Edit main.js +3 −1», «Bash npm test». */
 function toolTitle(name, argsText, result) {
   let args = {};
@@ -444,36 +449,8 @@ function toolTitle(name, argsText, result) {
   } catch {
     args = {};
   }
-  const file = (value) => String(value || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/');
-  const stats = result?.diff ? ` +${result.diff.added} −${result.diff.removed}` : '';
-  switch (name) {
-    case 'read_file': {
-      const range = args.offset || args.limit ? `:${args.offset || 1}${args.limit ? `-${(args.offset || 1) + args.limit - 1}` : ''}` : '';
-      return { verb: 'Read', detail: `${file(args.path)}${range}` };
-    }
-    case 'list_files':
-      return { verb: 'List', detail: file(args.path) || '.' };
-    case 'grep':
-      return { verb: 'Grep', detail: `${args.pattern || ''}${args.path ? ` в ${file(args.path)}` : ''}` };
-    case 'write_file':
-      return { verb: result?.diff?.created ? 'Create' : 'Write', detail: `${file(args.path)}${stats}` };
-    case 'edit_file':
-      return { verb: 'Edit', detail: `${file(args.path)}${stats}` };
-    case 'run_shell':
-      return { verb: 'Bash', detail: String(args.command || '') };
-    case 'memory_append':
-      return { verb: 'Memory', detail: `+ ${args.scope || 'project'}` };
-    case 'ask_user':
-      return { verb: 'Ask', detail: args.questions?.[0]?.question || '' };
-    case 'exit_plan':
-      return { verb: 'Plan', detail: 'план на согласование' };
-    case 'load_skill':
-      return { verb: 'Skill', detail: args.name || '' };
-    case 'agent':
-      return { verb: `Agent ${args.type || ''}`.trim(), detail: args.description || String(args.prompt || '').slice(0, 120) };
-    default:
-      return { verb: name.startsWith('mcp__') ? `MCP ${name.split('__')[1]}` : name, detail: String(argsText || '').slice(0, 160) };
-  }
+  if (Object.hasOwn(TOOL_TITLES, name)) return TOOL_TITLES[name](args, result);
+  return { verb: name.startsWith('mcp__') ? `MCP ${name.split('__')[1]}` : name, detail: String(argsText || '').slice(0, 160) };
 }
 
 function toolCard(id, name, argsText) {
