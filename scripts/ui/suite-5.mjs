@@ -329,7 +329,7 @@ async function section50(shared) {
 
 /** [51] Multica: статусы обратно в tasks.md (F14, ADR 0089) */
 async function section51(shared) {
-  const { check, multicaProjectCalls, multicaPulls, multicaTargets, ui, wait } = shared;
+  const { check, externalOpens, multicaLinks, multicaProjectCalls, multicaPulls, multicaTargets, ui, wait } = shared;
     console.log('\n[51] Multica: статусы обратно в tasks.md (F14, ADR 0089)');
     await ui(`document.querySelector('[data-panel=multica]').click()`);
     await wait(700);
@@ -350,6 +350,15 @@ async function section51(shared) {
     await wait(400);
     const ownProjects = await ui(`[...document.querySelector('.modal-backdrop .multica-project').options].map((o) => o.value).join(',')`);
     check('смена workspace перезагружает проекты', ownProjects === '' && multicaProjectCalls.includes('ws-own'), ownProjects);
+    // Ссылка на проект в Web UI (ADR 0143): slug workspace, а не UUID в пути.
+    check('в панели Multica — «Открыть проект»', await ui(`document.querySelector('.modal-backdrop .multica-open-project')?.textContent === 'Открыть проект'`));
+    await ui(`document.querySelector('.modal-backdrop .multica-open-project').click()`);
+    await wait(400);
+    check('«Открыть проект»: ссылка собрана и открыта в браузере', multicaLinks.length === 1 && multicaLinks[0] && externalOpens.includes('http://127.0.0.1:13000/mai-code/projects/pr-mai'), `${JSON.stringify(multicaLinks)} ${JSON.stringify(externalOpens)}`);
+    await ui(`document.querySelector('.modal-backdrop .multica-open-project').click()`);
+    await wait(400);
+    const linkErr = await ui(`[...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' | ')`);
+    check('без slug — понятная ошибка, браузер не открывается', /slug workspace/.test(linkErr) && externalOpens.length === 1, linkErr);
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
     await ui(`document.querySelector('#auth-btn')?.click()`);
     await wait(500);

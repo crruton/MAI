@@ -36,6 +36,7 @@ handle('multica:install', () => {
 handle('multica:auth', () => multica.authStatus(multicaTarget()));
 handle('multica:issues', (_e, limit) => multica.listIssues(limit || 30, multicaTarget()));
 handle('multica:target', (_e, projectDir) => multicaTarget(projectDir));
+handle('multica:projectLink', (_e, projectDir) => multica.projectLink(multicaTarget(projectDir)));
 handle('multica:workspaces', () => multica.listWorkspaces());
 handle('multica:projects', (_e, workspaceId) => multica.listProjects({ workspaceId: workspaceId || multicaTarget().workspaceId }));
 handle('multica:setTarget', (_e, payload) => {

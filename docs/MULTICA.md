@@ -87,6 +87,7 @@ Tokens** → **Create token**, затем `multica login --token mul_...`.
     "url": "http://localhost:8080",
     "appUrl": "http://localhost:3000",
     "workspaceId": "",
+    "workspaceSlug": "",
     "command": "multica"
   }
 }
@@ -177,6 +178,18 @@ npm.cmd run multica:worker -- --agent mai-dev --project C:workapp --allow "run_s
 
 Не проверено на живом сервере: формат ответа `workspace list` и `project list`.
 Если список пуст или пришла ошибка, id можно вписать в файл вручную.
+
+### Ссылка на проект в Web UI
+
+Кнопка **Открыть проект** в панели **Multica** открывает страницу проекта этой
+папки: `<Web UI>/<slug workspace>/projects/<id проекта>` (ADR 0143). Заполните
+поле **Slug workspace** — это часть адреса Web UI, например `mai-code` в
+`http://localhost:3000/mai-code/issues`.
+
+Почему slug, а не UUID: маршрут Multica разбирает первый сегмент как slug. UUID
+в этом месте даёт страницу «Рабочее пространство недоступно» (проверено на
+Multica 0.14.0). Если slug не задан, кнопка показывает ошибку и браузер не
+открывает.
 
 ## MR и задачи
 
