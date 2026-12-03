@@ -315,63 +315,87 @@ export async function openOnboarding() {
   roles();
 }
 
+const CONNECTOR_STATUS = { ready: ['подключён', 'ok'], needs_auth: ['нужен вход', 'warn'] };
+const CONNECTOR_AUTH = { oauth: 'Вход через браузер', token: 'Нужен токен — хранится зашифрованным' };
+
+/** Кнопка «Подключить» или «Отключить» облачного коннектора; refresh — перерисовать список. */
+function connectorButton(c, token, refresh) {
+  if (c.installed) {
+    return el('button', {
+      class: 'btn ghost small connector-remove',
+      type: 'button',
+      text: 'Отключить',
+      onclick: async () => {
+        if (!window.confirm(`Отключить ${c.name}? Вход и токен будут удалены.`)) return;
+        await api.mcp.removeConnector(c.id);
+        refresh();
+      },
+    });
+  }
+  return el('button', {
+    class: 'btn primary small connector-add',
+    type: 'button',
+    text: 'Подключить',
+    onclick: async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      button.textContent = c.auth === 'oauth' ? 'Ждём браузер…' : 'Подключаем…';
+      const r = await api.mcp.addConnector(c.id, token?.value || '');
+      if (r?.ok === false) toast(r.error, 'err');
+      else toast(`${c.name} подключён: инструментов ${r.tools?.length || 0}`, 'ok');
+      state.settings = await api.settings.get();
+      refresh();
+    },
+  });
+}
+
+/** Карточка облачного коннектора. */
+function connectorCard(c, refresh) {
+  const needsToken = c.auth === 'token' && !c.installed;
+  const token = needsToken ? el('input', { class: 'connector-token', type: 'password', placeholder: c.tokenHint || 'токен', autocomplete: 'off' }) : null;
+  const [label, tone] = c.installed ? CONNECTOR_STATUS[c.status] || [c.status, ''] : ['', ''];
+  return el('div', { class: `connector${c.installed ? ' installed' : ''}`, 'data-id': c.id }, [
+    el('div', { class: 'connector-head' }, [
+      el('b', { text: c.name }),
+      el('span', { class: 'hint-text', text: ` · ${c.category}${c.source === 'managed' ? ' · от организации' : ''}` }),
+      label ? el('span', { class: `badge ${tone}`, text: label }) : null,
+    ]),
+    el('div', { class: 'hint-text', text: c.description }),
+    el('div', { class: 'hint-text connector-auth', text: CONNECTOR_AUTH[c.auth] || 'Без входа' }),
+    token,
+    needsToken && c.tokenUrl ? el('button', { class: 'btn ghost small', type: 'button', text: 'Где взять токен', onclick: () => api.openExternal(c.tokenUrl) }) : null,
+    el('div', { class: 'connector-actions' }, [
+      connectorButton(c, token, refresh),
+      c.docs ? el('button', { class: 'btn ghost small', type: 'button', text: 'Описание', onclick: () => api.openExternal(c.docs) }) : null,
+    ]),
+  ]);
+}
+
+const LOCAL_STATUS = { ready: ['работает', 'ok'], off: ['выключен', ''], missing: ['не настроен', ''], error: ['не отвечает', 'warn'] };
+
+/** Карточка локального коннектора; run(action, card) — действие кнопки. */
+function localConnectorCard(c, run) {
+  const [label, tone] = LOCAL_STATUS[c.status] || [c.status, ''];
+  return el('div', { class: `connector local${c.status === 'ready' ? ' installed' : ''}`, 'data-id': c.id }, [
+    el('div', { class: 'connector-head' }, [el('b', { text: c.name }), el('span', { class: `badge ${tone}`, text: label })]),
+    el('div', { class: 'hint-text', text: c.description }),
+    c.detail ? el('div', { class: 'hint-text connector-detail', text: c.detail }) : null,
+    el('div', { class: 'connector-actions' }, [
+      el('button', { class: `btn small local-action ${c.action.kind === 'toggle' && !c.action.enabled ? 'primary' : 'ghost'}`, type: 'button', text: c.action.label, onclick: () => run(c.action, c) }),
+      c.extra ? el('button', { class: 'btn ghost small local-extra', type: 'button', text: c.extra.label, onclick: () => run(c.extra, c) }) : null,
+    ]),
+  ]);
+}
+
 export async function openConnectors({ only = [] } = {}) {
   const grid = el('div', { class: 'connectors' });
   const render = async () => {
     // Из онбординга (CW6.2) — только коннекторы, подходящие роли.
     const list = (await api.mcp.connectors()).filter((c) => !only.length || only.includes(c.id));
-    grid.replaceChildren(
-      ...list.map((c) => {
-        const token = c.auth === 'token' && !c.installed ? el('input', { class: 'connector-token', type: 'password', placeholder: c.tokenHint || 'токен', autocomplete: 'off' }) : null;
-        const label = c.installed ? (c.status === 'ready' ? 'подключён' : c.status === 'needs_auth' ? 'нужен вход' : c.status) : '';
-        return el('div', { class: `connector${c.installed ? ' installed' : ''}`, 'data-id': c.id }, [
-          el('div', { class: 'connector-head' }, [
-            el('b', { text: c.name }),
-            el('span', { class: 'hint-text', text: ` · ${c.category}${c.source === 'managed' ? ' · от организации' : ''}` }),
-            label ? el('span', { class: `badge ${c.status === 'ready' ? 'ok' : c.status === 'needs_auth' ? 'warn' : ''}`, text: label }) : null,
-          ]),
-          el('div', { class: 'hint-text', text: c.description }),
-          el('div', { class: 'hint-text connector-auth', text: c.auth === 'oauth' ? 'Вход через браузер' : c.auth === 'token' ? 'Нужен токен — хранится зашифрованным' : 'Без входа' }),
-          token,
-          c.auth === 'token' && c.tokenUrl && !c.installed
-            ? el('button', { class: 'btn ghost small', type: 'button', text: 'Где взять токен', onclick: () => api.openExternal(c.tokenUrl) })
-            : null,
-          el('div', { class: 'connector-actions' }, [
-            c.installed
-              ? el('button', {
-                  class: 'btn ghost small connector-remove',
-                  type: 'button',
-                  text: 'Отключить',
-                  onclick: async () => {
-                    if (!window.confirm(`Отключить ${c.name}? Вход и токен будут удалены.`)) return;
-                    await api.mcp.removeConnector(c.id);
-                    render();
-                  },
-                })
-              : el('button', {
-                  class: 'btn primary small connector-add',
-                  type: 'button',
-                  text: 'Подключить',
-                  onclick: async (e) => {
-                    const button = e.currentTarget;
-                    button.disabled = true;
-                    button.textContent = c.auth === 'oauth' ? 'Ждём браузер…' : 'Подключаем…';
-                    const r = await api.mcp.addConnector(c.id, token?.value || '');
-                    if (r?.ok === false) toast(r.error, 'err');
-                    else toast(`${c.name} подключён: инструментов ${r.tools?.length || 0}`, 'ok');
-                    state.settings = await api.settings.get();
-                    render();
-                  },
-                }),
-            c.docs ? el('button', { class: 'btn ghost small', type: 'button', text: 'Описание', onclick: () => api.openExternal(c.docs) }) : null,
-          ]),
-        ]);
-      }),
-    );
+    grid.replaceChildren(...list.map((c) => connectorCard(c, render)));
   };
   // Локальные коннекторы (CW3.3, ADR 0072): сервисы на вашей машине или в сети команды.
   const localGrid = el('div', { class: 'connectors local-connectors' }, [el('p', { class: 'hint-text', text: 'Проверяю локальные сервисы…' })]);
-  const LOCAL_STATUS = { ready: ['работает', 'ok'], off: ['выключен', ''], missing: ['не настроен', ''], error: ['не отвечает', 'warn'] };
   let view = null;
   const runLocal = async (action, card) => {
     if (action.kind === 'toggle') {
@@ -387,20 +411,7 @@ export async function openConnectors({ only = [] } = {}) {
   };
   const renderLocal = async () => {
     const cards = (await api.mcp.localConnectors?.().catch(() => [])) || [];
-    localGrid.replaceChildren(
-      ...cards.map((c) => {
-        const [label, tone] = LOCAL_STATUS[c.status] || [c.status, ''];
-        return el('div', { class: `connector local${c.status === 'ready' ? ' installed' : ''}`, 'data-id': c.id }, [
-          el('div', { class: 'connector-head' }, [el('b', { text: c.name }), el('span', { class: `badge ${tone}`, text: label })]),
-          el('div', { class: 'hint-text', text: c.description }),
-          c.detail ? el('div', { class: 'hint-text connector-detail', text: c.detail }) : null,
-          el('div', { class: 'connector-actions' }, [
-            el('button', { class: `btn small local-action ${c.action.kind === 'toggle' && !c.action.enabled ? 'primary' : 'ghost'}`, type: 'button', text: c.action.label, onclick: () => runLocal(c.action, c) }),
-            c.extra ? el('button', { class: 'btn ghost small local-extra', type: 'button', text: c.extra.label, onclick: () => runLocal(c.extra, c) }) : null,
-          ]),
-        ]);
-      }),
-    );
+    localGrid.replaceChildren(...cards.map((c) => localConnectorCard(c, runLocal)));
   };
   view = openModal({
     title: 'Коннекторы',
