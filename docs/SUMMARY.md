@@ -32,6 +32,7 @@
 - [Развёртывание](DEPLOYMENT.md)
 - [Kubernetes](KUBERNETES.md)
 - [Observability](OBSERVABILITY.md)
+- [Нагрузка, многопользовательский режим и метрики](PERFORMANCE.md)
 - [DNS и домены](DNS.md)
 - [Доменное имя](DOMAIN.md)
 - [OpenScion](OPENSCION.md)
