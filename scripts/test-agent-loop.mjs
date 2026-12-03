@@ -1160,6 +1160,8 @@ console.log('\n[26] Трассировка: прогон → шаг → инст
   check('инструмент: класс и решение PolicyEngine', read?.attributes['agent.tool.class'] === 'read' && read.attributes['agent.decision'] === 'allow' && read.attributes['agent.tool.ok'] === true, JSON.stringify(read?.attributes));
   check('субагент — внутри спана инструмента agent', sub && sub.parentSpanId === agentTool?.spanId && sub.attributes['agent.subagent'] === 'explore');
   check('всё в одном trace', spans.every((s) => s.traceId === tracer.traceId));
+  const steps = by('agent.step');
+  check('шаг: TTFT и длительность (TTFT ≤ длительности)', steps.every((s) => s.attributes['gen_ai.server.time_to_first_token'] >= 0 && s.attributes['agent.step.duration_ms'] >= 0 && s.attributes['gen_ai.server.time_to_first_token'] * 1000 <= s.attributes['agent.step.duration_ms'] + 1), JSON.stringify(steps.map((s) => [s.attributes['gen_ai.server.time_to_first_token'], s.attributes['agent.step.duration_ms']])));
 }
 
 console.log('\n[27] Ревизор: режим и проверка изменённых файлов сам (F5)');

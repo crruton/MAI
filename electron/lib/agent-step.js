@@ -154,7 +154,17 @@ export async function runStep({ route, gateway, settings, signal, emit, tools, e
       text: `Модель молчит дольше ${seconds(idleMs)} — ход прерван. Повторите запрос.`,
     });
   });
-  const s = { route, gateway, settings, signal, emit, tools, effort, buildRequest, textToolsAllowed, fallback, fallbackUse, guard, turn: emptyTurn() };
+  // TTFT: от начала шага (с повторами — как ждёт пользователь) до первого чанка ответа модели.
+  const started = Date.now();
+  let firstChunkMs = null;
+  const timedGuard = {
+    ...guard,
+    touch: () => {
+      if (firstChunkMs === null) firstChunkMs = Date.now() - started;
+      guard.touch();
+    },
+  };
+  const s = { route, gateway, settings, signal, emit, tools, effort, buildRequest, textToolsAllowed, fallback, fallbackUse, guard: timedGuard, turn: emptyTurn() };
 
   // Спан шага (F22): запрос к модели с повторами.
   const stepSpan = tracer.start('agent.step', { 'agent.model': route.model, 'agent.iteration': iteration + 1 }, runSpan);
@@ -167,6 +177,8 @@ export async function runStep({ route, gateway, settings, signal, emit, tools, e
       'agent.model': route.model,
       'agent.transport': route.useResponses ? 'responses' : 'chat',
       'agent.retries': s.retries,
+      'agent.step.duration_ms': Date.now() - started,
+      ...(firstChunkMs === null ? {} : { 'gen_ai.server.time_to_first_token': firstChunkMs / 1000 }),
       'agent.fallback': fallbackUse.active,
       'agent.tool_calls': s.turn.calls.length,
       'gen_ai.usage.input_tokens': s.turn.usage?.input ?? s.turn.usage?.prompt_tokens,

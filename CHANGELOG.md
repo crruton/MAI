@@ -10,6 +10,7 @@
 
 ### Added
 
+- TTFT и длительность шага модели: спан `agent.step` несёт `gen_ai.server.time_to_first_token` (от начала шага с повторами до первого чанка) и `agent.step.duration_ms`; метрики `mai_model_ttft_seconds`, `mai_model_ttft_steps`, `mai_model_step_seconds`, `mai_model_steps`; панель «Модель: TTFT и длительность шага» на дашборде Grafana.
 - `npm run test:app`: настоящее приложение (`main.js`, preload, renderer) в чистом профиле под
   управлением CDP; 18 каналов чтения сверяются со снимком форм ответа (R0.3). `npm run coverage`
   включает тесты Electron (`test-ui`, `test-agent-loop`, `test:app`) — 64% строк. ADR 0142: обработчики

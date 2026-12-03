@@ -18,8 +18,8 @@ check('нет цены или неверная — null', priceOf(pricing, 'othe
 console.log('[2] спаны → счётчики');
 let t = 1_700_000_000_000;
 const m = createMetrics({ pricing: () => pricing, now: () => t });
-m.fromSpan('agent.step', { attributes: { 'agent.model': 'openai/gpt-5', 'gen_ai.usage.input_tokens': 2000, 'gen_ai.usage.output_tokens': 300 } });
-m.fromSpan('agent.step', { attributes: { 'agent.model': 'openai/gpt-5', 'gen_ai.usage.input_tokens': 1000 } });
+m.fromSpan('agent.step', { attributes: { 'agent.model': 'openai/gpt-5', 'gen_ai.usage.input_tokens': 2000, 'gen_ai.usage.output_tokens': 300, 'agent.step.duration_ms': 4000, 'gen_ai.server.time_to_first_token': 0.8 } });
+m.fromSpan('agent.step', { attributes: { 'agent.model': 'openai/gpt-5', 'gen_ai.usage.input_tokens': 1000, 'agent.step.duration_ms': 2000 } });
 m.fromSpan('agent.step', { attributes: { 'agent.model': 'local/qwen' , 'gen_ai.usage.input_tokens': 50, 'gen_ai.usage.output_tokens': 5 } });
 m.fromSpan('agent.step', { attributes: { 'agent.model': 'openai/gpt-5' }, error: 'HTTP 500' });
 m.fromSpan('agent.step', { attributes: { 'agent.model': 'openai/gpt-5' }, error: 'остановлено' });
@@ -39,6 +39,8 @@ check('ошибка модели считается, остановка — не
 check('инструменты: ok и ошибки (по флагу и по error)', get('mai_tool_calls', { ok: 'true' }) === 2 && get('mai_tool_calls', { tool: 'run_shell', ok: 'false' }) === 1 && get('mai_tool_calls', { tool: 'write_file', ok: 'false' }) === 1);
 check('решения: allow, ask+отклонено, deny; без решения — нет записи', get('mai_permission_decisions', { decision: 'allow', approved: 'true' }) === 1 && get('mai_permission_decisions', { decision: 'ask', approved: 'false', cls: 'exec' }) === 1 && get('mai_permission_decisions', { decision: 'deny' }) === 1 && get('mai_permission_decisions', {}) === 3);
 check('прогоны: ok, stopped, error', get('mai_agent_runs', { outcome: 'ok' }) === 1 && get('mai_agent_runs', { outcome: 'stopped' }) === 1 && get('mai_agent_runs', { outcome: 'error' }) === 1);
+check('TTFT: сумма и число шагов с TTFT; шаг без чанка — не в TTFT', Math.abs(get('mai_model_ttft_seconds', { model: 'openai/gpt-5' }) - 0.8) < 1e-12 && get('mai_model_ttft_steps', { model: 'openai/gpt-5' }) === 1, get('mai_model_ttft_steps', { model: 'openai/gpt-5' }));
+check('шаги и их длительность: ошибки и остановки не считаются', get('mai_model_steps', { model: 'openai/gpt-5' }) === 2 && get('mai_model_step_seconds', { model: 'openai/gpt-5' }) === 6, get('mai_model_steps', { model: 'openai/gpt-5' }));
 check('чужие спаны не считаются', !m.series().some((s) => /runtime/.test(s.name)));
 
 console.log('[3] OTLP');
@@ -46,7 +48,7 @@ t += 15_000;
 const res = { attributes: [{ key: 'service.name', value: { stringValue: 'mai-code' } }] };
 const otlp = m.toOtlp(res);
 const ms = otlp.resourceMetrics[0].scopeMetrics[0].metrics;
-check('все шесть метрик, монотонные кумулятивные', ms.length === 6 && ms.every((x) => x.sum.isMonotonic && x.sum.aggregationTemporality === 2) && ms.every((x) => METRIC_NAMES.includes(x.name)), ms.map((x) => x.name).join());
+check('все десять метрик, монотонные кумулятивные', ms.length === 10 && ms.every((x) => x.sum.isMonotonic && x.sum.aggregationTemporality === 2) && ms.every((x) => METRIC_NAMES.includes(x.name)), ms.map((x) => x.name).join());
 const cost = ms.find((x) => x.name === 'mai_cost_usd').sum.dataPoints[0];
 const tokens = ms.find((x) => x.name === 'mai_tokens').sum.dataPoints[0];
 check('стоимость — asDouble, счётчики — asInt строкой', typeof cost.asDouble === 'number' && typeof tokens.asInt === 'string');

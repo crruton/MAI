@@ -7,6 +7,10 @@
  *   mai_tokens_total{model, kind}                       токены: input / output
  *   mai_cost_usd_total{model}                           стоимость по ценам из telemetry.pricing
  *   mai_model_errors_total{model}                       ошибки запроса к модели
+ *   mai_model_steps_total{model}                        успешные шаги модели (запросы с ответом)
+ *   mai_model_ttft_seconds_total{model}                 сумма TTFT: средний = / mai_model_ttft_steps
+ *   mai_model_ttft_steps_total{model}                   шаги, где TTFT известен (был хотя бы один чанк)
+ *   mai_model_step_seconds_total{model}                 сумма длительности шагов: средняя = / mai_model_steps
  *   mai_tool_calls_total{tool, cls, ok}                 вызовы инструментов
  *   mai_permission_decisions_total{cls, decision, approved}  решения PolicyEngine
  *   mai_skill_loads_total{skill, ok}                    загрузки навыков агентом (E1.12, ADR 0133)
@@ -22,9 +26,9 @@
  * Модуль не зависит от Electron.
  */
 
-export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_tool_calls', 'mai_permission_decisions', 'mai_skill_loads', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
+export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_model_steps', 'mai_model_ttft_seconds', 'mai_model_ttft_steps', 'mai_model_step_seconds', 'mai_tool_calls', 'mai_permission_decisions', 'mai_skill_loads', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
 
-const DOUBLE = new Set(['mai_cost_usd', 'mai_ship_cost_usd', 'mai_ship_lead_time_seconds']);
+const DOUBLE = new Set(['mai_model_ttft_seconds', 'mai_model_step_seconds', 'mai_cost_usd', 'mai_ship_cost_usd', 'mai_ship_lead_time_seconds']);
 
 /** Цена модели за 1 млн токенов: точное имя или «провайдер/модель» → { input, output }. */
 export function priceOf(pricing = {}, model = '') {
@@ -51,6 +55,13 @@ function agentStepMetrics(add, a, error, pricing) {
   add('mai_tokens', { model, kind: 'output' }, output);
   const price = priceOf(pricing() || {}, model);
   if (price) add('mai_cost_usd', { model }, (input * price.input + output * price.output) / 1_000_000);
+  add('mai_model_steps', { model });
+  add('mai_model_step_seconds', { model }, (Number(a['agent.step.duration_ms']) || 0) / 1000);
+  const ttft = Number(a['gen_ai.server.time_to_first_token']);
+  if (ttft > 0) {
+    add('mai_model_ttft_seconds', { model }, ttft);
+    add('mai_model_ttft_steps', { model });
+  }
 }
 
 /** Метрики потока MAI Ship (E3.G1): корень trace MR приходит один раз — на merge. */
