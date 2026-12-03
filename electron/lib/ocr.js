@@ -149,7 +149,9 @@ function detectWinrt() {
   }
   const out = path.join(os.tmpdir(), 'mai-code-ocr', 'languages.json');
   fs.rmSync(out, { force: true });
-  const res = runPowerShell(['-File', script, '-ListLanguages', '-OutFile', out], 20000);
+  // Синхронный вызов в main-процессе: дольше 20 с окно ждать не должно. На холодном раннере CI
+  // первый запуск PowerShell с WinRT бывает дольше — там таймаут задаёт MAI_OCR_PROBE_TIMEOUT_MS.
+  const res = runPowerShell(['-File', script, '-ListLanguages', '-OutFile', out], Number(process.env.MAI_OCR_PROBE_TIMEOUT_MS) || 20000);
   const body = readJson(out);
   if (!body?.ok) {
     const detail = body?.error || (res.error?.message || res.stderr || '').trim().slice(0, 200);
