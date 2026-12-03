@@ -53,8 +53,114 @@ export async function* abortableStream(stream, signal) {
   }
 }
 
+/** Ход через /v1/responses: итог в out (content, reasoning, calls). */
+async function responsesTurn({ client, model, caps, textTools, gateway, requestMessages, tools, settings, effort, guard, emit, out }) {
+  const { system: instructions, rest } = splitSystem(requestMessages);
+  const turn = await streamResponseTurn({
+    client,
+    model,
+    instructions,
+    input: toInput(rest.map(toApiMessage)),
+    tools: caps.tools && !textTools ? toResponseTools(tools) : [],
+    temperature: caps.temperature ? settings.temperature ?? 0.3 : null,
+    effort: gateway.effortSupported && caps.effort.includes(effort) ? effort : '',
+    signal: guard.signal,
+    emit,
+    touch: guard.touch,
+  });
+  out.content = turn.content;
+  out.reasoning = turn.reasoning;
+  out.calls = turn.toolCalls;
+}
+
+/** Тело chat/completions со стримингом: кэш промпта (CC5.4), инструменты, температура и глубина. */
+function completionBody({ model, caps, textTools, gateway, requestMessages, tools, settings, effort }) {
+  return {
+    model,
+    messages: caps.cache && gateway.cacheSupported && settings.promptCache !== false ? withCacheControl(requestMessages) : requestMessages,
+    ...(caps.tools && !textTools ? { tools: tools.map((t) => t.schema) } : {}),
+    ...requestOptions(caps, { temperature: settings.temperature ?? 0.3, effort: gateway.effortSupported ? effort : '' }),
+    stream: true,
+  };
+}
+
+const errorText = (err) => String(err?.message || '');
+
 /**
- * Ход модели. `out` — { content, reasoning, calls, usage, useResponses }: читается и пишется.
+ * Шлюз отказал в параметре: метки кэша, глубина рассуждений или stream_options. Параметр
+ * снимается (и больше не шлётся), запрос повторяется; иначе ошибка уходит выше.
+ */
+function retryWithout(err, { body, gateway, requestMessages, model, emit }) {
+  if (gateway.cacheSupported && body.messages !== requestMessages && /cache_control/i.test(errorText(err))) {
+    gateway.cacheSupported = false;
+    body.messages = requestMessages;
+    emit({ type: 'notice', text: `${model}: шлюз не принимает метки кэша — без них` });
+    return true;
+  }
+  // Шлюз не знает reasoning_effort — повторяем без него и больше не шлём (CC7.11).
+  if (body.reasoning_effort && /reasoning_effort|reasoning|unrecognized|unknown param|extra.?(inputs|fields)/i.test(errorText(err))) {
+    gateway.effortSupported = false;
+    delete body.reasoning_effort;
+    emit({ type: 'notice', text: `${model}: шлюз не принимает глубину рассуждений — без неё` });
+    return true;
+  }
+  if (!gateway.streamUsage || !isStreamOptionsRejected(err)) throw err;
+  gateway.streamUsage = false;
+  return true;
+}
+
+/** Открыть стрим chat/completions; один повтор без параметра, который шлюз не принял. */
+async function openCompletionStream(client, body, ctx) {
+  const create = () => client.chat.completions.create(ctx.gateway.streamUsage ? { ...body, stream_options: { include_usage: true } } : body, { signal: ctx.guard.signal });
+  try {
+    return await create();
+  } catch (err) {
+    retryWithout(err, { ...ctx, body });
+    return create();
+  }
+}
+
+/** Дельта вызова инструмента → накопленный вызов по index. */
+function mergeToolCall(calls, call) {
+  const index = call.index ?? calls.length;
+  calls[index] ??= { id: '', name: '', arguments: '' };
+  if (call.id) calls[index].id = call.id;
+  if (call.function?.name) calls[index].name = call.function.name;
+  if (call.function?.arguments) calls[index].arguments += call.function.arguments;
+}
+
+/** Чтение стрима: usage, размышления, текст, вызовы инструментов. */
+async function readCompletionStream(stream, { guard, signal, emit, out }) {
+  const calls = [];
+  for await (const chunk of abortableStream(stream, guard.signal)) {
+    if (signal.aborted) break;
+    guard.touch();
+    if (chunk.usage) out.usage = normalizeUsage(chunk.usage);
+    const delta = chunk.choices?.[0]?.delta;
+    if (!delta) continue;
+    const reasoningDelta = delta.reasoning_content || delta.reasoning;
+    if (reasoningDelta) {
+      out.reasoning += reasoningDelta;
+      emit({ type: 'reasoning', text: reasoningDelta });
+    }
+    if (delta.content) {
+      out.content += delta.content;
+      emit({ type: 'delta', text: delta.content });
+    }
+    for (const call of delta.tool_calls || []) mergeToolCall(calls, call);
+  }
+  out.calls = calls.filter((c) => c && c.name);
+}
+
+/** Модель без вызова инструментов — одно предупреждение за прогон. */
+function noticeNoTools({ caps, gateway, textTools, model, emit }) {
+  if (caps.tools || gateway.toolsNoticeShown) return;
+  gateway.toolsNoticeShown = true;
+  emit({ type: 'notice', level: 'warn', text: textTools ? `${model} не поддерживает вызов инструментов — инструменты через текстовый протокол` : `${model} не вызывает инструменты — агент только отвечает текстом` });
+}
+
+/**
+ * Один ход модели: chat/completions со стримингом или /v1/responses. Итог — в out.
  * @param {object} p
  * @param {object} p.client клиент OpenAI-совместимого API
  * @param {string} p.model
@@ -64,93 +170,16 @@ export async function* abortableStream(stream, signal) {
  * @param {object[]} p.requestMessages
  * @param {object[]} p.tools записи инструментов ({ schema })
  */
-export async function modelTurn({ client, model, caps, textTools, gateway, requestMessages, tools, settings, effort, guard, signal, emit, out }) {
-  const runViaResponses = async () => {
-    const { system: instructions, rest } = splitSystem(requestMessages);
-    const turn = await streamResponseTurn({
-      client,
-      model,
-      instructions,
-      input: toInput(rest.map(toApiMessage)),
-      tools: caps.tools && !textTools ? toResponseTools(tools) : [],
-      temperature: caps.temperature ? settings.temperature ?? 0.3 : null,
-      effort: gateway.effortSupported && caps.effort.includes(effort) ? effort : '',
-      signal: guard.signal,
-      emit,
-      touch: guard.touch,
-    });
-    out.content = turn.content;
-    out.reasoning = turn.reasoning;
-    out.calls = turn.toolCalls;
-  };
-
+export async function modelTurn(p) {
+  const { client, model, gateway, requestMessages, guard, signal, emit, out } = p;
   if (out.useResponses) {
-    await runViaResponses();
+    await responsesTurn(p);
     return;
   }
   try {
-    if (!caps.tools && !gateway.toolsNoticeShown) {
-      gateway.toolsNoticeShown = true;
-      emit({ type: 'notice', level: 'warn', text: textTools ? `${model} не поддерживает вызов инструментов — инструменты через текстовый протокол` : `${model} не вызывает инструменты — агент только отвечает текстом` });
-    }
-    const body = {
-      model,
-      // Кэш промпта (CC5.4): метки cache_control там, где провайдер их понимает.
-      messages: caps.cache && gateway.cacheSupported && settings.promptCache !== false ? withCacheControl(requestMessages) : requestMessages,
-      ...(caps.tools && !textTools ? { tools: tools.map((t) => t.schema) } : {}),
-      ...requestOptions(caps, { temperature: settings.temperature ?? 0.3, effort: gateway.effortSupported ? effort : '' }),
-      stream: true,
-    };
-    let stream;
-    try {
-      stream = await client.chat.completions.create(
-        gateway.streamUsage ? { ...body, stream_options: { include_usage: true } } : body,
-        { signal: guard.signal },
-      );
-    } catch (err) {
-      // Шлюз не знает reasoning_effort — повторяем без него и больше не шлём (CC7.11).
-      if (gateway.cacheSupported && body.messages !== requestMessages && /cache_control/i.test(String(err?.message || ''))) {
-        gateway.cacheSupported = false;
-        body.messages = requestMessages;
-        emit({ type: 'notice', text: `${model}: шлюз не принимает метки кэша — без них` });
-        stream = await client.chat.completions.create(gateway.streamUsage ? { ...body, stream_options: { include_usage: true } } : body, { signal: guard.signal });
-      } else if (body.reasoning_effort && /reasoning_effort|reasoning|unrecognized|unknown param|extra.?(inputs|fields)/i.test(String(err?.message || ''))) {
-        gateway.effortSupported = false;
-        delete body.reasoning_effort;
-        emit({ type: 'notice', text: `${model}: шлюз не принимает глубину рассуждений — без неё` });
-        stream = await client.chat.completions.create(gateway.streamUsage ? { ...body, stream_options: { include_usage: true } } : body, { signal: guard.signal });
-      } else {
-        if (!gateway.streamUsage || !isStreamOptionsRejected(err)) throw err;
-        gateway.streamUsage = false;
-        stream = await client.chat.completions.create(body, { signal: guard.signal });
-      }
-    }
-
-    const calls = [];
-    for await (const chunk of abortableStream(stream, guard.signal)) {
-      if (signal.aborted) break;
-      guard.touch();
-      if (chunk.usage) out.usage = normalizeUsage(chunk.usage);
-      const delta = chunk.choices?.[0]?.delta;
-      if (!delta) continue;
-      const reasoningDelta = delta.reasoning_content || delta.reasoning;
-      if (reasoningDelta) {
-        out.reasoning += reasoningDelta;
-        emit({ type: 'reasoning', text: reasoningDelta });
-      }
-      if (delta.content) {
-        out.content += delta.content;
-        emit({ type: 'delta', text: delta.content });
-      }
-      for (const call of delta.tool_calls || []) {
-        const index = call.index ?? calls.length;
-        calls[index] ??= { id: '', name: '', arguments: '' };
-        if (call.id) calls[index].id = call.id;
-        if (call.function?.name) calls[index].name = call.function.name;
-        if (call.function?.arguments) calls[index].arguments += call.function.arguments;
-      }
-    }
-    out.calls = calls.filter((c) => c && c.name);
+    noticeNoTools(p);
+    const stream = await openCompletionStream(client, completionBody(p), { gateway, guard, requestMessages, model, emit });
+    await readCompletionStream(stream, p);
   } catch (err) {
     // Шлюз требует /v1/responses — повторяем этот же шаг новым транспортом.
     if (signal.aborted || guard.timedOut() || !isResponsesRequired(err)) throw err;
@@ -158,6 +187,6 @@ export async function modelTurn({ client, model, caps, textTools, gateway, reque
     out.content = '';
     out.reasoning = '';
     emit({ type: 'notice', text: `${model}: только /v1/responses — переключаюсь на него.` });
-    await runViaResponses();
+    await responsesTurn(p);
   }
 }

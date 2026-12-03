@@ -152,6 +152,76 @@ function result(decision, rule, reason, extra = {}) {
   return { decision, rule, reason, ...extra };
 }
 
+/** Самозащита (ADR 0109, п. 2): MR меняет конфигурацию Ship или CI. */
+function selfProtection(files, trace) {
+  const protectedRes = SELF_PROTECTED.map((g) => pathRe(g, { ignoreCase: true }));
+  const touched = files.filter((f) => protectedRes.some((re) => re.test(f)));
+  if (!touched.length) return null;
+  trace.push(`self-protection: ${touched.join(', ')}`);
+  return result('require_human', 'self-protection', `MR меняет конфигурацию Ship или CI: ${touched[0]}`);
+}
+
+function budgetCheck(facts) {
+  const budget = facts.budget || {};
+  const cost = facts.cost || {};
+  if (budget.per_mr_usd && cost.mr > budget.per_mr_usd) return result('require_human', 'budget', `бюджет MR исчерпан: $${cost.mr} из $${budget.per_mr_usd}`);
+  if (budget.monthly_usd && cost.month > budget.monthly_usd) return result('require_human', 'budget', `месячный бюджет исчерпан: $${cost.month} из $${budget.monthly_usd}`);
+  return null;
+}
+
+/** Ворота: Draft, pipeline, blocking-находки, размер. */
+function gateCheck(policy, facts, files) {
+  const gates = { pipeline: 'success', max_blocking_findings: 0, require_not_draft: true, ...(policy.gates || {}) };
+  if (gates.require_not_draft && facts.draft) return result('block', 'gate-draft', 'MR в статусе Draft');
+  if (gates.pipeline === 'success' && facts.pipeline !== 'success') return result('block', 'gate-pipeline', `pipeline не зелёный: ${facts.pipeline || 'нет'}`);
+  if ((facts.blockingFindings || 0) > gates.max_blocking_findings) return result('block', 'gate-findings', `blocking-находок ревью: ${facts.blockingFindings}`);
+  if (gates.max_changed_files && files.length > gates.max_changed_files) return result('require_human', 'gate-size', `изменено файлов: ${files.length} > ${gates.max_changed_files}`);
+  if (gates.max_changed_lines && facts.changedLines > gates.max_changed_lines) return result('require_human', 'gate-size', `изменено строк: ${facts.changedLines} > ${gates.max_changed_lines}`);
+  return null;
+}
+
+/** Самое строгое из совпавших правил; ни одно не совпало — default. */
+function ruleDecision(policy, facts, trace) {
+  let current = null;
+  for (const rule of policy.rules.filter((r) => ruleMatches(r, facts))) {
+    trace.push(`rule ${rule.name}: ${rule.decision}`);
+    const candidate = result(rule.decision, rule.name, rule.reason || `правило ${rule.name}`);
+    current = current ? stricter(current, candidate) : candidate;
+  }
+  if (current) return current;
+  trace.push(`default: ${policy.default}`);
+  return result(policy.default, 'default', 'ни одно правило не совпало');
+}
+
+/** Классификаторы: нет ответа — человек; «да» — when_true. */
+function applyClassifiers(current, policy, facts, trace) {
+  const answers = facts.classifiers || {};
+  let next = current;
+  for (const c of policy.classifiers || []) {
+    const value = answers[c.name];
+    if (value === undefined || value === null) {
+      trace.push(`classifier ${c.name}: нет ответа`);
+      next = stricter(next, result('require_human', c.name, `классификатор ${c.name} не посчитан`));
+    } else if (value === true) {
+      trace.push(`classifier ${c.name}: true → ${c.when_true}`);
+      next = stricter(next, result(c.when_true, c.name, c.question));
+    } else {
+      trace.push(`classifier ${c.name}: false`);
+    }
+  }
+  return next;
+}
+
+/** Апрув только при независимости моделей апрувера, ревьюера и исполнителя. */
+function checkModelIndependence(current, facts, trace) {
+  if (current.decision !== 'approve') return current;
+  const models = facts.models || {};
+  const independence = checkIndependence({ approver: models.approver, reviewer: models.reviewer, executors: models.executors || [], authorIsAgent: Boolean(facts.authorIsAgent), families: facts.families });
+  if (independence.ok) return current;
+  trace.push(`independence: ${independence.reason}`);
+  return result('require_human', 'independence', independence.reason);
+}
+
 /**
  * Решение по MR.
  *
@@ -166,74 +236,16 @@ function result(decision, rule, reason, extra = {}) {
 export function evaluate(policy, facts = {}) {
   const trace = [];
   const finish = (r) => ({ ...r, action: actionFor(policy, r), trace });
-
   if (facts.disabled) return { decision: 'require_human', rule: 'disabled', reason: 'Ship выключен', action: 'skip', trace };
-
   const errors = validatePolicy(policy);
   if (errors.length) return finish(result('block', 'policy-invalid', `политика не разобрана: ${errors.slice(0, 3).join('; ')}`));
 
   const files = (facts.files || []).map(normalizePath);
-  const protectedRes = SELF_PROTECTED.map((g) => pathRe(g, { ignoreCase: true }));
-  const touched = files.filter((f) => protectedRes.some((re) => re.test(f)));
-  if (touched.length) {
-    trace.push(`self-protection: ${touched.join(', ')}`);
-    return finish(result('require_human', 'self-protection', `MR меняет конфигурацию Ship или CI: ${touched[0]}`));
-  }
-
-  const budget = facts.budget || {};
-  const cost = facts.cost || {};
-  if (budget.per_mr_usd && cost.mr > budget.per_mr_usd) return finish(result('require_human', 'budget', `бюджет MR исчерпан: $${cost.mr} из $${budget.per_mr_usd}`));
-  if (budget.monthly_usd && cost.month > budget.monthly_usd) return finish(result('require_human', 'budget', `месячный бюджет исчерпан: $${cost.month} из $${budget.monthly_usd}`));
-
-  const gates = { pipeline: 'success', max_blocking_findings: 0, require_not_draft: true, ...(policy.gates || {}) };
-  if (gates.require_not_draft && facts.draft) return finish(result('block', 'gate-draft', 'MR в статусе Draft'));
-  if (gates.pipeline === 'success' && facts.pipeline !== 'success') return finish(result('block', 'gate-pipeline', `pipeline не зелёный: ${facts.pipeline || 'нет'}`));
-  if ((facts.blockingFindings || 0) > gates.max_blocking_findings) return finish(result('block', 'gate-findings', `blocking-находок ревью: ${facts.blockingFindings}`));
-  if (gates.max_changed_files && files.length > gates.max_changed_files) return finish(result('require_human', 'gate-size', `изменено файлов: ${files.length} > ${gates.max_changed_files}`));
-  if (gates.max_changed_lines && facts.changedLines > gates.max_changed_lines) return finish(result('require_human', 'gate-size', `изменено строк: ${facts.changedLines} > ${gates.max_changed_lines}`));
+  const early = selfProtection(files, trace) || budgetCheck(facts) || gateCheck(policy, facts, files);
+  if (early) return finish(early);
   trace.push('gates: ok');
-
-  let current = null;
-  for (const rule of policy.rules) {
-    if (!ruleMatches(rule, facts)) continue;
-    trace.push(`rule ${rule.name}: ${rule.decision}`);
-    const candidate = result(rule.decision, rule.name, rule.reason || `правило ${rule.name}`);
-    current = current ? stricter(current, candidate) : candidate;
-  }
-  if (!current) {
-    trace.push(`default: ${policy.default}`);
-    current = result(policy.default, 'default', 'ни одно правило не совпало');
-  }
-
-  const answers = facts.classifiers || {};
-  for (const c of policy.classifiers || []) {
-    const value = answers[c.name];
-    if (value === undefined || value === null) {
-      trace.push(`classifier ${c.name}: нет ответа`);
-      current = stricter(current, result('require_human', c.name, `классификатор ${c.name} не посчитан`));
-    } else if (value === true) {
-      trace.push(`classifier ${c.name}: true → ${c.when_true}`);
-      current = stricter(current, result(c.when_true, c.name, c.question));
-    } else {
-      trace.push(`classifier ${c.name}: false`);
-    }
-  }
-
-  if (current.decision === 'approve') {
-    const models = facts.models || {};
-    const independence = checkIndependence({
-      approver: models.approver,
-      reviewer: models.reviewer,
-      executors: models.executors || [],
-      authorIsAgent: Boolean(facts.authorIsAgent),
-      families: facts.families,
-    });
-    if (!independence.ok) {
-      trace.push(`independence: ${independence.reason}`);
-      current = result('require_human', 'independence', independence.reason);
-    }
-  }
-  return finish(current);
+  const byRules = applyClassifiers(ruleDecision(policy, facts, trace), policy, facts, trace);
+  return finish(checkModelIndependence(byRules, facts, trace));
 }
 
 /** Что делает бот при решении: observe никогда не ставит approve; enforce — только классам из enforce_classes. */

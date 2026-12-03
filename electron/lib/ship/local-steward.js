@@ -32,6 +32,44 @@ export function pickMr(mrs = [], { iid = null, branch = '' } = {}) {
   return mrs.find((m) => branch && m.source_branch === branch) || mrs.find((m) => m.head_pipeline?.status === 'failed') || null;
 }
 
+/** MR по номеру или по ветке папки. @returns {{ full } | { error }} */
+async function findMr(gitlab, projectId, { iid, branch }) {
+  if (iid) return { full: await gitlab.getMr(projectId, iid) };
+  const picked = pickMr(await gitlab.listOpenMrs(projectId, 20), { branch });
+  if (!picked) return { error: branch ? `нет открытого MR из ветки ${branch} и MR с красным CI` : 'нет открытого MR с красным CI' };
+  return { full: await gitlab.getMr(projectId, picked.iid) };
+}
+
+/** Настройки Ship из target-ветки; не разобраны — пустые. */
+async function shipConfigOf(gitlab, projectId, branch) {
+  try {
+    return parseYaml(String((await gitlab.getFile(projectId, SHIP_FILE, branch)) || '')) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** Краткие сведения о MR и его pipeline. */
+function mrSummary(full) {
+  const head = full.head_pipeline || null;
+  return {
+    mr: { iid: full.iid, title: full.title || '', url: full.web_url || '', branch: full.source_branch || '', target: full.target_branch || '', sha: full.sha || '', fork: Boolean(full.source_project_id && full.target_project_id && full.source_project_id !== full.target_project_id) },
+    pipeline: head ? { id: head.id, status: head.status || '', sha: head.sha || '', url: head.web_url || '' } : null,
+  };
+}
+
+/** Упавшие джобы красного pipeline (кроме ship:* и allow_failure) с хвостом лога. */
+async function failedJobs(gitlab, projectId, head) {
+  if (!head?.id || head.status !== 'failed') return [];
+  const failed = (await gitlab.getPipelineJobs(projectId, head.id)).filter((j) => j.status === 'failed' && !j.allow_failure && !String(j.name).startsWith('ship:'));
+  const jobs = [];
+  for (const j of failed.slice(0, MAX_JOBS)) {
+    const trace = String((await gitlab.getJobTrace(projectId, j.id)) || '');
+    jobs.push({ id: j.id, name: j.name, stage: j.stage || '', url: j.web_url || '', kind: classifyFailure(j, trace), trace: cleanTrace(trace) });
+  }
+  return jobs;
+}
+
 /**
  * Сбор данных для починки. `iid` — номер MR (необязателен), `branch` — текущая ветка папки.
  * Возвращает { mr, pipeline, jobs: [{ id, name, stage, kind, url, trace }], findings } или
@@ -40,37 +78,16 @@ export function pickMr(mrs = [], { iid = null, branch = '' } = {}) {
 export async function collectRedCi({ cwd, iid = null, branch = '', exec } = {}) {
   const gitlab = createGitlab({ url: 'https://glab.local', token: 'glab', fetch: glabFetch({ cwd, exec }) });
   const project = await gitlab.getProject(':id');
-  let full;
-  if (iid) {
-    full = await gitlab.getMr(project.id, iid);
-  } else {
-    const open = await gitlab.listOpenMrs(project.id, 20);
-    const picked = pickMr(open, { branch });
-    if (!picked) return { error: branch ? `нет открытого MR из ветки ${branch} и MR с красным CI` : 'нет открытого MR с красным CI' };
-    full = await gitlab.getMr(project.id, picked.iid);
-  }
+  const found = await findMr(gitlab, project.id, { iid, branch });
+  if (found.error) return { error: found.error };
+  const { full } = found;
   if (!full || full.state !== 'opened') return { error: `MR !${iid} не открыт` };
   // Kill-switch (E3.B5): метка ship::paused и enabled: false в ship.yaml останавливают и
   // локальный steward. Переменную MAI_SHIP_DISABLED из CI локально не прочитать.
-  let shipCfg = {};
-  try {
-    shipCfg = parseYaml(String((await gitlab.getFile(project.id, SHIP_FILE, full.target_branch)) || '')) || {};
-  } catch {
-    shipCfg = {};
-  }
-  const off = shipOff({ shipCfg, labels: full.labels || [] });
+  const off = shipOff({ shipCfg: await shipConfigOf(gitlab, project.id, full.target_branch), labels: full.labels || [] });
   if (off.off) return { error: `MR !${full.iid}: ${off.reason}${off.source === 'label' ? ' — снимите метку или напишите в MR @mai resume' : ''}` };
-  const head = full.head_pipeline || null;
-  const mr = { iid: full.iid, title: full.title || '', url: full.web_url || '', branch: full.source_branch || '', target: full.target_branch || '', sha: full.sha || '', fork: Boolean(full.source_project_id && full.target_project_id && full.source_project_id !== full.target_project_id) };
-  const pipeline = head ? { id: head.id, status: head.status || '', sha: head.sha || '', url: head.web_url || '' } : null;
-  const jobs = [];
-  if (head?.id && head.status === 'failed') {
-    const failed = (await gitlab.getPipelineJobs(project.id, head.id)).filter((j) => j.status === 'failed' && !j.allow_failure && !String(j.name).startsWith('ship:'));
-    for (const j of failed.slice(0, MAX_JOBS)) {
-      const trace = String((await gitlab.getJobTrace(project.id, j.id)) || '');
-      jobs.push({ id: j.id, name: j.name, stage: j.stage || '', url: j.web_url || '', kind: classifyFailure(j, trace), trace: cleanTrace(trace) });
-    }
-  }
+  const { mr, pipeline } = mrSummary(full);
+  const jobs = await failedJobs(gitlab, project.id, full.head_pipeline || null);
   const findings = blockingFindings(await gitlab.getDiscussions(project.id, full.iid));
   if (!jobs.length && !findings.length) {
     return { error: `MR !${mr.iid}: ${pipeline ? `pipeline ${pipeline.status || 'без статуса'}` : 'pipeline нет'}, открытых blocking-находок нет — чинить нечего`, mr, pipeline };

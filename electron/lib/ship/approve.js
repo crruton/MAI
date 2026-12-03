@@ -133,39 +133,16 @@ export async function gateExitCode(out, { gitlab, project, iid, botUsername = 'm
   return humans.length ? 0 : 3;
 }
 
-/**
- * @param {{ gitlab, project, iid, classify?: (question, diff) => Promise<boolean|null>,
- *           makeClassifier?: (shipCfg) => classify, env?: object, dryRun?: boolean }} options
- * @returns {Promise<{ status: string, result?: object, actions: string[] }>}
- */
-export async function runApprove({ gitlab, project, iid, classify = null, makeClassifier = null, env = {}, dryRun = false, fetch: doFetch = globalThis.fetch }) {
-  const actions = [];
-  const mr = await gitlab.getMr(project, iid);
-  if (mr.state !== 'opened') return { status: 'skipped', reason: `MR в состоянии ${mr.state}`, actions };
-  const target = mr.target_branch;
-  const sha = mr.sha;
-
-  // Настройки и политика — только из target branch (ADR 0109, п. 1).
-  const ship = readYaml(await gitlab.getFile(project, SHIP_FILE, target), SHIP_FILE);
-  const policyFile = readYaml(await gitlab.getFile(project, POLICY_FILE, target), POLICY_FILE);
-  if (ship.missing || policyFile.missing) return { status: 'skipped', reason: `нет ${ship.missing ? SHIP_FILE : POLICY_FILE} в ${target}`, actions };
-  const shipCfg = ship.data || {};
-  const meter = createMeter({ role: 'approve', pricing: shipCfg.pricing });
-  if (!classify && makeClassifier) classify = makeClassifier(shipCfg, meter);
-  const policy = policyFile.data;
-  const yamlError = policyFile.error || ship.error;
-
-  const labels = Array.isArray(mr.labels) ? mr.labels : [];
-  const disabled = shipOff({ env, shipCfg, labels }).off;
-  const diffs = await gitlab.getDiffs(project, iid);
+/** Факты MR для политики: файлы, строки, метки, pipeline, исполнители, бюджет. */
+async function collectFacts({ gitlab, project, iid, mr, env, shipCfg, policyData, disabled, notes, diffs }) {
   const { files, changedLines } = diffFacts(diffs);
   const commits = await gitlab.getCommits(project, iid);
-  const notesBefore = await gitlab.getNotes(project, iid);
+  const labels = Array.isArray(mr.labels) ? mr.labels : [];
   // Расход моделей (E3.B4): месяц считается, только если задан monthly_usd.
   const budget = shipCfg.budget || {};
-  const spent = budget.per_mr_usd || budget.monthly_usd ? await budgetState({ gitlab, project, iid, budget, notes: notesBefore }) : { mr: 0, month: 0 };
+  const spent = budget.per_mr_usd || budget.monthly_usd ? await budgetState({ gitlab, project, iid, budget, notes }) : { mr: 0, month: 0 };
   const executors = agentModelsFromCommits(commits.map((c) => c.message || ''));
-  const facts = {
+  return {
     files,
     changedLines,
     labels,
@@ -179,31 +156,87 @@ export async function runApprove({ gitlab, project, iid, classify = null, makeCl
     cost: { mr: spent.mr, month: spent.month ?? 0 },
     disabled,
     // Предварительный проход: классификаторы «нет». Модель зовём, только если так выходит approve.
-    classifiers: Object.fromEntries((Array.isArray(policyFile.data?.classifiers) ? policyFile.data.classifiers : []).map((c) => [c?.name, false])),
+    classifiers: Object.fromEntries((Array.isArray(policyData?.classifiers) ? policyData.classifiers : []).map((c) => [c?.name, false])),
   };
+}
+
+/**
+ * Классификаторы стоят денег: зовём модель, если без них решение — approve. Ещё — если без них
+ * нужен человек, а классификатор может ужесточить до block. Ошибка модели → «не посчитан».
+ */
+async function withClassifiers({ result, policy, facts, diffs, classify }) {
+  const list = Array.isArray(policy?.classifiers) ? policy.classifiers : [];
+  const canBlock = list.some((c) => c?.when_true === 'block');
+  if (!list.length || !(result.decision === 'approve' || (result.decision === 'require_human' && canBlock))) return result;
+  const diff = diffText(diffs);
+  for (const c of list) {
+    let answer = null;
+    if (classify) {
+      try {
+        answer = await classify(c.question, diff);
+      } catch {
+        answer = null; // ошибка модели → «не посчитан» → require_human
+      }
+    }
+    facts.classifiers[c.name] = answer;
+  }
+  return evaluate(policy, facts);
+}
+
+/** Последнее решение Ship в комментариях MR (до перезаписи). */
+function previousDecision(notes) {
+  return notes.map((n) => parseDecision(n.body)).filter(Boolean).sort((a, b) => String(a.at).localeCompare(String(b.at))).pop() || null;
+}
+
+/** Эскалация к человеку (E3.F4): ревьюеры по CODEOWNERS и уведомление в канал из ship.yaml. */
+async function escalateDecision({ gitlab, actions, ...rest }) {
+  let self = '';
+  try {
+    self = (await gitlab.getUser?.())?.username || '';
+  } catch {
+    self = '';
+  }
+  const escalation = await escalate({ gitlab, ...rest, self });
+  if (escalation.reviewers.length) actions.push(`reviewers:${escalation.reviewers.join(',')}`);
+  if (escalation.notified) actions.push('notified');
+  return escalation;
+}
+
+/** Настройки и политика — только из target branch (ADR 0109, п. 1). */
+async function readShipFiles(gitlab, project, target) {
+  const ship = readYaml(await gitlab.getFile(project, SHIP_FILE, target), SHIP_FILE);
+  const policyFile = readYaml(await gitlab.getFile(project, POLICY_FILE, target), POLICY_FILE);
+  return { ship, policyFile, missing: ship.missing ? SHIP_FILE : policyFile.missing ? POLICY_FILE : '' };
+}
+
+/**
+ * @param {{ gitlab, project, iid, classify?: (question, diff) => Promise<boolean|null>,
+ *           makeClassifier?: (shipCfg) => classify, env?: object, dryRun?: boolean }} options
+ * @returns {Promise<{ status: string, result?: object, actions: string[] }>}
+ */
+export async function runApprove({ gitlab, project, iid, classify = null, makeClassifier = null, env = {}, dryRun = false, fetch: doFetch = globalThis.fetch }) {
+  const actions = [];
+  const mr = await gitlab.getMr(project, iid);
+  if (mr.state !== 'opened') return { status: 'skipped', reason: `MR в состоянии ${mr.state}`, actions };
+  const target = mr.target_branch;
+  const sha = mr.sha;
+
+  const { ship, policyFile, missing } = await readShipFiles(gitlab, project, target);
+  if (missing) return { status: 'skipped', reason: `нет ${missing} в ${target}`, actions };
+  const shipCfg = ship.data || {};
+  const meter = createMeter({ role: 'approve', pricing: shipCfg.pricing });
+  const classifier = classify || (makeClassifier ? makeClassifier(shipCfg, meter) : null);
+  const policy = policyFile.data;
+  const yamlError = policyFile.error || ship.error;
+  const disabled = shipOff({ env, shipCfg, labels: Array.isArray(mr.labels) ? mr.labels : [] }).off;
+  const diffs = await gitlab.getDiffs(project, iid);
+  const notesBefore = await gitlab.getNotes(project, iid);
+  const facts = await collectFacts({ gitlab, project, iid, mr, env, shipCfg, policyData: policyFile.data, disabled, notes: notesBefore, diffs });
 
   // Битый YAML настроек или политики — блок с текстом ошибки, модель не зовём.
-  let result = yamlError
+  const result = yamlError
     ? { decision: 'block', rule: 'policy-invalid', reason: `не разобран YAML: ${yamlError}`, action: disabled ? 'skip' : 'block', trace: [yamlError] }
-    : evaluate(policy, facts);
-  // Классификаторы стоят денег: зовём модель, если без них решение — approve.
-  // Ещё — если без них нужен человек, а классификатор может ужесточить до block.
-  const canBlock = Array.isArray(policy?.classifiers) && policy.classifiers.some((c) => c?.when_true === 'block');
-  if (!yamlError && Array.isArray(policy?.classifiers) && policy.classifiers.length && (result.decision === 'approve' || (result.decision === 'require_human' && canBlock))) {
-    const diff = diffText(diffs);
-    for (const c of policy.classifiers) {
-      let answer = null;
-      if (classify) {
-        try {
-          answer = await classify(c.question, diff);
-        } catch {
-          answer = null; // ошибка модели → «не посчитан» → require_human
-        }
-      }
-      facts.classifiers[c.name] = answer;
-    }
-    result = evaluate(policy, facts);
-  }
+    : await withClassifiers({ result: evaluate(policy, facts), policy, facts, diffs, classify: classifier });
   if (result.action === 'skip') return { status: 'skipped', reason: result.reason, result, actions };
 
   const policyMode = policyFile.data?.mode;
@@ -213,8 +246,7 @@ export async function runApprove({ gitlab, project, iid, classify = null, makeCl
   if (dryRun) return { status: 'planned', result, note: body, actions, policyMode, record };
 
   // Прошлое решение — до перезаписи комментария: повтор по тому же SHA людей не дёргает (E3.F4).
-  const before = notesBefore;
-  const previous = before.map((n) => parseDecision(n.body)).filter(Boolean).sort((a, b) => String(a.at).localeCompare(String(b.at))).pop() || null;
+  const previous = previousDecision(notesBefore);
   const cost = meter.record();
   await upsertNote(gitlab, project, iid, 'approve', cost ? `${body}\n\n${costLine(cost)}` : body, { cost });
   actions.push('note');
@@ -228,18 +260,7 @@ export async function runApprove({ gitlab, project, iid, classify = null, makeCl
     await gitlab.approve(project, iid, sha);
     actions.push(`approve:${sha}`);
   }
-  // Эскалация к человеку (E3.F4): ревьюеры по CODEOWNERS и уведомление в канал из ship.yaml.
-  let escalation = null;
-  if (result.action === 'needs_human' || result.action === 'block') {
-    let self = '';
-    try {
-      self = (await gitlab.getUser?.())?.username || '';
-    } catch {
-      self = '';
-    }
-    escalation = await escalate({ gitlab, project, iid, mr, files, result, previous, sha, shipCfg, env, fetch: doFetch, self });
-    if (escalation.reviewers.length) actions.push(`reviewers:${escalation.reviewers.join(',')}`);
-    if (escalation.notified) actions.push('notified');
-  }
+  const needsHuman = result.action === 'needs_human' || result.action === 'block';
+  const escalation = needsHuman ? await escalateDecision({ gitlab, actions, project, iid, mr, files: facts.files, result, previous, sha, shipCfg, env, fetch: doFetch }) : null;
   return { status: 'done', result, actions, policyMode, record, escalation, cost };
 }

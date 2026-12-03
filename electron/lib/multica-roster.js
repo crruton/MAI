@@ -97,63 +97,86 @@ export const squadMemberRemoveArgs = (step, target = {}) => [...targetArgs(targe
 
 /* ---------- план ---------- */
 
+/** Приглашения участникам профиля, которых нет в workspace. */
+function inviteSteps(desired, byEmail) {
+  return (desired.members || [])
+    .filter((m) => !byEmail.has(low(m.email)))
+    .map((m) => ({ kind: 'invite', email: low(m.email), role: m.role || 'member', label: `пригласить ${low(m.email)} (${m.role || 'member'})` }));
+}
+
+/** Проекты профиля, которых нет в workspace. */
+function projectSteps(desired, current) {
+  const projects = new Set((current.projects || []).map((p) => low(p.name || p.title)));
+  return (desired.projects || [])
+    .filter((p) => !projects.has(low(p.title)))
+    .map((p) => ({ kind: 'project', title: p.title, description: p.description || '', lead: p.lead || '', repos: p.repos || [], label: `создать проект «${p.title}»` }));
+}
+
+/** Участники squad из профиля с id в workspace; ненайденные — в unresolved. */
+function squadMembers(s, { byEmail, agentByName }, unresolved) {
+  const want = [];
+  for (const x of s.members || []) {
+    const ref = x.agent ? agentByName.get(low(x.agent)) : byEmail.get(low(x.member));
+    if (!ref?.id) {
+      unresolved.push(`squad «${s.name}»: ${x.agent ? `агента «${x.agent}»` : `участника ${x.member}`} нет в workspace${x.member ? ' (приглашение не принято?)' : ''}`);
+      continue;
+    }
+    want.push({ id: ref.id, type: x.agent ? 'agent' : 'member', role: x.role || 'member', name: x.agent || x.member });
+  }
+  return want;
+}
+
+/** Шаги одного squad: создать (если лидер есть), добавить недостающих, убрать лишних при prune. */
+function squadSteps(s, have, lookup, { prune }, unresolved) {
+  const steps = [];
+  if (!have) {
+    if (!lookup.agentByName.has(low(s.leader))) unresolved.push(`squad «${s.name}»: агента-лидера «${s.leader}» нет в workspace`);
+    else steps.push({ kind: 'squad', name: s.name, leader: s.leader, description: s.description || '', label: `создать squad «${s.name}» (лидер ${s.leader})` });
+  }
+  const want = squadMembers(s, lookup, unresolved);
+  const existing = have?.members || [];
+  for (const w of want.filter((x) => !existing.some((e) => e.id === x.id))) {
+    steps.push({ kind: 'squad-add', squad: s.name, squadId: have?.id || '', memberId: w.id, type: w.type, role: w.role, label: `squad «${s.name}»: добавить ${w.name}` });
+  }
+  if (prune && have) {
+    for (const e of existing.filter((x) => !want.some((w) => w.id === x.id))) {
+      steps.push({ kind: 'squad-remove', squad: s.name, squadId: have.id, memberId: e.id, type: e.type || 'agent', label: `squad «${s.name}»: убрать ${e.id}` });
+    }
+  }
+  return steps;
+}
+
+/** Что есть в workspace, но не в профиле (для отчёта; без prune не удаляется). */
+function extraOf(desired, current, members) {
+  const wantEmails = new Set((desired.members || []).map((m) => low(m.email)));
+  const wantProjects = new Set((desired.projects || []).map((p) => low(p.title)));
+  const wantSquads = new Set((desired.squads || []).map((s) => low(s.name)));
+  return {
+    members: desired.members ? members.filter((m) => m.email && !wantEmails.has(m.email)).map((m) => m.email) : [],
+    projects: desired.projects ? (current.projects || []).map((p) => p.name || p.title).filter((t) => !wantProjects.has(low(t))) : [],
+    squads: desired.squads ? (current.squads || []).map((s) => s.name).filter((n) => !wantSquads.has(low(n))) : [],
+  };
+}
+
 /**
  * desired — `multica` профиля; current — { members, agents, projects: [{ id, name }], squads:
  * [{ id, name, members: [{ id, type }] }] }. Возвращает { steps, extra, unresolved }.
  * Участник squad без id в workspace (ещё не принял приглашение, агента нет) — в unresolved.
  */
 export function planRoster(desired = {}, current = {}) {
-  const steps = [];
   const unresolved = [];
   const members = current.members || [];
-  const agents = current.agents || [];
-  const byEmail = new Map(members.filter((m) => m.email).map((m) => [m.email, m]));
-  const agentByName = new Map(agents.map((a) => [low(a.name), a]));
-  for (const m of desired.members || []) {
-    if (!byEmail.has(low(m.email))) steps.push({ kind: 'invite', email: low(m.email), role: m.role || 'member', label: `пригласить ${low(m.email)} (${m.role || 'member'})` });
-  }
-  const projects = new Set((current.projects || []).map((p) => low(p.name || p.title)));
-  for (const p of desired.projects || []) {
-    if (!projects.has(low(p.title))) steps.push({ kind: 'project', title: p.title, description: p.description || '', lead: p.lead || '', repos: p.repos || [], label: `создать проект «${p.title}»` });
-  }
-  const squads = new Map((current.squads || []).map((s) => [low(s.name), s]));
-  for (const s of desired.squads || []) {
-    const have = squads.get(low(s.name));
-    if (!have) {
-      if (!agentByName.has(low(s.leader))) unresolved.push(`squad «${s.name}»: агента-лидера «${s.leader}» нет в workspace`);
-      else steps.push({ kind: 'squad', name: s.name, leader: s.leader, description: s.description || '', label: `создать squad «${s.name}» (лидер ${s.leader})` });
-    }
-    const want = [];
-    for (const x of s.members || []) {
-      const ref = x.agent ? agentByName.get(low(x.agent)) : byEmail.get(low(x.member));
-      if (!ref?.id) {
-        unresolved.push(`squad «${s.name}»: ${x.agent ? `агента «${x.agent}»` : `участника ${x.member}`} нет в workspace${x.member ? ' (приглашение не принято?)' : ''}`);
-        continue;
-      }
-      want.push({ id: ref.id, type: x.agent ? 'agent' : 'member', role: x.role || 'member', name: x.agent || x.member });
-    }
-    const existing = have?.members || [];
-    for (const w of want) {
-      if (!existing.some((e) => e.id === w.id)) steps.push({ kind: 'squad-add', squad: s.name, squadId: have?.id || '', memberId: w.id, type: w.type, role: w.role, label: `squad «${s.name}»: добавить ${w.name}` });
-    }
-    if (desired.prune && have) {
-      for (const e of existing) {
-        if (!want.some((w) => w.id === e.id)) steps.push({ kind: 'squad-remove', squad: s.name, squadId: have.id, memberId: e.id, type: e.type || 'agent', label: `squad «${s.name}»: убрать ${e.id}` });
-      }
-    }
-  }
-  const wantEmails = new Set((desired.members || []).map((m) => low(m.email)));
-  const wantProjects = new Set((desired.projects || []).map((p) => low(p.title)));
-  const wantSquads = new Set((desired.squads || []).map((s) => low(s.name)));
-  return {
-    steps,
-    unresolved,
-    extra: {
-      members: desired.members ? members.filter((m) => m.email && !wantEmails.has(m.email)).map((m) => m.email) : [],
-      projects: desired.projects ? (current.projects || []).map((p) => p.name || p.title).filter((t) => !wantProjects.has(low(t))) : [],
-      squads: desired.squads ? (current.squads || []).map((s) => s.name).filter((n) => !wantSquads.has(low(n))) : [],
-    },
+  const lookup = {
+    byEmail: new Map(members.filter((m) => m.email).map((m) => [m.email, m])),
+    agentByName: new Map((current.agents || []).map((a) => [low(a.name), a])),
   };
+  const squads = new Map((current.squads || []).map((s) => [low(s.name), s]));
+  const steps = [
+    ...inviteSteps(desired, lookup.byEmail),
+    ...projectSteps(desired, current),
+    ...(desired.squads || []).flatMap((s) => squadSteps(s, squads.get(low(s.name)), lookup, desired, unresolved)),
+  ];
+  return { steps, unresolved, extra: extraOf(desired, current, members) };
 }
 
 /** Есть ли в профиле что приводить. */
