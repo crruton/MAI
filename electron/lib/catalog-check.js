@@ -106,86 +106,113 @@ export function scanText(text, { denyHosts = [], allowEmails = [], denyTerms = [
   return [...new Set(found)];
 }
 
+/** Запись каталога: semver, описание, source внутри catalog/. @returns папка пакета или null */
+function entryDir(root, entry, name, errors) {
+  if (!SEMVER_RE.test(String(entry.version || ''))) errors.push(`${name}: версия «${entry.version || ''}» не semver`);
+  if (!entry.description) errors.push(`${name}: нет description`);
+  const source = String(entry.source || '');
+  const dir = path.resolve(root, source);
+  const rel = path.relative(root, dir);
+  if (!source || rel.startsWith('..') || path.isAbsolute(rel) || !rel.replace(/\\/g, '/').startsWith('catalog/')) {
+    errors.push(`${name}: source должен быть папкой внутри catalog/`);
+    return null;
+  }
+  return dir;
+}
+
+/** Манифест пакета совпадает с записью каталога, есть владелец и лицензия. */
+function manifestErrors(manifest, entry, name) {
+  const errors = [];
+  if (manifest.name !== name) errors.push(`${name}: в ${MANIFEST} имя «${manifest.name}»`);
+  if (manifest.version !== entry.version) errors.push(`${name}: в каталоге ${entry.version}, в ${MANIFEST} ${manifest.version}`);
+  if (!manifest.owner) errors.push(`${name}: в ${MANIFEST} нет owner`);
+  if (!manifest.license) errors.push(`${name}: в ${MANIFEST} нет license`);
+  return errors;
+}
+
+/** Frontmatter навыка: имя папки, описание, версия пакета, владелец. */
+function frontmatterErrors(fm, at, skillName, version) {
+  const errors = [];
+  if (fm.name !== skillName) errors.push(`${at}: name во frontmatter «${fm.name || ''}»`);
+  if (!fm.description) errors.push(`${at}: нет description`);
+  if (!SEMVER_RE.test(fm.version || '')) errors.push(`${at}: version «${fm.version || ''}» не semver`);
+  else if (fm.version !== version) errors.push(`${at}: version ${fm.version} ≠ версии пакета ${version}`);
+  if (!fm.owner) errors.push(`${at}: нет owner`);
+  return errors;
+}
+
+/** Навык пакета: SKILL.md, frontmatter, размер, лицензия заимствованного. Ссылки на навыки — в out.refs. */
+function checkSkill(skillDir, at, version, out) {
+  const file = path.join(skillDir, 'SKILL.md');
+  if (!fs.existsSync(file)) {
+    out.errors.push(`${at}: нет SKILL.md`);
+    return;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  for (const ref of skillRefs(text)) out.refs.push({ from: at, ref });
+  const fm = frontmatter(text);
+  if (!fm) {
+    out.errors.push(`${at}: нет frontmatter`);
+    return;
+  }
+  out.errors.push(...frontmatterErrors(fm, at, path.basename(skillDir), version));
+  const lines = text.split('\n').length;
+  if (lines > MAX_SKILL_LINES) out.errors.push(`${at}: SKILL.md ${lines} строк > ${MAX_SKILL_LINES} — вынесите справку в references/ (ADR 0138)`);
+  if (fs.existsSync(path.join(skillDir, 'UPSTREAM.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE'))) out.errors.push(`${at}: есть UPSTREAM.md, нет LICENSE`);
+}
+
+/** Текстовые файлы пакета — через политику сканирования (секреты, внутренние адреса). */
+function scanPackageFiles(root, dir, scan, errors) {
+  for (const file of walk(dir)) {
+    if (!TEXT_EXT.has(path.extname(file).toLowerCase()) || path.basename(file) === 'LICENSE') continue;
+    for (const problem of scanText(fs.readFileSync(file, 'utf8'), scan)) errors.push(`${path.relative(root, file).replace(/\\/g, '/')}: ${problem}`);
+  }
+}
+
+/** Пакет каталога целиком: запись, манифест, навыки, файлы. */
+function checkPackage(root, entry, name, scan, out) {
+  const dir = entryDir(root, entry, name, out.errors);
+  if (!dir) return;
+  const manifest = readJson(path.join(dir, MANIFEST));
+  if (!manifest) {
+    out.errors.push(`${name}: нет ${MANIFEST} в ${String(entry.source || '')}`);
+    return;
+  }
+  out.errors.push(...manifestErrors(manifest, entry, name));
+  const skillsDir = path.join(dir, 'skills');
+  const skillDirs = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()) : [];
+  if (skillDirs.length === 0) out.warnings.push(`${name}: в пакете нет навыков`);
+  for (const skill of skillDirs) {
+    out.skills += 1;
+    checkSkill(path.join(skillsDir, skill.name), `${name}/${skill.name}`, manifest.version, out);
+  }
+  scanPackageFiles(root, dir, scan, out.errors);
+}
+
 /**
  * @param {string} root корень репозитория с `mai-marketplace.json`
  * @returns {{ errors: string[], warnings: string[], packages: number, skills: number }}
  */
 export function checkCatalog(root, { env = process.env } = {}) {
-  const errors = [];
-  const warnings = [];
-  let skills = 0;
-  const refs = [];
+  const out = { errors: [], warnings: [], skills: 0, refs: [] };
   const index = readJson(path.join(root, CATALOG));
-  if (!index || !Array.isArray(index.packages)) return { errors: [`${CATALOG}: нет списка packages`], warnings, packages: 0, skills };
+  if (!index || !Array.isArray(index.packages)) return { errors: [`${CATALOG}: нет списка packages`], warnings: out.warnings, packages: 0, skills: 0 };
   const scan = loadPolicy(root, env);
   const seen = new Set();
   for (const [i, entry] of index.packages.entries()) {
-    const at = `${CATALOG}: packages[${i}]`;
     const name = String(entry?.name || '');
     if (!NAME_RE.test(name)) {
-      errors.push(`${at}: неверное имя «${name}»`);
+      out.errors.push(`${CATALOG}: packages[${i}]: неверное имя «${name}»`);
       continue;
     }
-    if (seen.has(name)) errors.push(`${at}: пакет ${name} повторяется`);
+    if (seen.has(name)) out.errors.push(`${CATALOG}: packages[${i}]: пакет ${name} повторяется`);
     seen.add(name);
-    if (!SEMVER_RE.test(String(entry.version || ''))) errors.push(`${name}: версия «${entry.version || ''}» не semver`);
-    if (!entry.description) errors.push(`${name}: нет description`);
-    const source = String(entry.source || '');
-    const dir = path.resolve(root, source);
-    const rel = path.relative(root, dir);
-    if (!source || rel.startsWith('..') || path.isAbsolute(rel) || !rel.replace(/\\/g, '/').startsWith('catalog/')) {
-      errors.push(`${name}: source должен быть папкой внутри catalog/`);
-      continue;
-    }
-    const manifest = readJson(path.join(dir, MANIFEST));
-    if (!manifest) {
-      errors.push(`${name}: нет ${MANIFEST} в ${source}`);
-      continue;
-    }
-    if (manifest.name !== name) errors.push(`${name}: в ${MANIFEST} имя «${manifest.name}»`);
-    if (manifest.version !== entry.version) errors.push(`${name}: в каталоге ${entry.version}, в ${MANIFEST} ${manifest.version}`);
-    if (!manifest.owner) errors.push(`${name}: в ${MANIFEST} нет owner`);
-    if (!manifest.license) errors.push(`${name}: в ${MANIFEST} нет license`);
-    const skillsDir = path.join(dir, 'skills');
-    const skillDirs = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()) : [];
-    if (skillDirs.length === 0) warnings.push(`${name}: в пакете нет навыков`);
-    for (const skill of skillDirs) {
-      skills += 1;
-      const file = path.join(skillsDir, skill.name, 'SKILL.md');
-      if (!fs.existsSync(file)) {
-        errors.push(`${name}/${skill.name}: нет SKILL.md`);
-        continue;
-      }
-      const text = fs.readFileSync(file, 'utf8');
-      for (const ref of skillRefs(text)) refs.push({ from: `${name}/${skill.name}`, ref });
-      const fm = frontmatter(text);
-      if (!fm) {
-        errors.push(`${name}/${skill.name}: нет frontmatter`);
-        continue;
-      }
-      if (fm.name !== skill.name) errors.push(`${name}/${skill.name}: name во frontmatter «${fm.name || ''}»`);
-      if (!fm.description) errors.push(`${name}/${skill.name}: нет description`);
-      if (!SEMVER_RE.test(fm.version || '')) errors.push(`${name}/${skill.name}: version «${fm.version || ''}» не semver`);
-      else if (fm.version !== manifest.version) errors.push(`${name}/${skill.name}: version ${fm.version} ≠ версии пакета ${manifest.version}`);
-      if (!fm.owner) errors.push(`${name}/${skill.name}: нет owner`);
-      const lines = text.split('\n').length;
-      if (lines > MAX_SKILL_LINES) errors.push(`${name}/${skill.name}: SKILL.md ${lines} строк > ${MAX_SKILL_LINES} — вынесите справку в references/ (ADR 0138)`);
-      const skillDir = path.join(skillsDir, skill.name);
-      if (fs.existsSync(path.join(skillDir, 'UPSTREAM.md')) && !fs.existsSync(path.join(skillDir, 'LICENSE'))) {
-        errors.push(`${name}/${skill.name}: есть UPSTREAM.md, нет LICENSE`);
-      }
-    }
-    for (const file of walk(dir)) {
-      if (!TEXT_EXT.has(path.extname(file).toLowerCase()) || path.basename(file) === 'LICENSE') continue;
-      for (const problem of scanText(fs.readFileSync(file, 'utf8'), scan)) {
-        errors.push(`${path.relative(root, file).replace(/\\/g, '/')}: ${problem}`);
-      }
-    }
+    checkPackage(root, entry, name, scan, out);
   }
   // Ссылки «навык `имя`» — на навык каталога или встроенный навык MAI (`skills/` в корне).
   const builtin = fs.existsSync(path.join(root, 'skills')) ? fs.readdirSync(path.join(root, 'skills')) : [];
   const known = new Set([...seen, ...builtin]);
-  errors.push(...validateRoles(index).map((e) => `${CATALOG}: ${e}`));
-  for (const { from, ref } of refs) if (!known.has(ref)) errors.push(`${from}: ссылка на навык «${ref}», которого нет в каталоге`);
-  return { errors, warnings, packages: seen.size, skills };
+  out.errors.push(...validateRoles(index).map((e) => `${CATALOG}: ${e}`));
+  for (const { from, ref } of out.refs) if (!known.has(ref)) out.errors.push(`${from}: ссылка на навык «${ref}», которого нет в каталоге`);
+  return { errors: out.errors, warnings: out.warnings, packages: seen.size, skills: out.skills };
 }

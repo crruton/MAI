@@ -716,97 +716,69 @@ function backgroundFor(window, sessionId) {
   };
 }
 
-ipcMain.handle('chat:start', async (event, payload) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  const state = runState(window);
-  if (state.controller) return { ok: false, error: 'Уже выполняется другой запрос' };
-
-  const settings = loadSettings();
-  const activeKey = payload.model || settings.activeModel;
-  let resolved;
+/** Ревизор опционален: если модель не разрешилась или нет ключа, работаем без него. */
+function reviewerFor(settings, activeKey) {
+  if (!settings.reviewer?.enabled) return null;
   try {
-    resolved = resolveModel(settings, activeKey);
-  } catch (err) {
-    return { ok: false, error: err.message };
+    const resolvedReviewer = resolveModel(settings, settings.reviewer.model || activeKey);
+    if (!resolvedReviewer.provider.apiKey) return null;
+    return {
+      provider: resolvedReviewer.provider,
+      model: resolvedReviewer.modelId,
+      maxRounds: Math.max(0, Math.min(5, Number(settings.reviewer.maxRounds ?? 2))),
+      // Ревизор сам читает изменённые файлы (F5, ADR 0064); false — проверяет только текст ответа.
+      verify: settings.reviewer.verify !== false,
+    };
+  } catch {
+    return null;
   }
-  if (!resolved.provider.apiKey) {
-    return { ok: false, error: `Не задан API-ключ провайдера «${resolved.provider.name}». Откройте панель «Провайдеры».` };
-  }
+}
 
-  const projectDir = payload.projectDir || settings.projectDir;
-  const trustGate = needTrust(projectDir);
-  if (trustGate) return trustGate;
-  const trusted = isTrusted(projectDir);
-  // Один пишущий прогон на папку (A3.6): иначе чат и самокоррекция перезаписывают друг друга.
-  const lock = acquireProject(projectDir, { label: 'чат агента' });
-  if (!lock.ok) return { ok: false, busy: true, error: lock.error };
-  const model = activeKey;
-
-  // Ревизор опционален: если модель не разрешилась, работаем без него.
-  let reviewer = null;
-  if (settings.reviewer?.enabled) {
-    try {
-      const reviewerKey = settings.reviewer.model || activeKey;
-      const resolvedReviewer = resolveModel(settings, reviewerKey);
-      if (resolvedReviewer.provider.apiKey) {
-        reviewer = {
-          provider: resolvedReviewer.provider,
-          model: resolvedReviewer.modelId,
-          maxRounds: Math.max(0, Math.min(5, Number(settings.reviewer.maxRounds ?? 2))),
-          // Ревизор сам читает изменённые файлы (F5, ADR 0064); false — проверяет только текст ответа.
-          verify: settings.reviewer.verify !== false,
-        };
-      }
-    } catch {
-      reviewer = null;
-    }
-  }
-  // UserPromptSubmit и SessionStart (ADR 0035): до записи сообщения в чат.
-  const hooks = hookRunnerFor(window, { projectDir, sessionId: payload.sessionId || '', trusted });
+/**
+ * UserPromptSubmit и SessionStart (ADR 0035): до записи сообщения в чат. Дописывают контекст в
+ * payload.text. @returns текст ошибки, если хук не пропустил запрос
+ */
+async function runPromptHooks(hooks, payload) {
   if (payload.text && hooks.has('UserPromptSubmit')) {
     const hook = await hooks.run('UserPromptSubmit', { prompt: String(payload.displayText || payload.text) });
-    if (hook.decision === 'block' || hook.decision === 'deny') {
-      lock.release();
-      return { ok: false, error: `Хук UserPromptSubmit не пропустил запрос: ${hook.reason || 'без причины'}` };
-    }
+    if (hook.decision === 'block' || hook.decision === 'deny') return `Хук UserPromptSubmit не пропустил запрос: ${hook.reason || 'без причины'}`;
     if (hook.context.length) payload.text = `${payload.text}\n\n[Контекст от хука]\n${hook.context.join('\n')}`;
   }
   if (!payload.sessionId && payload.text && hooks.has('SessionStart')) {
     const start = await hooks.run('SessionStart', { source: 'new' });
     if (start.context.length) payload.text = `${payload.text}\n\n[Контекст начала сессии]\n${start.context.join('\n')}`;
   }
-  let session = payload.sessionId ? getSession(payload.sessionId) : null;
-  if (!session) {
-    // Режим из интерфейса переносим в новую сессию: пользователь выбрал его
-    // до первого сообщения, и выбор не должен потеряться.
-    session = createSession({
+  return '';
+}
+
+/** Сессия чата: существующая или новая с режимом и видом, выбранными до первого сообщения. */
+function sessionForRun(payload, model, projectDir) {
+  const existing = payload.sessionId ? getSession(payload.sessionId) : null;
+  const session =
+    existing ||
+    createSession({
       title: '',
       model,
       projectDir,
       permissionMode: payload.permissionMode ? normalizeMode(payload.permissionMode) : '',
       // Вид чата из переключателя «Код / Задача» (CW1.1) — до первого сообщения.
-      kind: payload.kind === 'task' ? 'task' : loadSettings().defaultKind === 'task' ? 'task' : 'code',
+      kind: payload.kind === 'task' || loadSettings().defaultKind === 'task' ? 'task' : 'code',
     });
-  }
   session.model = model;
   session.projectDir = projectDir;
-  // Проект Cowork (CW1.5): чат помнит проект, если папка — его основная.
-  const project = activeProjectFor(projectDir);
-  if (project && !session.projectId) session.projectId = project.id;
-  // Вложения прикрепляют до создания сессии, поэтому они лежат в `draft`.
-  // Переносим их в папку сессии и правим пути в тексте запроса.
-  const adopted = adoptDraftUploads(projectDir, session.id);
-  if (adopted && payload.text) {
-    payload.text = String(payload.text).split(adopted.from).join(adopted.to);
-  }
-  // Упоминания @файл — ссылкой, не копией (CC7.9): агент прочитает сам.
-  const mentions = payload.text ? resolveMentions(projectDir, payload.text) : [];
-  if (mentions.length) {
-    payload.text = `${payload.text}\n\n[Упомянуты: ${mentions.map((m) => `${m.path}${m.dir ? ' (папка)' : ''}`).join(', ')}. Прочитай их через read_file или list_files.]`;
-  }
-  // Ресурсы MCP `@сервер:uri` (CC9.3): содержимое — в запрос, в рамке данных.
+  return session;
+}
+
+/** Упоминания @файл — ссылкой, не копией (CC7.9): агент прочитает сам. */
+function withMentions(text, projectDir) {
+  const mentions = text ? resolveMentions(projectDir, text) : [];
+  if (!mentions.length) return text;
+  return `${text}\n\n[Упомянуты: ${mentions.map((m) => `${m.path}${m.dir ? ' (папка)' : ''}`).join(', ')}. Прочитай их через read_file или list_files.]`;
+}
+
+/** Ресурсы MCP `@сервер:uri` (CC9.3): содержимое — в запрос, в рамке данных; в чате — запрос как написан. */
+async function attachMcpResources(payload) {
   const resources = payload.text ? resolveResourceMentions(payload.text, mcp.listResources()).slice(0, 5) : [];
-  // В чате показываем запрос как написан, без содержимого ресурсов.
   if (resources.length && !payload.displayText) payload.displayText = payload.text;
   for (const res of resources) {
     let body;
@@ -817,30 +789,215 @@ ipcMain.handle('chat:start', async (event, payload) => {
     }
     payload.text = `${payload.text}\n\n[Ресурс MCP ${res.server}:${res.uri}]\n${wrapData(`mcp:${res.server}`, body)}`;
   }
-  // Пути изображений из вложений: в сессии храним путь, base64 собирается на запрос (F1).
-  const images = (Array.isArray(payload.images) ? payload.images : [])
+}
+
+/** Пути изображений из вложений: в сессии храним путь, base64 собирается на запрос (F1). */
+function imagesOf(payload, adopted) {
+  return (Array.isArray(payload.images) ? payload.images : [])
     .map((p) => String(p || ''))
     .map((p) => (adopted ? p.split(adopted.from).join(adopted.to) : p))
     .filter((p) => isImageFile(p))
     .slice(0, 20);
-  // Начало этого прогона в истории — для «Запомнить?» (F4).
-  let runStart = session.messages.length;
-  if (payload.text) {
-    const display = payload.displayText || payload.text;
-    session.messages.push({ role: 'user', content: payload.text, display, ...(images.length ? { images } : {}) });
-    runStart = session.messages.length - 1;
-    if (!session.title || session.title === 'Новый чат') {
-      session.title = display.trim().slice(0, 60) || 'Новый чат';
-    }
+}
+
+/**
+ * Запрос пользователя → в сессию: вложения из черновика, @упоминания, ресурсы MCP, изображения.
+ * @returns индекс начала прогона в истории (для «Запомнить?», F4)
+ */
+async function addUserMessage(session, payload, projectDir) {
+  // Вложения прикрепляют до создания сессии, поэтому они лежат в `draft`.
+  // Переносим их в папку сессии и правим пути в тексте запроса.
+  const adopted = adoptDraftUploads(projectDir, session.id);
+  if (adopted && payload.text) payload.text = String(payload.text).split(adopted.from).join(adopted.to);
+  payload.text = withMentions(payload.text, projectDir);
+  await attachMcpResources(payload);
+  const images = imagesOf(payload, adopted);
+  if (!payload.text) return session.messages.length;
+  const display = payload.displayText || payload.text;
+  session.messages.push({ role: 'user', content: payload.text, display, ...(images.length ? { images } : {}) });
+  if (!session.title || session.title === 'Новый чат') session.title = display.trim().slice(0, 60) || 'Новый чат';
+  return session.messages.length - 1;
+}
+
+const lastAnswer = (messages) => [...messages].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
+
+/** «Запомнить?» (F4): прогон с правками — модель предлагает урок для памяти проекта. */
+function suggestMemoryAfterRun({ window, session, fresh, settings, trusted, resolved, payload }) {
+  const calls = fresh.filter((m) => m.role === 'assistant' && m.tool_calls?.length).flatMap((m) => m.tool_calls);
+  const edits = calls.filter((c) => ['write', 'delete'].includes(classifyTool(c.function?.name)));
+  if (settings.suggestMemory === false || !edits.length || !trusted) return;
+  const actions = calls.map((c) => `${c.function?.name} ${String(c.function?.arguments || '').slice(0, 160)}`).join('\n');
+  suggestLesson({ provider: resolved.provider, model: resolved.modelId, request: payload.displayText || payload.text, actions, answer: lastAnswer(fresh) })
+    .then((text) => {
+      if (text) send(window, { type: 'memory:suggest', sessionId: session.id, text });
+    })
+    .catch(() => {});
+}
+
+/** Автозаголовок (CC6.8): после первого ответа, если чат не назван вручную. */
+function suggestTitleAfterRun({ window, session, history, settings, resolved }) {
+  const users = history.filter((m) => m.role === 'user');
+  if (settings.autoTitle === false || users.length !== 1 || getSession(session.id)?.titleManual) return;
+  suggestTitle({ provider: resolved.provider, model: resolved.modelId, request: users[0].display || users[0].content, answer: lastAnswer(history) })
+    .then((title) => {
+      const renamed = title ? renameSession(session.id, title, { auto: true }) : null;
+      if (renamed && !renamed.titleManual) send(window, { type: 'title', sessionId: session.id, title: renamed.title });
+    })
+    .catch(() => {});
+}
+
+/** Прогон завершён: сохранить, сообщить окну, уведомить, предложить урок и заголовок. */
+function finishRun(run, history) {
+  const { window, session, loaded, runStart } = run;
+  send(window, { type: 'saved', sessionId: session.id, title: session.title, plugins: loaded });
+  notify('done', { title: `Готово: ${chatTitle(session.id)}`, body: String(lastAnswer(history)).slice(0, 200), sessionId: session.id }).catch(() => {});
+  suggestMemoryAfterRun({ ...run, fresh: history.slice(runStart) });
+  suggestTitleAfterRun({ ...run, history });
+}
+
+/** Прогон упал или остановлен: ошибка в окно и уведомление. @returns статус прогона */
+function failRun({ window, session, model, controller }, err) {
+  const aborted = controller.signal.aborted;
+  const message = aborted ? 'Остановлено пользователем' : err?.message || String(err);
+  if (!aborted) {
+    logError({ source: 'agent', model, message, cause: err?.cause?.message || '' });
+    notify('error', { title: `Ошибка: ${chatTitle(session.id)}`, body: message, sessionId: session.id }).catch(() => {});
   }
+  send(window, { type: 'error', message, aborted });
+  // onHistory уже сохранил выполненные шаги; здесь фиксируем финальное состояние.
+  saveSession(session);
+  return aborted ? 'stopped' : 'error';
+}
+
+/** Параметры runAgent для прогона чата. */
+function agentOptions(run) {
+  const { window, state, session, settings, resolved, activeKey, projectDir, trusted, reviewer, hooks, controller, plugins, shipTrace, payload, project } = run;
+  return {
+    settings: agentSettings(settings),
+    provider: resolved.provider,
+    projectDir,
+    model: resolved.modelId,
+    attribution: attributionFor(resolved),
+    messages: session.messages,
+    signal: controller.signal,
+    mcp,
+    pluginTools: plugins.tools,
+    transforms: plugins.transforms,
+    reviewer,
+    permissionMode: session.permissionMode || '',
+    policy: policyFor(session.id, projectDir),
+    audit,
+    trusted,
+    // Размер контекста модели — для индикатора и автокомпакции (CC5.1, CC5.3).
+    contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
+    // Трассировка прогона в OTLP (F22, ADR 0063), если телеметрия включена; /ship и /fix-ci —
+    // в trace MR (E3.G3, ADR 0130): спаны копятся и уходят после прогона, когда ветка известна.
+    tracer: shipTrace ? shipTrace.tracer : agentTracer(),
+    // Запасная модель при сбое основной (ADR 0057).
+    fallback: fallbackFor(settings, activeKey),
+    // Модель для «Плана» (CC13.5, ADR 0078).
+    planner: plannerFor(settings, activeKey),
+    // Глубина рассуждений из поля ввода (CC7.11).
+    effort: ['low', 'medium', 'high'].includes(payload.effort) ? payload.effort : '',
+    // Чекпоинты правок для отката (CC6.1).
+    checkpoint: createRecorder({ dataDir: dataDir(), sessionId: session.id, projectDir }),
+    hooks,
+    // Типы субагентов: встроенные и свои (проекта — только доверенная папка, ADR 0036).
+    agentDefs: listAgentDefs(projectDir, dataDir(), { includeProject: trusted, extraDirs: packageDirs(packagesFor(projectDir), 'agents') }),
+    skillDirs: packageDirs(packagesFor(projectDir), 'skills'),
+    extraDirs: [...new Set([...(project?.extraDirs || []), ...(getSession(session.id)?.extraDirs || [])])].filter((d) => fs.existsSync(d)),
+    kind: getSession(session.id)?.kind || 'code',
+    project,
+    background: backgroundFor(window, session.id),
+    // История сохраняется после каждого шага: при сбое выполненные
+    // правки и команды не пропадают из сессии (они уже на диске).
+    onHistory: (history) => {
+      session.messages = history;
+      saveSession(session);
+    },
+    emit: (e) => send(window, e),
+    approve: makeApprover(window, state, session.id),
+    ask: makeAsker(window, state, session.id, projectDir),
+    // Очередь сообщений, написанных во время работы (CC7.5).
+    pullQueued: () => state.queue.splice(0),
+  };
+}
+
+/** Прогон агента в фоне: окно получает события, итог сохраняется в сессию. */
+async function runChat(run) {
+  const { window, state, session, controller, lock, shipTrace, projectDir, shipCommand } = run;
+  let runStatus = 'done';
+  try {
+    const history = await runAgent(agentOptions(run));
+    session.messages = history;
+    saveSession(session);
+    // runAgent выходит из цикла по abort без исключения — не выдаём это за успех.
+    if (controller.signal.aborted) throw new Error('Остановлено пользователем');
+    finishRun(run, history);
+  } catch (err) {
+    runStatus = failRun(run, err);
+  } finally {
+    state.controller = null;
+    state.approvals.clear();
+    state.questions.clear();
+    // Не взятые агентом сообщения возвращаем в поле ввода, чтобы они не пропали.
+    const leftover = state.queue.splice(0);
+    if (leftover.length) send(window, { type: 'queued:returned', items: leftover });
+    setSessionRun(session.id, { status: runStatus, endedAt: new Date().toISOString() });
+    lock.release();
+    if (shipTrace) void flushShipTrace(shipTrace, projectDir, shipCommand);
+  }
+}
+
+/** Модель чата и её провайдер с ключом. @returns {{ resolved } | { error }} */
+function resolveChatModel(settings, activeKey) {
+  let resolved;
+  try {
+    resolved = resolveModel(settings, activeKey);
+  } catch (err) {
+    return { error: err.message };
+  }
+  if (!resolved.provider.apiKey) return { error: `Не задан API-ключ провайдера «${resolved.provider.name}». Откройте панель «Провайдеры».` };
+  return { resolved };
+}
+
+ipcMain.handle('chat:start', async (event, payload) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const state = runState(window);
+  if (state.controller) return { ok: false, error: 'Уже выполняется другой запрос' };
+
+  const settings = loadSettings();
+  const activeKey = payload.model || settings.activeModel;
+  const chatModel = resolveChatModel(settings, activeKey);
+  if (chatModel.error) return { ok: false, error: chatModel.error };
+  const { resolved } = chatModel;
+
+  const projectDir = payload.projectDir || settings.projectDir;
+  const trustGate = needTrust(projectDir);
+  if (trustGate) return trustGate;
+  const trusted = isTrusted(projectDir);
+  // Один пишущий прогон на папку (A3.6): иначе чат и самокоррекция перезаписывают друг друга.
+  const lock = acquireProject(projectDir, { label: 'чат агента' });
+  if (!lock.ok) return { ok: false, busy: true, error: lock.error };
+  const model = activeKey;
+  const reviewer = reviewerFor(settings, activeKey);
+  const hooks = hookRunnerFor(window, { projectDir, sessionId: payload.sessionId || '', trusted });
+  const blocked = await runPromptHooks(hooks, payload);
+  if (blocked) {
+    lock.release();
+    return { ok: false, error: blocked };
+  }
+  const session = sessionForRun(payload, model, projectDir);
+  // Проект Cowork (CW1.5): чат помнит проект, если папка — его основная.
+  const project = activeProjectFor(projectDir);
+  if (project && !session.projectId) session.projectId = project.id;
+  const runStart = await addUserMessage(session, payload, projectDir);
   saveSession(session);
   // Прогон идёт (CW5.2): если приложение закроют посреди работы, чат это покажет.
   setSessionRun(session.id, { status: 'running', startedAt: new Date().toISOString() });
-  let runStatus = 'done';
 
   const controller = new AbortController();
   state.controller = controller;
-
   let plugins;
   try {
     plugins = await loadPluginsFor(projectDir);
@@ -849,123 +1006,9 @@ ipcMain.handle('chat:start', async (event, payload) => {
     lock.release();
     return { ok: false, error: `Плагины не загрузились: ${err?.message || String(err)}` };
   }
-  const { tools: pluginTools, transforms, loaded } = plugins;
   const shipCommand = ['ship', 'fix-ci'].includes(payload.ship) ? payload.ship : '';
   const shipTrace = shipCommand && telemetryStatus().enabled ? createBufferedTracer() : null;
-
-  (async () => {
-    try {
-      const history = await runAgent({
-        settings: agentSettings(settings),
-        provider: resolved.provider,
-        projectDir,
-        model: resolved.modelId,
-        attribution: attributionFor(resolved),
-        messages: session.messages,
-        signal: controller.signal,
-        mcp,
-        pluginTools,
-        transforms,
-        reviewer,
-        permissionMode: session.permissionMode || '',
-        policy: policyFor(session.id, projectDir),
-        audit,
-        trusted,
-        // Размер контекста модели — для индикатора и автокомпакции (CC5.1, CC5.3).
-        contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
-        // Трассировка прогона в OTLP (F22, ADR 0063), если телеметрия включена; /ship и /fix-ci —
-        // в trace MR (E3.G3, ADR 0130): спаны копятся и уходят после прогона, когда ветка известна.
-        tracer: shipTrace ? shipTrace.tracer : agentTracer(),
-        // Запасная модель при сбое основной (ADR 0057).
-        fallback: fallbackFor(settings, activeKey),
-        // Модель для «Плана» (CC13.5, ADR 0078).
-        planner: plannerFor(settings, activeKey),
-        // Глубина рассуждений из поля ввода (CC7.11).
-        effort: ['low', 'medium', 'high'].includes(payload.effort) ? payload.effort : '',
-        // Чекпоинты правок для отката (CC6.1).
-        checkpoint: createRecorder({ dataDir: dataDir(), sessionId: session.id, projectDir }),
-        hooks,
-        // Типы субагентов: встроенные и свои (проекта — только доверенная папка, ADR 0036).
-        agentDefs: listAgentDefs(projectDir, dataDir(), { includeProject: trusted, extraDirs: packageDirs(packagesFor(projectDir), 'agents') }),
-        skillDirs: packageDirs(packagesFor(projectDir), 'skills'),
-        extraDirs: [...new Set([...(project?.extraDirs || []), ...(getSession(session.id)?.extraDirs || [])])].filter((d) => fs.existsSync(d)),
-        kind: getSession(session.id)?.kind || 'code',
-        project,
-        background: backgroundFor(window, session.id),
-        // История сохраняется после каждого шага: при сбое выполненные
-        // правки и команды не пропадают из сессии (они уже на диске).
-        onHistory: (history) => {
-          session.messages = history;
-          saveSession(session);
-        },
-        emit: (e) => send(window, e),
-        approve: makeApprover(window, state, session.id),
-        ask: makeAsker(window, state, session.id, projectDir),
-        // Очередь сообщений, написанных во время работы (CC7.5).
-        pullQueued: () => state.queue.splice(0),
-      });
-      session.messages = history;
-      saveSession(session);
-      // runAgent выходит из цикла по abort без исключения — не выдаём это за успех.
-      if (controller.signal.aborted) throw new Error('Остановлено пользователем');
-      send(window, { type: 'saved', sessionId: session.id, title: session.title, plugins: loaded });
-      {
-        const answer = [...history].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
-        notify('done', { title: `Готово: ${chatTitle(session.id)}`, body: String(answer).slice(0, 200), sessionId: session.id }).catch(() => {});
-      }
-      // «Запомнить?» (F4): прогон с правками — модель предлагает урок для памяти проекта.
-      {
-        const fresh = history.slice(runStart);
-        const edits = fresh.filter((m) => m.role === 'assistant' && m.tool_calls?.length).flatMap((m) => m.tool_calls).filter((c) => ['write', 'delete'].includes(classifyTool(c.function?.name)));
-        if (settings.suggestMemory !== false && edits.length && trusted) {
-          const actions = fresh
-            .filter((m) => m.role === 'assistant' && m.tool_calls?.length)
-            .flatMap((m) => m.tool_calls.map((c) => `${c.function?.name} ${String(c.function?.arguments || '').slice(0, 160)}`))
-            .join('\n');
-          const answer = [...fresh].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
-          suggestLesson({ provider: resolved.provider, model: resolved.modelId, request: payload.displayText || payload.text, actions, answer })
-            .then((text) => {
-              if (text) send(window, { type: 'memory:suggest', sessionId: session.id, text });
-            })
-            .catch(() => {});
-        }
-      }
-      // Автозаголовок (CC6.8): после первого ответа, если чат не назван вручную.
-      const users = history.filter((m) => m.role === 'user');
-      if (settings.autoTitle !== false && users.length === 1 && !getSession(session.id)?.titleManual) {
-        const answer = [...history].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
-        suggestTitle({ provider: resolved.provider, model: resolved.modelId, request: users[0].display || users[0].content, answer })
-          .then((title) => {
-            const renamed = title ? renameSession(session.id, title, { auto: true }) : null;
-            if (renamed && !renamed.titleManual) send(window, { type: 'title', sessionId: session.id, title: renamed.title });
-          })
-          .catch(() => {});
-      }
-    } catch (err) {
-      const aborted = controller.signal.aborted;
-      runStatus = aborted ? 'stopped' : 'error';
-      const message = aborted ? 'Остановлено пользователем' : err?.message || String(err);
-      if (!aborted) logError({ source: 'agent', model, message, cause: err?.cause?.message || '' });
-      if (!aborted) notify('error', { title: `Ошибка: ${chatTitle(session.id)}`, body: message, sessionId: session.id }).catch(() => {});
-      send(window, {
-        type: 'error',
-        message,
-        aborted,
-      });
-      // onHistory уже сохранил выполненные шаги; здесь фиксируем финальное состояние.
-      saveSession(session);
-    } finally {
-      state.controller = null;
-      state.approvals.clear();
-      state.questions.clear();
-      // Не взятые агентом сообщения возвращаем в поле ввода, чтобы они не пропали.
-      const leftover = state.queue.splice(0);
-      if (leftover.length) send(window, { type: 'queued:returned', items: leftover });
-      setSessionRun(session.id, { status: runStatus, endedAt: new Date().toISOString() });
-      lock.release();
-      if (shipTrace) void flushShipTrace(shipTrace, projectDir, shipCommand);
-    }
-  })();
+  void runChat({ window, state, session, settings, resolved, activeKey, model, projectDir, trusted, reviewer, hooks, controller, lock, plugins, loaded: plugins.loaded, shipTrace, shipCommand, payload, project, runStart });
 
   return { ok: true, sessionId: session.id, title: session.title };
 });
@@ -1113,6 +1156,91 @@ function readStdin() {
   });
 }
 
+/** Задача CLI: аргумент или stdin. stdin лаунчер `mai` кладёт в файл (Electron на Windows stdin не читает). */
+async function cliPrompt(opts) {
+  if (!opts.fromStdin) return opts.prompt;
+  const file = process.env.MAI_CLI_PROMPT_FILE;
+  const fromFile = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  return (fromFile ?? (await readStdin())).trim();
+}
+
+/** Модель CLI с ключом провайдера. @returns {{ resolved } | { error }} */
+function cliModel(settings, key) {
+  try {
+    const resolved = resolveModel(settings, key);
+    if (!resolved.provider.apiKey) return { error: `не задан ключ провайдера «${resolved.provider.name}»` };
+    return { resolved };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** Режим CLI: «Без вопросов» — только там, где он разрешён и в окне (ADR 0028, 0038). */
+function cliMode(opts, projectDir, err) {
+  if (opts.mode !== 'bypass' || !bypassBlocked(projectDir)) return opts.mode;
+  err('mai: «Без вопросов» недоступен для этой папки — работаю «только по правилам» (dontAsk)');
+  return 'dontAsk';
+}
+
+/** Сумма токенов ответов модели или null. */
+function usageOf(history) {
+  const usage = history.filter((m) => m.role === 'assistant' && m.usage).reduce((sum, m) => ({ input: (sum.input || 0) + (m.usage.input || 0), output: (sum.output || 0) + (m.usage.output || 0) }), {});
+  return usage.input || usage.output ? usage : null;
+}
+
+/** Параметры runAgent для CLI: без окна, без ревизора и браузера; спросить некого — отказ. */
+function cliAgentOptions({ opts, settings, resolved, projectDir, session, mode, trusted, plugins, controller, denied, out }) {
+  return {
+    settings: { ...agentSettings(settings), ...(opts.maxTurns ? { maxIterations: opts.maxTurns } : {}), browser: null },
+    provider: resolved.provider,
+    projectDir,
+    model: resolved.modelId,
+    attribution: attributionFor(resolved),
+    messages: session.messages,
+    signal: controller.signal,
+    mcp,
+    pluginTools: plugins.tools,
+    transforms: plugins.transforms,
+    reviewer: null,
+    permissionMode: mode,
+    policy: { ...policyFor(session.id, projectDir), getMode: () => mode },
+    audit,
+    trusted,
+    contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
+    tracer: agentTracer(),
+    fallback: fallbackFor(settings, opts.model || settings.activeModel),
+    checkpoint: createRecorder({ dataDir: dataDir(), sessionId: session.id, projectDir }),
+    hooks: hookRunnerFor(null, { projectDir, sessionId: session.id, trusted }),
+    agentDefs: listAgentDefs(projectDir, dataDir(), { includeProject: trusted, extraDirs: packageDirs(packagesFor(projectDir), 'agents') }),
+    skillDirs: packageDirs(packagesFor(projectDir), 'skills'),
+    kind: opts.kind,
+    onHistory: (h) => {
+      session.messages = h;
+      saveSession(session);
+    },
+    // stream-json (CC12.2): те же события, что получает окно.
+    emit: (event) => {
+      if (opts.output === 'stream-json') out(streamLine({ ...event, session_id: session.id }));
+    },
+    // Спросить некого: «Вручную» и «Правки» без вопросов превращаются в отказ.
+    approve: async (request) => {
+      denied.push({ tool: request?.tool || '', summary: String(request?.summary || '').slice(0, 300) });
+      return { allow: false, message: 'CLI: спросить некого — разрешите правилом --allow или выберите режим' };
+    },
+    ask: null,
+  };
+}
+
+/** Сессия прогона CLI с правилами --allow и задачей пользователя. */
+function cliSession({ opts, settings, prompt, projectDir, mode }) {
+  const session = createSession({ title: `CLI: ${prompt.replace(/\s+/g, ' ').slice(0, 50)}`, model: opts.model || settings.activeModel, projectDir, permissionMode: mode, kind: opts.kind });
+  if (opts.allow.length) addSessionRules(session.id, 'allow', opts.allow.filter((r) => parseRule(r)));
+  session.messages.push({ role: 'user', content: prompt, display: prompt });
+  saveSession(session);
+  setSessionRun(session.id, { status: 'running', startedAt: new Date().toISOString(), cli: true });
+  return session;
+}
+
 /** Прогон агента без окна: те же runAgent, политика, хуки и сессии, что у чата. */
 async function runCli(opts) {
   const out = (text) => process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
@@ -1126,9 +1254,7 @@ async function runCli(opts) {
     return 2;
   }
   const started = Date.now();
-  // stdin: лаунчер `mai` кладёт его в файл (Electron на Windows stdin не читает).
-  const fromFile = process.env.MAI_CLI_PROMPT_FILE && fs.existsSync(process.env.MAI_CLI_PROMPT_FILE) ? fs.readFileSync(process.env.MAI_CLI_PROMPT_FILE, 'utf8') : null;
-  const prompt = opts.fromStdin ? (fromFile ?? (await readStdin())).trim() : opts.prompt;
+  const prompt = await cliPrompt(opts);
   if (!prompt) {
     err('mai: пустая задача');
     return 2;
@@ -1137,36 +1263,21 @@ async function runCli(opts) {
   const projectDir = path.resolve(opts.cwd);
   const finish = (data) => {
     const result = resultObject({ ...data, durationMs: Date.now() - started, mode: opts.mode });
-    if (opts.output === 'text') {
-      if (result.ok) out(result.result || '');
-      else err(`mai: ${result.error}`);
-    } else out(JSON.stringify(result));
+    if (opts.output !== 'text') out(JSON.stringify(result));
+    else if (result.ok) out(result.result || '');
+    else err(`mai: ${result.error}`);
     return result.ok ? 0 : 1;
   };
   if (!fs.existsSync(projectDir) || !fs.statSync(projectDir).isDirectory()) return finish({ ok: false, error: `нет папки ${projectDir}` });
-  let resolved;
-  try {
-    resolved = resolveModel(settings, opts.model || settings.activeModel);
-    if (!resolved.provider.apiKey) throw new Error(`не задан ключ провайдера «${resolved.provider.name}»`);
-  } catch (e) {
-    return finish({ ok: false, error: e.message });
-  }
+  const model = cliModel(settings, opts.model || settings.activeModel);
+  if (model.error) return finish({ ok: false, error: model.error });
+  const { resolved } = model;
   const trusted = isTrusted(projectDir);
   if (!trusted) err(`mai: папка не доверена — плагины, MCP и инструкции проекта не загружаются (доверить — в приложении)`);
-  // «Без вопросов» — только там, где он разрешён и в окне (ADR 0028, 0038).
-  let mode = opts.mode;
-  if (mode === 'bypass' && bypassBlocked(projectDir)) {
-    err('mai: «Без вопросов» недоступен для этой папки — работаю «только по правилам» (dontAsk)');
-    mode = 'dontAsk';
-  }
-  // Спросить некого: «Вручную» и «Правки» без вопросов превращаются в отказ.
+  const mode = cliMode(opts, projectDir, err);
   const lock = acquireProject(projectDir, { label: 'mai CLI' });
   if (!lock.ok) return finish({ ok: false, error: lock.error });
-  const session = createSession({ title: `CLI: ${prompt.replace(/\s+/g, ' ').slice(0, 50)}`, model: opts.model || settings.activeModel, projectDir, permissionMode: mode, kind: opts.kind });
-  if (opts.allow.length) addSessionRules(session.id, 'allow', opts.allow.filter((r) => parseRule(r)));
-  session.messages.push({ role: 'user', content: prompt, display: prompt });
-  saveSession(session);
-  setSessionRun(session.id, { status: 'running', startedAt: new Date().toISOString(), cli: true });
+  const session = cliSession({ opts, settings, prompt, projectDir, mode });
   const denied = [];
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -1175,51 +1286,12 @@ async function runCli(opts) {
   try {
     const plugins = trusted ? await loadPluginsFor(projectDir) : { tools: [], transforms: [] };
     if (trusted) await mcp.sync(mcpConfigs(projectDir)).catch(() => {});
-    const history = await runAgent({
-      settings: { ...agentSettings(settings), ...(opts.maxTurns ? { maxIterations: opts.maxTurns } : {}), browser: null },
-      provider: resolved.provider,
-      projectDir,
-      model: resolved.modelId,
-      attribution: attributionFor(resolved),
-      messages: session.messages,
-      signal: controller.signal,
-      mcp,
-      pluginTools: plugins.tools,
-      transforms: plugins.transforms,
-      reviewer: null,
-      permissionMode: mode,
-      policy: { ...policyFor(session.id, projectDir), getMode: () => mode },
-      audit,
-      trusted,
-      contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
-      tracer: agentTracer(),
-      fallback: fallbackFor(settings, opts.model || settings.activeModel),
-      checkpoint: createRecorder({ dataDir: dataDir(), sessionId: session.id, projectDir }),
-      hooks: hookRunnerFor(null, { projectDir, sessionId: session.id, trusted }),
-      agentDefs: listAgentDefs(projectDir, dataDir(), { includeProject: trusted, extraDirs: packageDirs(packagesFor(projectDir), 'agents') }),
-      skillDirs: packageDirs(packagesFor(projectDir), 'skills'),
-      kind: opts.kind,
-      onHistory: (h) => {
-        session.messages = h;
-        saveSession(session);
-      },
-      // stream-json (CC12.2): те же события, что получает окно.
-      emit: (event) => {
-        if (opts.output === 'stream-json') out(streamLine({ ...event, session_id: session.id }));
-      },
-      approve: async (request) => {
-        denied.push({ tool: request?.tool || '', summary: String(request?.summary || '').slice(0, 300) });
-        return { allow: false, message: 'CLI: спросить некого — разрешите правилом --allow или выберите режим' };
-      },
-      ask: null,
-    });
+    const history = await runAgent(cliAgentOptions({ opts, settings, resolved, projectDir, session, mode, trusted, plugins, controller, denied, out }));
     session.messages = history;
     saveSession(session);
     if (controller.signal.aborted) throw new Error('остановлено');
-    const answer = [...history].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
-    const usage = history.filter((m) => m.role === 'assistant' && m.usage).reduce((sum, m) => ({ input: (sum.input || 0) + (m.usage.input || 0), output: (sum.output || 0) + (m.usage.output || 0) }), {});
     setSessionRun(session.id, { status: 'done', endedAt: new Date().toISOString(), cli: true });
-    return finish({ ok: true, answer, sessionId: session.id, model: `${resolved.providerId}/${resolved.modelId}`, usage: usage.input || usage.output ? usage : null, denied });
+    return finish({ ok: true, answer: lastAnswer(history), sessionId: session.id, model: `${resolved.providerId}/${resolved.modelId}`, usage: usageOf(history), denied });
   } catch (e) {
     saveSession(session);
     setSessionRun(session.id, { status: controller.signal.aborted ? 'stopped' : 'error', endedAt: new Date().toISOString(), cli: true });

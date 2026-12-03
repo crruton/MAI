@@ -36,6 +36,73 @@ export function priceOf(pricing = {}, model = '') {
   return Number.isFinite(input) && Number.isFinite(output) ? { input, output } : null;
 }
 
+const okLabel = (a, error) => (error || a['agent.tool.ok'] === false ? 'false' : 'true');
+const statusLabel = (a, error) => a['ship.status'] || (error ? 'error' : 'unknown');
+
+function agentStepMetrics(add, a, error, pricing) {
+  const model = a['agent.model'] || 'unknown';
+  if (error) {
+    if (error !== 'остановлено') add('mai_model_errors', { model });
+    return;
+  }
+  const input = Number(a['gen_ai.usage.input_tokens']) || 0;
+  const output = Number(a['gen_ai.usage.output_tokens']) || 0;
+  add('mai_tokens', { model, kind: 'input' }, input);
+  add('mai_tokens', { model, kind: 'output' }, output);
+  const price = priceOf(pricing() || {}, model);
+  if (price) add('mai_cost_usd', { model }, (input * price.input + output * price.output) / 1_000_000);
+}
+
+/** Метрики потока MAI Ship (E3.G1): корень trace MR приходит один раз — на merge. */
+function shipMrMetrics(add, a) {
+  const outcome = a['ship.mr.state'] === 'merged' ? 'merged' : 'closed';
+  const without = a['ship.without_human'];
+  const human = without === true ? 'false' : without === false ? 'true' : 'unknown';
+  add('mai_ship_mrs', { outcome, human });
+  if (outcome === 'merged' && Number.isFinite(a['ship.lead_time_s'])) add('mai_ship_lead_time_seconds', {}, a['ship.lead_time_s']);
+  if (Number(a['ship.cost_usd']) > 0) add('mai_ship_cost_usd', {}, Number(a['ship.cost_usd']));
+  if (a['ship.revert'] === true) add('mai_ship_reverts', {});
+  if (a['ship.escalated'] === true) add('mai_ship_escalations', {});
+}
+
+function shipReviewMetrics(add, a, error) {
+  const blocking = Number(a['ship.findings.blocking']) || 0;
+  add('mai_ship_review_runs', { status: statusLabel(a, error) });
+  add('mai_ship_review_findings', { severity: 'blocking' }, blocking);
+  add('mai_ship_review_findings', { severity: 'other' }, (Number(a['ship.findings']) || 0) - blocking);
+}
+
+function agentToolMetrics(add, a, error) {
+  const cls = a['agent.tool.class'] || '';
+  const ok = okLabel(a, error);
+  add('mai_tool_calls', { tool: a['agent.tool'] || 'unknown', cls, ok });
+  if (a['agent.skill']) add('mai_skill_loads', { skill: a['agent.skill'], ok });
+  if (a['agent.decision']) add('mai_permission_decisions', { cls, decision: a['agent.decision'], approved: a['agent.approved'] === false ? 'false' : 'true' });
+}
+
+/** Спан → счётчики, по имени спана. */
+const SPAN_METRICS = {
+  'agent.run': (add, a, error) => add('mai_agent_runs', { outcome: a['agent.stopped'] || error === 'остановлено' ? 'stopped' : error ? 'error' : 'ok' }),
+  'agent.step': agentStepMetrics,
+  'ship.mr': shipMrMetrics,
+  'ship.approve': (add, a) => {
+    if (a['ship.decision']) add('mai_ship_decisions', { decision: a['ship.decision'], action: a['ship.action'] || '' });
+  },
+  'ship.steward': (add, a, error) => add('mai_ship_steward_runs', { status: statusLabel(a, error) }),
+  'ship.review': shipReviewMetrics,
+  'agent.tool': agentToolMetrics,
+};
+
+/** OTLP-точка суммы: метки, начало и момент, значение (double или int по имени метрики). */
+function dataPoint(s, startNano, time) {
+  return {
+    attributes: Object.entries(s.labels).map(([key, value]) => ({ key, value: { stringValue: value } })),
+    startTimeUnixNano: startNano,
+    timeUnixNano: time,
+    ...(DOUBLE.has(s.name) ? { asDouble: s.value } : { asInt: String(Math.round(s.value)) }),
+  };
+}
+
 export function createMetrics({ pricing = () => ({}), now = () => Date.now() } = {}) {
   const startNano = String(BigInt(now()) * 1_000_000n);
   const series = new Map(); // name|labels → { name, labels, value }
@@ -53,45 +120,7 @@ export function createMetrics({ pricing = () => ({}), now = () => Date.now() } =
 
   /** Спан закончился → счётчики. `attributes` — как у tracer.end. */
   const fromSpan = (name, { attributes = {}, error = '' } = {}) => {
-    const a = attributes;
-    if (name === 'agent.run') {
-      add('mai_agent_runs', { outcome: a['agent.stopped'] || error === 'остановлено' ? 'stopped' : error ? 'error' : 'ok' });
-    } else if (name === 'agent.step') {
-      const model = a['agent.model'] || 'unknown';
-      if (error) {
-        if (error !== 'остановлено') add('mai_model_errors', { model });
-        return;
-      }
-      const input = Number(a['gen_ai.usage.input_tokens']) || 0;
-      const output = Number(a['gen_ai.usage.output_tokens']) || 0;
-      add('mai_tokens', { model, kind: 'input' }, input);
-      add('mai_tokens', { model, kind: 'output' }, output);
-      const price = priceOf(pricing() || {}, model);
-      if (price) add('mai_cost_usd', { model }, (input * price.input + output * price.output) / 1_000_000);
-    } else if (name === 'ship.mr') {
-      // Метрики потока MAI Ship (E3.G1): корень trace MR приходит один раз — на merge.
-      const outcome = a['ship.mr.state'] === 'merged' ? 'merged' : 'closed';
-      const human = a['ship.without_human'] === true ? 'false' : a['ship.without_human'] === false ? 'true' : 'unknown';
-      add('mai_ship_mrs', { outcome, human });
-      if (outcome === 'merged' && Number.isFinite(a['ship.lead_time_s'])) add('mai_ship_lead_time_seconds', {}, a['ship.lead_time_s']);
-      if (Number(a['ship.cost_usd']) > 0) add('mai_ship_cost_usd', {}, Number(a['ship.cost_usd']));
-      if (a['ship.revert'] === true) add('mai_ship_reverts', {});
-      if (a['ship.escalated'] === true) add('mai_ship_escalations', {});
-    } else if (name === 'ship.approve') {
-      if (a['ship.decision']) add('mai_ship_decisions', { decision: a['ship.decision'], action: a['ship.action'] || '' });
-    } else if (name === 'ship.steward') {
-      add('mai_ship_steward_runs', { status: a['ship.status'] || (error ? 'error' : 'unknown') });
-    } else if (name === 'ship.review') {
-      add('mai_ship_review_runs', { status: a['ship.status'] || (error ? 'error' : 'unknown') });
-      add('mai_ship_review_findings', { severity: 'blocking' }, Number(a['ship.findings.blocking']) || 0);
-      add('mai_ship_review_findings', { severity: 'other' }, (Number(a['ship.findings']) || 0) - (Number(a['ship.findings.blocking']) || 0));
-    } else if (name === 'agent.tool') {
-      const tool = a['agent.tool'] || 'unknown';
-      const cls = a['agent.tool.class'] || '';
-      add('mai_tool_calls', { tool, cls, ok: error || a['agent.tool.ok'] === false ? 'false' : 'true' });
-      if (a['agent.skill']) add('mai_skill_loads', { skill: a['agent.skill'], ok: error || a['agent.tool.ok'] === false ? 'false' : 'true' });
-      if (a['agent.decision']) add('mai_permission_decisions', { cls, decision: a['agent.decision'], approved: a['agent.approved'] === false ? 'false' : 'true' });
-    }
+    if (Object.hasOwn(SPAN_METRICS, name)) SPAN_METRICS[name](add, attributes, error, pricing);
   };
 
   /** OTLP-пакет: кумулятивные монотонные суммы с начала процесса. null — нечего слать. */
@@ -102,28 +131,12 @@ export function createMetrics({ pricing = () => ({}), now = () => Date.now() } =
     const byName = new Map();
     for (const s of series.values()) {
       if (!byName.has(s.name)) byName.set(s.name, []);
-      byName.get(s.name).push({
-        attributes: Object.entries(s.labels).map(([key, value]) => ({ key, value: { stringValue: value } })),
-        startTimeUnixNano: startNano,
-        timeUnixNano: time,
-        ...(DOUBLE.has(s.name) ? { asDouble: s.value } : { asInt: String(Math.round(s.value)) }),
-      });
+      byName.get(s.name).push(dataPoint(s, startNano, time));
     }
     if (!byName.size) return null;
-    return {
-      resourceMetrics: [
-        {
-          resource,
-          scopeMetrics: [
-            {
-              scope: { name: 'mai-code.agent' },
-              // aggregationTemporality 2 — CUMULATIVE.
-              metrics: [...byName].map(([name, dataPoints]) => ({ name, sum: { dataPoints, aggregationTemporality: 2, isMonotonic: true } })),
-            },
-          ],
-        },
-      ],
-    };
+    // aggregationTemporality 2 — CUMULATIVE.
+    const metrics = [...byName].map(([metric, dataPoints]) => ({ name: metric, sum: { dataPoints, aggregationTemporality: 2, isMonotonic: true } }));
+    return { resourceMetrics: [{ resource, scopeMetrics: [{ scope: { name: 'mai-code.agent' }, metrics }] }] };
   };
 
   return { add, fromSpan, toOtlp, series: () => [...series.values()].map((s) => ({ ...s })) };

@@ -89,90 +89,108 @@ function runtimeSession(payload, settings, prompt, model, projectDir, display = 
   return session;
 }
 
+/** Общая часть запуска рантайма: папка (с доверием), модель, запрос. @returns {{ error } | { projectDir, model, prompt }} */
+function runtimeRequest(payload, settings) {
+  const projectDir = payload.projectDir || settings.projectDir;
+  const trustGate = needTrust(projectDir);
+  if (trustGate) return { error: trustGate };
+  const prompt = String(payload.text || '').trim();
+  if (!prompt) return { error: { ok: false, error: 'Пустой запрос' } };
+  return { projectDir, model: payload.model || settings.activeModel || '', prompt };
+}
+
+/** Рантайм, годный к запуску, или текст отказа. */
+function runtimeProblem(runtime) {
+  if (!runtime) return 'Рантайм не найден';
+  if (runtime.enabled === false) return 'Рантайм выключен. Включите его в панели «Рантаймы».';
+  if (!runtime.command) return 'У рантайма не задана команда';
+  return '';
+}
+
+/**
+ * Рантайм завершился: спан, ответ в сессию, ошибка в журнал, событие окну.
+ * extra — дополнительные поля события (pending у группы).
+ */
+function recordRuntimeExit({ window, session, id, runtime, startedAt, parallel = false }, { code, error, output }, extra = {}) {
+  const name = runtime.name || id;
+  emitSpan('runtime.run', {
+    startMs: startedAt,
+    endMs: Date.now(),
+    attributes: { runtime: id, mode: runtime.mode || 'host', code, ...(parallel ? { parallel: true } : {}) },
+    error: error || '',
+  });
+  session.messages.push({ role: 'runtime', runtimeId: id, name, content: output || '', code });
+  saveSession(session);
+  if (error || (code !== 0 && code !== null)) logError({ source: 'runtime', runtime: id, message: error || `Рантайм завершился с кодом ${code}` });
+  send(window, { type: 'runtime:exit', runtimeId: id, code, error, sessionId: session.id, name, output: output || '', ...extra });
+}
+
+/**
+ * Запуск рантайма; событие runtime:start — окну. announceAfter: одиночный запуск сообщает о старте
+ * после запуска процесса (не стартовал — окно не ждёт вывода), группа — до запуска каждого.
+ */
+function launchRuntime({ window, id, runtime, prompt, model, projectDir, permissionMode, onExit, announceAfter = false }) {
+  const announce = () =>
+    send(window, {
+      type: 'runtime:start',
+      runtimeId: id,
+      name: runtime.name || id,
+      command: describeRuntime(runtime, { prompt, model, projectDir, target: runtime.target || '' }, permissionMode),
+    });
+  if (!announceAfter) announce();
+  const handle = startRuntime({ runtime, prompt, model, projectDir, permissionMode, onData: (text) => send(window, { type: 'runtime:chunk', runtimeId: id, text }), onExit });
+  if (announceAfter) announce();
+  return handle;
+}
+
+const NO_LOCK = { ok: true, release: () => {} };
+
 handle('runtimes:run', async (event, payload) => {
   const window = BrowserWindow.fromWebContents(event.sender);
   const state = runState(window);
   if (state.runtime || state.runtimeGroup?.length) return { ok: false, error: 'Рантайм уже выполняется' };
 
   const settings = loadSettings();
-  const runtime = settings.runtimes?.[payload.runtime];
-  if (!runtime) return { ok: false, error: 'Рантайм не найден' };
-  if (runtime.enabled === false) return { ok: false, error: 'Рантайм выключен. Включите его в панели «Рантаймы».' };
-  if (!runtime.command) return { ok: false, error: 'У рантайма не задана команда' };
-
-  const projectDir = payload.projectDir || settings.projectDir;
-  const trustGate = needTrust(projectDir);
-  if (trustGate) return trustGate;
-  const model = payload.model || settings.activeModel || '';
-  const prompt = String(payload.text || '').trim();
-  if (!prompt) return { ok: false, error: 'Пустой запрос' };
+  const id = payload.runtime;
+  const runtime = settings.runtimes?.[id];
+  const problem = runtimeProblem(runtime);
+  if (problem) return { ok: false, error: problem };
+  const request = runtimeRequest(payload, settings);
+  if (request.error) return request.error;
+  const { projectDir, model, prompt } = request;
 
   // Режим проверяется до записи сообщения в чат: отказ — это ошибка запуска, а не ответ рантайма.
   const permissionMode = runtimeMode(payload.sessionId, projectDir);
   const permission = permissionPlan(runtime, permissionMode);
   if (!permission.ok) return { ok: false, error: permission.error, permissionDenied: true };
   // Рантайм с правом записи занимает папку (A3.6); только чтение — нет.
-  const lock = permission.readOnly || permissionMode === 'plan'
-    ? { ok: true, release: () => {} }
-    : acquireProject(projectDir, { label: `рантайм ${runtime.name || payload.runtime}` });
+  const lock = permission.readOnly || permissionMode === 'plan' ? NO_LOCK : acquireProject(projectDir, { label: `рантайм ${runtime.name || id}` });
   if (!lock.ok) return { ok: false, busy: true, error: lock.error };
 
   const session = runtimeSession(payload, settings, prompt, model, projectDir, payload.displayText || prompt);
-  const startedAt = Date.now();
-
-  const handle = startRuntime({
+  const run = { window, session, id, runtime, startedAt: Date.now() };
+  state.runtime = launchRuntime({
+    announceAfter: true,
+    window,
+    id,
     runtime,
     prompt,
     model,
     projectDir,
     permissionMode,
-    onData: (text) => send(window, { type: 'runtime:chunk', runtimeId: payload.runtime, text }),
-    onExit: ({ code, error, output }) => {
+    onExit: (result) => {
       state.runtime = null;
       lock.release();
-      emitSpan('runtime.run', {
-        startMs: startedAt,
-        endMs: Date.now(),
-        attributes: { runtime: payload.runtime, mode: runtime.mode || 'host', code },
-        error: error || '',
-      });
-      session.messages.push({
-        role: 'runtime',
-        runtimeId: payload.runtime,
-        name: runtime.name || payload.runtime,
-        content: output || '',
-        code,
-      });
-      saveSession(session);
-      if (error || (code !== 0 && code !== null)) {
-        logError({
-          source: 'runtime',
-          runtime: payload.runtime,
-          message: error || `Рантайм завершился с кодом ${code}`,
-        });
-      }
-      send(window, {
-        type: 'runtime:exit',
-        runtimeId: payload.runtime,
-        code,
-        error,
-        sessionId: session.id,
-        name: runtime.name || payload.runtime,
-        output: output || '',
-      });
+      recordRuntimeExit(run, result);
     },
   });
-
-  state.runtime = handle;
-  send(window, {
-    type: 'runtime:start',
-    runtimeId: payload.runtime,
-    name: runtime.name || payload.runtime,
-    command: describeRuntime(runtime, { prompt, model, projectDir, target: runtime.target || '' }, permissionMode),
-  });
-
   return { ok: true, sessionId: session.id, title: session.title };
 });
+
+/** Включённые рантаймы с командой из списка id. */
+function selectRuntimes(settings, ids) {
+  return (Array.isArray(ids) ? ids : []).map((id) => ({ id, runtime: settings.runtimes?.[id] })).filter(({ runtime }) => !runtimeProblem(runtime));
+}
 
 /** Параллельный запуск нескольких включённых рантаймов на один запрос. */
 handle('runtimes:runMany', async (event, payload) => {
@@ -181,96 +199,40 @@ handle('runtimes:runMany', async (event, payload) => {
   if (state.runtime || state.runtimeGroup?.length) return { ok: false, error: 'Рантайм уже выполняется' };
 
   const settings = loadSettings();
-  const ids = Array.isArray(payload?.runtimes) ? payload.runtimes : [];
-  const selected = [];
-  for (const id of ids) {
-    const runtime = settings.runtimes?.[id];
-    if (!runtime || runtime.enabled === false || !runtime.command) continue;
-    selected.push({ id, runtime });
-  }
+  const selected = selectRuntimes(settings, payload?.runtimes);
   if (!selected.length) return { ok: false, error: 'Нет включённых рантаймов с командой' };
-
-  const projectDir = payload.projectDir || settings.projectDir;
-  const trustGate = needTrust(projectDir);
-  if (trustGate) return trustGate;
-  const model = payload.model || settings.activeModel || '';
-  const prompt = String(payload.text || '').trim();
-  if (!prompt) return { ok: false, error: 'Пустой запрос' };
+  const request = runtimeRequest(payload, settings);
+  if (request.error) return request.error;
+  const { projectDir, model, prompt } = request;
 
   const permissionMode = runtimeMode(payload.sessionId, projectDir);
-  const refused = selected
-    .map(({ id, runtime }) => ({ id, plan: permissionPlan(runtime, permissionMode) }))
-    .filter((item) => !item.plan.ok);
-  if (refused.length) {
-    return { ok: false, permissionDenied: true, error: refused.map((item) => item.plan.error).join('\n') };
-  }
+  const refused = selected.map(({ runtime }) => permissionPlan(runtime, permissionMode)).filter((plan) => !plan.ok);
+  if (refused.length) return { ok: false, permissionDenied: true, error: refused.map((plan) => plan.error).join('\n') };
   // Несколько агентов с правом записи в одной папке — та же гонка, что A3.6:
   // группа занимает папку целиком, пока не завершится последний.
   const writers = permissionMode !== 'plan' && selected.some(({ runtime }) => !permissionPlan(runtime, permissionMode).readOnly);
   if (writers && selected.length > 1) {
-    return {
-      ok: false,
-      error:
-        'Несколько рантаймов с правом записи в одну папку перезапишут правки друг друга. ' +
-        'Запустите их в режиме «План» или по одному.',
-    };
+    return { ok: false, error: 'Несколько рантаймов с правом записи в одну папку перезапишут правки друг друга. Запустите их в режиме «План» или по одному.' };
   }
-  const lock = writers ? acquireProject(projectDir, { label: 'группа рантаймов' }) : { ok: true, release: () => {} };
+  const lock = writers ? acquireProject(projectDir, { label: 'группа рантаймов' }) : NO_LOCK;
   if (!lock.ok) return { ok: false, busy: true, error: lock.error };
 
   const session = runtimeSession(payload, settings, prompt, model, projectDir, payload.displayText || prompt);
   let pending = selected.length;
   const handles = [];
   state.runtimeGroup = handles;
-
   for (const { id, runtime } of selected) {
-    const name = runtime.name || id;
-    const startedAt = Date.now();
-    send(window, {
-      type: 'runtime:start',
-      runtimeId: id,
-      name,
-      command: describeRuntime(runtime, { prompt, model, projectDir, target: runtime.target || '' }, permissionMode),
-    });
-    const handle = startRuntime({
-      runtime,
-      prompt,
-      model,
-      projectDir,
-      permissionMode,
-      onData: (text) => send(window, { type: 'runtime:chunk', runtimeId: id, text }),
-      onExit: ({ code, error, output }) => {
-        emitSpan('runtime.run', {
-          startMs: startedAt,
-          endMs: Date.now(),
-          attributes: { runtime: id, mode: runtime.mode || 'host', code, parallel: true },
-          error: error || '',
-        });
-        session.messages.push({ role: 'runtime', runtimeId: id, name, content: output || '', code });
-        saveSession(session);
-        if (error || (code !== 0 && code !== null)) {
-          logError({ source: 'runtime', runtime: id, message: error || `Рантайм завершился с кодом ${code}` });
-        }
-        pending -= 1;
-        if (pending <= 0) {
-          state.runtimeGroup = null;
-          lock.release();
-        }
-        send(window, {
-          type: 'runtime:exit',
-          runtimeId: id,
-          code,
-          error,
-          sessionId: session.id,
-          name,
-          output: output || '',
-          pending: Math.max(0, pending),
-        });
-      },
-    });
-    handles.push(handle);
+    const run = { window, session, id, runtime, startedAt: Date.now(), parallel: true };
+    const onExit = (result) => {
+      pending -= 1;
+      if (pending <= 0) {
+        state.runtimeGroup = null;
+        lock.release();
+      }
+      recordRuntimeExit(run, result, { pending: Math.max(0, pending) });
+    };
+    handles.push(launchRuntime({ window, id, runtime, prompt, model, projectDir, permissionMode, onExit }));
   }
-
   return { ok: true, sessionId: session.id, title: session.title, runtimes: selected.map((s) => s.id) };
 });
 

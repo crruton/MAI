@@ -11,6 +11,7 @@
  * Под c8 (`npm run coverage:app`) снимает покрытие main-процесса и окна.
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +58,128 @@ function check(name, cond, extra = '') {
   console.log(`  ${cond ? 'OK  ' : 'FAIL'} ${name}${cond || !extra ? '' : ` — ${extra}`}`);
 }
 
+/**
+ * Фейковый OpenAI-совместимый провайдер на 127.0.0.1: первый ход — вызов list_files, второй —
+ * ответ текстом; запрос без стрима (автозаголовок) — JSON. Возвращает { url, requests, close }.
+ */
+async function fakeProvider() {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) : {};
+      requests.push({ path: req.url, stream: Boolean(body.stream), messages: body.messages?.length || 0 });
+      const afterTool = (body.messages || []).some((m) => m.role === 'tool');
+      if (!body.stream) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'x', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: 'Список файлов' }, finish_reason: 'stop' }] }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+      if (afterTool) {
+        chunk({ role: 'assistant', content: 'В проекте ' });
+        chunk({ content: 'один файл: readme.md.' }, 'stop');
+      } else {
+        chunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'list_files', arguments: '' } }] });
+        chunk({ tool_calls: [{ index: 0, function: { arguments: '{"path":"."}' } }] }, 'tool_calls');
+      }
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${server.address().port}/v1`, requests, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+/** Сквозной прогон чата через настоящий chat:start: провайдер, доверие, инструмент, итог в сессии. */
+async function chatRun(app) {
+  console.log('\n[3] прогон чата: chat:start → инструмент → ответ → сессия');
+  const provider = await fakeProvider();
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-app-chat-'));
+  fs.writeFileSync(path.join(project, 'readme.md'), '# проект\n');
+  try {
+    await app.evaluate(`window.mai.settings.save(${JSON.stringify({ providers: { fake: { name: 'Fake', baseURL: provider.url, apiKey: 'test-key', models: [{ id: 'm1' }] } }, activeModel: 'fake/m1', projectDir: project })})`);
+    await app.evaluate(`window.mai.trust.set(${JSON.stringify(project)}, 'trusted')`);
+    const result = await app.evaluate(`new Promise((resolve) => {
+      const events = [];
+      const off = window.mai.chat.onEvent((e) => {
+        events.push(e);
+        if (e.type === 'saved' || e.type === 'error') { off(); resolve({ start, events }); }
+      });
+      let start = null;
+      window.mai.chat.start({ text: 'Что в проекте?', projectDir: ${JSON.stringify(project)}, model: 'fake/m1' }).then((r) => {
+        start = r;
+        if (!r.ok) { off(); resolve({ start: r, events }); }
+      });
+      setTimeout(() => { off(); resolve({ start, events, timeout: true }); }, 30000);
+    })`);
+    const types = result.events.map((e) => e.type);
+    check('chat:start принят', result.start?.ok === true && Boolean(result.start.sessionId), JSON.stringify(result.start));
+    check('прогон завершился сохранением, без ошибки', types.includes('saved') && !types.includes('error'), types.join(','));
+    check('вызов list_files выполнен', result.events.some((e) => e.type === 'tool_result' && String(e.content || '').includes('readme.md')), types.join(','));
+    check('ответ модели пришёл дельтами', result.events.filter((e) => e.type === 'delta').map((e) => e.text).join('').includes('один файл'));
+    const session = await app.evaluate(`window.mai.sessions.get(${JSON.stringify(result.start?.sessionId || '')})`);
+    const roles = (session?.messages || []).map((m) => m.role);
+    check('сессия: запрос, вызов, результат, ответ', roles.join(',') === 'user,assistant,tool,assistant', roles.join(','));
+    check('второй запрос нёс результат инструмента', provider.requests.filter((r) => r.stream).length === 2, JSON.stringify(provider.requests));
+    const again = await app.evaluate(`window.mai.chat.start({ text: '', projectDir: ${JSON.stringify(project)}, model: 'нет/такой' })`);
+    check('неизвестная модель — понятная ошибка, без прогона', again?.ok === false && Boolean(again.error), JSON.stringify(again));
+  } finally {
+    await provider.close();
+    try {
+      fs.rmSync(project, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch {
+      /* папка может быть занята */
+    }
+  }
+}
+
+/** Внешние рантаймы через настоящий IPC: одиночный запуск, группа, отказ двум писателям. */
+async function runtimeRun(app) {
+  console.log('\n[4] рантаймы: runtimes:run и runtimes:runMany');
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-app-rt-'));
+  const modes = Object.fromEntries(['manual', 'acceptEdits', 'plan', 'dontAsk', 'bypass'].map((m) => [m, []]));
+  const echo = (tag) => ({ name: tag, command: process.execPath, args: ['-e', `process.stdout.write('${tag}:' + process.argv[1])`, '{prompt}'], permissionArgs: modes, enabled: true });
+  // Ждём события runtime:exit (count штук) после вызова call.
+  const runAndWait = (call, count) =>
+    app.evaluate(`new Promise((resolve) => {
+      const events = [];
+      let result = null;
+      const off = window.mai.chat.onEvent((e) => {
+        if (!String(e.type).startsWith('runtime:')) return;
+        events.push(e);
+        if (events.filter((x) => x.type === 'runtime:exit').length >= ${count}) { off(); resolve({ result, events }); }
+      });
+      ${call}.then((r) => { result = r; if (!r.ok) { off(); resolve({ result: r, events }); } });
+      setTimeout(() => { off(); resolve({ result, events, timeout: true }); }, 30000);
+    })`);
+  try {
+    await app.evaluate(`window.mai.runtimes.save(${JSON.stringify({ one: echo('one'), two: echo('two') })})`);
+    await app.evaluate(`window.mai.trust.set(${JSON.stringify(project)}, 'trusted')`);
+    const single = await runAndWait(`window.mai.runtimes.run({ runtime: 'one', text: 'привет', projectDir: ${JSON.stringify(project)} })`, 1);
+    const types = single.events.map((e) => e.type);
+    const exit = single.events.find((e) => e.type === 'runtime:exit');
+    check('runtimes:run: старт, выход с кодом 0, вывод рантайма', single.result?.ok === true && types[0] === 'runtime:start' && exit?.code === 0 && exit.output.includes('one:привет'), JSON.stringify(single).slice(0, 400));
+    const session = await app.evaluate(`window.mai.sessions.get(${JSON.stringify(single.result?.sessionId || '')})`);
+    check('ответ рантайма — в сессии', (session?.messages || []).some((m) => m.role === 'runtime' && m.name === 'one' && String(m.content).includes('one:привет')));
+    const both = await app.evaluate(`window.mai.runtimes.runMany({ runtimes: ['one', 'two'], text: 'x', projectDir: ${JSON.stringify(project)} })`);
+    check('runMany: два рантайма с правом записи в одну папку — отказ', both?.ok === false && /перезапишут/.test(both.error || ''), JSON.stringify(both));
+    const group = await runAndWait(`window.mai.runtimes.runMany({ runtimes: ['two', 'нет-такого'], text: 'группа', projectDir: ${JSON.stringify(project)} })`, 1);
+    const groupExit = group.events.find((e) => e.type === 'runtime:exit');
+    check('runMany: неизвестный пропущен, один запущен, pending 0', group.result?.ok === true && group.result.runtimes.join() === 'two' && groupExit?.pending === 0 && groupExit.output.includes('two:группа'), JSON.stringify(group).slice(0, 400));
+    const empty = await app.evaluate(`window.mai.runtimes.run({ runtime: 'one', text: '  ', projectDir: ${JSON.stringify(project)} })`);
+    const missing = await app.evaluate(`window.mai.runtimes.run({ runtime: 'нет', text: 'x', projectDir: ${JSON.stringify(project)} })`);
+    check('пустой запрос и неизвестный рантайм — понятные ошибки', empty?.error === 'Пустой запрос' && missing?.error === 'Рантайм не найден', `${JSON.stringify(empty)} ${JSON.stringify(missing)}`);
+  } finally {
+    try {
+      fs.rmSync(project, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch {
+      /* папка может быть занята */
+    }
+  }
+}
+
 async function main() {
   const methods = readMethods(fs.readFileSync(path.join(root, 'electron', 'preload.cjs'), 'utf8'));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-app-ipc-'));
@@ -72,6 +195,8 @@ async function main() {
         shapes[channel] = { error: String(err.message || err).split('\n')[0].replace(/[A-Z]:\\[^\s'"]+|\/tmp\/[^\s'"]+/g, '<path>') };
       }
     }
+    await chatRun(app);
+    await runtimeRun(app);
   } finally {
     await app.close();
     try {

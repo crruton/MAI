@@ -78,6 +78,70 @@ function eventFor(action) {
   return { needs_human: 'needs_human', block: 'blocked' }[action] || '';
 }
 
+/** Первый найденный CODEOWNERS в target-ветке или null. */
+async function codeownersText(gitlab, project, branch) {
+  for (const p of CODEOWNERS_PATHS) {
+    const text = await gitlab.getFile(project, p, branch);
+    if (text != null) return text;
+  }
+  return null;
+}
+
+/** Владельцы-люди изменённых файлов (не группы), кроме автора MR и самого бота → { id, name }. */
+async function ownerUsers({ gitlab, text, files, mr, self, errors }) {
+  const author = mr.author?.username || '';
+  const names = ownersFor(parseCodeowners(text), files)
+    .filter((o) => o.startsWith('@') && !o.slice(1).includes('/'))
+    .map((o) => o.slice(1))
+    .filter((u) => u !== author && u !== self);
+  const ids = [];
+  for (const name of names) {
+    try {
+      const found = await gitlab.findUser(name);
+      if (found?.id) ids.push({ id: found.id, name });
+    } catch (err) {
+      errors.push(`@${name}: ${err.message}`);
+    }
+  }
+  return ids;
+}
+
+/** Назначить ревьюеров; GitLab Free принимает одного — тогда первого. @returns имена назначенных */
+async function assignReviewers({ gitlab, project, iid, ids, errors }) {
+  if (!ids.length) return [];
+  try {
+    await gitlab.setReviewers(project, iid, ids.map((x) => x.id));
+    return ids.map((x) => x.name);
+  } catch {
+    try {
+      await gitlab.setReviewers(project, iid, [ids[0].id]);
+      return [ids[0].name];
+    } catch (err) {
+      errors.push(`ревьюеры: ${err.message}`);
+      return [];
+    }
+  }
+}
+
+/** Уведомление в канал из ship.yaml (notify.events; по умолчанию needs_human и blocked). */
+async function notifyChannel({ shipCfg, env, event, mr, iid, result, reviewers, doFetch, errors }) {
+  const channel = shipChannel(shipCfg.notify, env);
+  const wanted = Array.isArray(shipCfg.notify?.events) ? shipCfg.notify.events : ['needs_human', 'blocked'];
+  if (!channel || !wanted.includes(event)) return false;
+  const blocked = event === 'blocked';
+  const title = `${mr.title || `MR !${iid}`} — ${blocked ? 'заблокирован' : 'нужен человек'}`;
+  const body = `${result.reason}${reviewers.length ? ` · ревьюеры: ${reviewers.map((r) => `@${r}`).join(', ')}` : ''}${mr.web_url ? ` · ${mr.web_url}` : ''}`;
+  const req = channelRequest(channel, { kind: blocked ? 'MAI Ship · заблокировано' : 'MAI Ship · нужен человек', title, body });
+  try {
+    const res = await doFetch(req.url, { ...req.init, signal: AbortSignal.timeout ? AbortSignal.timeout(15_000) : undefined });
+    if (!res?.ok) errors.push(`уведомление: HTTP ${res?.status}`);
+    return Boolean(res?.ok);
+  } catch (err) {
+    errors.push(`уведомление: ${err.message}`);
+    return false;
+  }
+}
+
 /**
  * @param {{ gitlab, project, iid, mr, files: string[], result, previous?: object|null, sha: string,
  *           shipCfg: object, env?: object, fetch?: Function, self?: string }} o
@@ -89,58 +153,13 @@ export async function escalate({ gitlab, project, iid, mr, files, result, previo
   if (!event) return { ...out, skipped: 'не эскалация' };
   // То же решение по тому же SHA уже было — людей второй раз не зовём.
   if (previous && previous.sha === sha && previous.action === result.action) return { ...out, skipped: 'уже сообщено по этому SHA' };
-
   if (result.action === 'needs_human' && !(mr.reviewers || []).length) {
-    let text = null;
-    for (const p of CODEOWNERS_PATHS) {
-      text = await gitlab.getFile(project, p, mr.target_branch);
-      if (text != null) break;
-    }
+    const text = await codeownersText(gitlab, project, mr.target_branch);
     if (text != null) {
-      const author = mr.author?.username || '';
-      const names = ownersFor(parseCodeowners(text), files)
-        .filter((o) => o.startsWith('@') && !o.slice(1).includes('/'))
-        .map((o) => o.slice(1))
-        .filter((u) => u !== author && u !== self);
-      const ids = [];
-      for (const name of names) {
-        try {
-          const found = await gitlab.findUser(name);
-          if (found?.id) ids.push({ id: found.id, name });
-        } catch (err) {
-          out.errors.push(`@${name}: ${err.message}`);
-        }
-      }
-      if (ids.length) {
-        try {
-          await gitlab.setReviewers(project, iid, ids.map((x) => x.id));
-          out.reviewers = ids.map((x) => x.name);
-        } catch {
-          // GitLab Free принимает одного ревьюера.
-          try {
-            await gitlab.setReviewers(project, iid, [ids[0].id]);
-            out.reviewers = [ids[0].name];
-          } catch (err) {
-            out.errors.push(`ревьюеры: ${err.message}`);
-          }
-        }
-      }
+      const ids = await ownerUsers({ gitlab, text, files, mr, self, errors: out.errors });
+      out.reviewers = await assignReviewers({ gitlab, project, iid, ids, errors: out.errors });
     }
   }
-
-  const channel = shipChannel(shipCfg.notify, env);
-  const wanted = Array.isArray(shipCfg.notify?.events) ? shipCfg.notify.events : ['needs_human', 'blocked'];
-  if (channel && wanted.includes(event)) {
-    const title = `${mr.title || `MR !${iid}`} — ${event === 'blocked' ? 'заблокирован' : 'нужен человек'}`;
-    const body = `${result.reason}${out.reviewers.length ? ` · ревьюеры: ${out.reviewers.map((r) => `@${r}`).join(', ')}` : ''}${mr.web_url ? ` · ${mr.web_url}` : ''}`;
-    const req = channelRequest(channel, { kind: event === 'blocked' ? 'MAI Ship · заблокировано' : 'MAI Ship · нужен человек', title, body });
-    try {
-      const res = await doFetch(req.url, { ...req.init, signal: AbortSignal.timeout ? AbortSignal.timeout(15_000) : undefined });
-      out.notified = Boolean(res?.ok);
-      if (!res?.ok) out.errors.push(`уведомление: HTTP ${res?.status}`);
-    } catch (err) {
-      out.errors.push(`уведомление: ${err.message}`);
-    }
-  }
+  out.notified = await notifyChannel({ shipCfg, env, event, mr, iid, result, reviewers: out.reviewers, doFetch, errors: out.errors });
   return out;
 }

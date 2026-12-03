@@ -185,54 +185,43 @@ export async function reviewDiff({ ask, diffs, agents = '', lenses = lensesFor({
   return { found, confirmed, dropped: found.length - confirmed.length };
 }
 
-export async function runReview({ gitlab, project, iid, ask = null, makeModel = null, env = {}, dryRun = false }) {
-  const mr = await gitlab.getMr(project, iid);
-  if (mr.state !== 'opened') return { status: 'skipped', reason: `MR в состоянии ${mr.state}` };
+const FINDING_MARK = /<!-- mai-ship:finding:([0-9a-f]{16}) -->/;
+
+/** Настройки Ship из target-ветки и допуск к ревью. @returns {{ shipCfg } | { stop: результат }} */
+async function reviewGate({ gitlab, project, mr, env }) {
+  if (mr.state !== 'opened') return { stop: { status: 'skipped', reason: `MR в состоянии ${mr.state}` } };
   const shipText = await gitlab.getFile(project, SHIP_FILE, mr.target_branch);
-  if (shipText == null) return { status: 'skipped', reason: `нет ${SHIP_FILE} в ${mr.target_branch}` };
+  if (shipText == null) return { stop: { status: 'skipped', reason: `нет ${SHIP_FILE} в ${mr.target_branch}` } };
   let shipCfg;
   try {
     shipCfg = parseYaml(shipText) || {};
   } catch (err) {
-    return { status: 'error', reason: `${SHIP_FILE}: ${String(err.message).split('\n')[0]}` };
+    return { stop: { status: 'error', reason: `${SHIP_FILE}: ${String(err.message).split('\n')[0]}` } };
   }
-  const labels = Array.isArray(mr.labels) ? mr.labels : [];
-  const off = shipOff({ env, shipCfg, labels });
-  if (off.off) return { status: 'skipped', reason: off.reason };
-  if (shipCfg.review?.skip_draft && (mr.draft || mr.work_in_progress)) return { status: 'skipped', reason: 'MR в Draft' };
-  // Бюджет (E3.B4): исчерпан — модель не зовём, зовём человека.
+  const off = shipOff({ env, shipCfg, labels: Array.isArray(mr.labels) ? mr.labels : [] });
+  if (off.off) return { stop: { status: 'skipped', reason: off.reason } };
+  if (shipCfg.review?.skip_draft && (mr.draft || mr.work_in_progress)) return { stop: { status: 'skipped', reason: 'MR в Draft' } };
+  return { shipCfg };
+}
+
+/** Бюджет (E3.B4): исчерпан — модель не зовём, зовём человека. @returns результат или null */
+async function reviewBudgetStop({ gitlab, project, iid, shipCfg, dryRun }) {
   const budget = shipCfg.budget || {};
-  if (budget.per_mr_usd || budget.monthly_usd) {
-    const state = await budgetState({ gitlab, project, iid, budget });
-    if (state.exceeded) {
-      if (!dryRun) {
-        await gitlab.setLabels(project, iid, { add: ['ship::needs-human'] });
-        await upsertNote(gitlab, project, iid, 'review', `**MAI Ship · ревью** — остановлено: ${state.exceeded}. Нужен человек.`);
-      }
-      return { status: 'skipped', reason: state.exceeded, budget: state };
-    }
+  if (!budget.per_mr_usd && !budget.monthly_usd) return null;
+  const state = await budgetState({ gitlab, project, iid, budget });
+  if (!state.exceeded) return null;
+  if (!dryRun) {
+    await gitlab.setLabels(project, iid, { add: ['ship::needs-human'] });
+    await upsertNote(gitlab, project, iid, 'review', `**MAI Ship · ревью** — остановлено: ${state.exceeded}. Нужен человек.`);
   }
-  const meter = createMeter({ role: 'review', pricing: shipCfg.pricing });
-  if (!ask && makeModel) ask = makeModel(shipCfg, meter);
-  if (!ask) return { status: 'skipped', reason: 'модель ревьюера не настроена' };
+  return { status: 'skipped', reason: state.exceeded, budget: state };
+}
 
-  const diffs = await gitlab.getDiffs(project, iid);
-  const agents = (await gitlab.getFile(project, 'AGENTS.md', mr.target_branch)) || '';
-  const lenses = lensesFor(shipCfg.review);
-  const { confirmed, dropped } = await reviewDiff({ ask, diffs, agents, lenses });
-  const summary = summaryBody(confirmed, mr.sha, lenses, dropped);
-  if (dryRun) return { status: 'planned', findings: confirmed, dropped, summary };
-
-  // Обсуждения: новые — с позицией на строке; уже опубликованные (по отпечатку) не повторяются.
-  const existing = await gitlab.getDiscussions(project, iid);
-  const posted = new Set();
-  for (const d of existing) for (const n of d.notes || []) {
-    const m = /<!-- mai-ship:finding:([0-9a-f]{16}) -->/.exec(String(n.body || ''));
-    if (m) posted.add(m[1]);
-  }
+/** Обсуждения: новые — с позицией на строке; уже опубликованные (по отпечатку) не повторяются. */
+async function postFindings({ gitlab, project, iid, mr, confirmed, existing }) {
+  const posted = new Set(existing.flatMap((d) => (d.notes || []).map((n) => FINDING_MARK.exec(String(n.body || ''))?.[1]).filter(Boolean)));
   let created = 0;
-  for (const f of confirmed) {
-    if (posted.has(fingerprint(f))) continue;
+  for (const f of confirmed.filter((x) => !posted.has(fingerprint(x)))) {
     await gitlab.createDiscussion(project, iid, findingBody(f), {
       position_type: 'text',
       base_sha: mr.diff_refs?.base_sha,
@@ -243,17 +232,47 @@ export async function runReview({ gitlab, project, iid, ask = null, makeModel = 
     });
     created += 1;
   }
-  // Свои находки, которых в этом прогоне нет, — исправлены: обсуждение закрывается. Иначе steward
-  // взялся бы чинить уже исправленное (боевая проверка E3.H0). Чужие обсуждения не трогаем.
+  return created;
+}
+
+/**
+ * Свои находки, которых в этом прогоне нет, — исправлены: обсуждение закрывается. Иначе steward
+ * взялся бы чинить уже исправленное (боевая проверка E3.H0). Чужие обсуждения не трогаем.
+ */
+async function resolveFixed({ gitlab, project, iid, confirmed, existing }) {
   const current = new Set(confirmed.map(fingerprint));
   let resolved = 0;
   for (const d of existing) {
     const first = d.notes?.[0];
-    const m = /<!-- mai-ship:finding:([0-9a-f]{16}) -->/.exec(String(first?.body || ''));
+    const m = FINDING_MARK.exec(String(first?.body || ''));
     if (!m || current.has(m[1]) || first.resolved || !first.resolvable) continue;
     await gitlab.resolveDiscussion(project, iid, d.id);
     resolved += 1;
   }
+  return resolved;
+}
+
+export async function runReview({ gitlab, project, iid, ask = null, makeModel = null, env = {}, dryRun = false }) {
+  const mr = await gitlab.getMr(project, iid);
+  const gate = await reviewGate({ gitlab, project, mr, env });
+  if (gate.stop) return gate.stop;
+  const { shipCfg } = gate;
+  const budgetStop = await reviewBudgetStop({ gitlab, project, iid, shipCfg, dryRun });
+  if (budgetStop) return budgetStop;
+  const meter = createMeter({ role: 'review', pricing: shipCfg.pricing });
+  const model = ask || (makeModel ? makeModel(shipCfg, meter) : null);
+  if (!model) return { status: 'skipped', reason: 'модель ревьюера не настроена' };
+
+  const diffs = await gitlab.getDiffs(project, iid);
+  const agents = (await gitlab.getFile(project, 'AGENTS.md', mr.target_branch)) || '';
+  const lenses = lensesFor(shipCfg.review);
+  const { confirmed, dropped } = await reviewDiff({ ask: model, diffs, agents, lenses });
+  const summary = summaryBody(confirmed, mr.sha, lenses, dropped);
+  if (dryRun) return { status: 'planned', findings: confirmed, dropped, summary };
+
+  const existing = await gitlab.getDiscussions(project, iid);
+  const created = await postFindings({ gitlab, project, iid, mr, confirmed, existing });
+  const resolved = await resolveFixed({ gitlab, project, iid, confirmed, existing });
   const cost = meter.record();
   await upsertNote(gitlab, project, iid, 'review', cost ? `${summary}\n\n${costLine(cost)}` : summary, { cost });
   const blocking = confirmed.some((f) => f.severity === 'blocking');

@@ -72,46 +72,58 @@ function isPlaceholder(value) {
   return /^\$\{[A-Z_][A-Z0-9_]*\}$/.test(String(value));
 }
 
+function marketplaceErrors(list) {
+  if (!Array.isArray(list)) return ['marketplaces — список'];
+  return list.flatMap((m, i) => [
+    ...(NAME_RE.test(String(m?.name || '')) ? [] : [`marketplaces[${i}].name`]),
+    ...(GIT_RE.test(String(m?.url || '')) ? [] : [`marketplaces[${i}].url: git-адрес https, ssh или git@`]),
+  ]);
+}
+
+/** MCP-серверы профиля: имя, command или url; env и заголовки — только ${ПЕРЕМЕННАЯ}. */
+function mcpServerErrors(servers) {
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return ['mcpServers — объект'];
+  const errors = [];
+  for (const [name, server] of Object.entries(servers)) {
+    if (!NAME_RE.test(name)) errors.push(`mcpServers: имя «${name}»`);
+    if (!server || typeof server !== 'object' || !(server.command || server.url)) errors.push(`mcpServers.${name}: нужен command или url`);
+    for (const [key, value] of Object.entries({ ...(server?.env || {}), ...(server?.headers || {}) })) {
+      if (!isPlaceholder(value)) errors.push(`mcpServers.${name}: ${key} — только \${ПЕРЕМЕННАЯ}, секретов в профиле нет`);
+    }
+  }
+  return errors;
+}
+
+function agentsPathError(value) {
+  const agents = String(value);
+  return !/^[A-Za-z0-9._/-]+\.md$/.test(agents) || agents.startsWith('/') || agents.split('/').includes('..') ? ['agents: путь к .md внутри профиля'] : [];
+}
+
+/** Состав workspace Multica (E2.4, ADR 0136): участники, проекты, squads. */
+function multicaErrors(m) {
+  if (!m || typeof m !== 'object') return ['multica — объект'];
+  const allowed = ['workspaceId', 'members', 'projects', 'squads', 'prune'];
+  return [
+    ...Object.keys(m).filter((key) => !allowed.includes(key)).map((key) => `multica.${key}: в профиле — ${allowed.join(', ')}`),
+    ...validateRoster(m),
+    ...(m.workspaceId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(m.workspaceId)) ? ['multica.workspaceId: id или slug'] : []),
+  ];
+}
+
 /** Ошибки профиля. Пустой список — профиль можно применять. */
 export function validateProfile(data) {
-  const errors = [];
   if (!data || typeof data !== 'object' || Array.isArray(data)) return [`${PROFILE_FILE}: не объект`];
-  if (!NAME_RE.test(String(data.name || ''))) errors.push('name: латиница, цифры, . _ -');
-  if (data.marketplaces !== undefined) {
-    if (!Array.isArray(data.marketplaces)) errors.push('marketplaces — список');
-    else for (const [i, m] of data.marketplaces.entries()) {
-      if (!NAME_RE.test(String(m?.name || ''))) errors.push(`marketplaces[${i}].name`);
-      if (!GIT_RE.test(String(m?.url || ''))) errors.push(`marketplaces[${i}].url: git-адрес https, ssh или git@`);
-    }
-  }
-  if (data.mcpServers !== undefined) {
-    if (!data.mcpServers || typeof data.mcpServers !== 'object' || Array.isArray(data.mcpServers)) errors.push('mcpServers — объект');
-    else for (const [name, server] of Object.entries(data.mcpServers)) {
-      if (!NAME_RE.test(name)) errors.push(`mcpServers: имя «${name}»`);
-      if (!server || typeof server !== 'object' || !(server.command || server.url)) errors.push(`mcpServers.${name}: нужен command или url`);
-      for (const [key, value] of Object.entries({ ...(server?.env || {}), ...(server?.headers || {}) })) {
-        if (!isPlaceholder(value)) errors.push(`mcpServers.${name}: ${key} — только \${ПЕРЕМЕННАЯ}, секретов в профиле нет`);
-      }
-    }
-  }
-  if (data.agents !== undefined) {
-    const agents = String(data.agents);
-    if (!/^[A-Za-z0-9._/-]+\.md$/.test(agents) || agents.startsWith('/') || agents.split('/').includes('..')) errors.push('agents: путь к .md внутри профиля');
-  }
-  if (data.multica !== undefined) {
-    const m = data.multica;
-    if (!m || typeof m !== 'object') errors.push('multica — объект');
-    else {
-      // Состав workspace (E2.4, ADR 0136): участники, проекты, squads.
-      const allowed = ['workspaceId', 'members', 'projects', 'squads', 'prune'];
-      for (const key of Object.keys(m)) if (!allowed.includes(key)) errors.push(`multica.${key}: в профиле — ${allowed.join(', ')}`);
-      errors.push(...validateRoster(m));
-      if (m.workspaceId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(m.workspaceId))) errors.push('multica.workspaceId: id или slug');
-    }
-  }
-  const secrets = scanText(JSON.stringify(data), {}).filter((p) => !p.startsWith('email'));
-  for (const s of secrets) errors.push(`похоже на секрет: ${s}`);
-  return errors;
+  const section = (key, check) => (data[key] !== undefined ? check(data[key]) : []);
+  return [
+    ...(NAME_RE.test(String(data.name || '')) ? [] : ['name: латиница, цифры, . _ -']),
+    ...section('marketplaces', marketplaceErrors),
+    ...section('mcpServers', mcpServerErrors),
+    ...section('agents', agentsPathError),
+    ...section('multica', multicaErrors),
+    ...scanText(JSON.stringify(data), {})
+      .filter((p) => !p.startsWith('email'))
+      .map((s) => `похоже на секрет: ${s}`),
+  ];
 }
 
 /**
