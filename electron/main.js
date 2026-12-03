@@ -1156,6 +1156,91 @@ function readStdin() {
   });
 }
 
+/** Задача CLI: аргумент или stdin. stdin лаунчер `mai` кладёт в файл (Electron на Windows stdin не читает). */
+async function cliPrompt(opts) {
+  if (!opts.fromStdin) return opts.prompt;
+  const file = process.env.MAI_CLI_PROMPT_FILE;
+  const fromFile = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  return (fromFile ?? (await readStdin())).trim();
+}
+
+/** Модель CLI с ключом провайдера. @returns {{ resolved } | { error }} */
+function cliModel(settings, key) {
+  try {
+    const resolved = resolveModel(settings, key);
+    if (!resolved.provider.apiKey) return { error: `не задан ключ провайдера «${resolved.provider.name}»` };
+    return { resolved };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+/** Режим CLI: «Без вопросов» — только там, где он разрешён и в окне (ADR 0028, 0038). */
+function cliMode(opts, projectDir, err) {
+  if (opts.mode !== 'bypass' || !bypassBlocked(projectDir)) return opts.mode;
+  err('mai: «Без вопросов» недоступен для этой папки — работаю «только по правилам» (dontAsk)');
+  return 'dontAsk';
+}
+
+/** Сумма токенов ответов модели или null. */
+function usageOf(history) {
+  const usage = history.filter((m) => m.role === 'assistant' && m.usage).reduce((sum, m) => ({ input: (sum.input || 0) + (m.usage.input || 0), output: (sum.output || 0) + (m.usage.output || 0) }), {});
+  return usage.input || usage.output ? usage : null;
+}
+
+/** Параметры runAgent для CLI: без окна, без ревизора и браузера; спросить некого — отказ. */
+function cliAgentOptions({ opts, settings, resolved, projectDir, session, mode, trusted, plugins, controller, denied, out }) {
+  return {
+    settings: { ...agentSettings(settings), ...(opts.maxTurns ? { maxIterations: opts.maxTurns } : {}), browser: null },
+    provider: resolved.provider,
+    projectDir,
+    model: resolved.modelId,
+    attribution: attributionFor(resolved),
+    messages: session.messages,
+    signal: controller.signal,
+    mcp,
+    pluginTools: plugins.tools,
+    transforms: plugins.transforms,
+    reviewer: null,
+    permissionMode: mode,
+    policy: { ...policyFor(session.id, projectDir), getMode: () => mode },
+    audit,
+    trusted,
+    contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
+    tracer: agentTracer(),
+    fallback: fallbackFor(settings, opts.model || settings.activeModel),
+    checkpoint: createRecorder({ dataDir: dataDir(), sessionId: session.id, projectDir }),
+    hooks: hookRunnerFor(null, { projectDir, sessionId: session.id, trusted }),
+    agentDefs: listAgentDefs(projectDir, dataDir(), { includeProject: trusted, extraDirs: packageDirs(packagesFor(projectDir), 'agents') }),
+    skillDirs: packageDirs(packagesFor(projectDir), 'skills'),
+    kind: opts.kind,
+    onHistory: (h) => {
+      session.messages = h;
+      saveSession(session);
+    },
+    // stream-json (CC12.2): те же события, что получает окно.
+    emit: (event) => {
+      if (opts.output === 'stream-json') out(streamLine({ ...event, session_id: session.id }));
+    },
+    // Спросить некого: «Вручную» и «Правки» без вопросов превращаются в отказ.
+    approve: async (request) => {
+      denied.push({ tool: request?.tool || '', summary: String(request?.summary || '').slice(0, 300) });
+      return { allow: false, message: 'CLI: спросить некого — разрешите правилом --allow или выберите режим' };
+    },
+    ask: null,
+  };
+}
+
+/** Сессия прогона CLI с правилами --allow и задачей пользователя. */
+function cliSession({ opts, settings, prompt, projectDir, mode }) {
+  const session = createSession({ title: `CLI: ${prompt.replace(/\s+/g, ' ').slice(0, 50)}`, model: opts.model || settings.activeModel, projectDir, permissionMode: mode, kind: opts.kind });
+  if (opts.allow.length) addSessionRules(session.id, 'allow', opts.allow.filter((r) => parseRule(r)));
+  session.messages.push({ role: 'user', content: prompt, display: prompt });
+  saveSession(session);
+  setSessionRun(session.id, { status: 'running', startedAt: new Date().toISOString(), cli: true });
+  return session;
+}
+
 /** Прогон агента без окна: те же runAgent, политика, хуки и сессии, что у чата. */
 async function runCli(opts) {
   const out = (text) => process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
@@ -1169,9 +1254,7 @@ async function runCli(opts) {
     return 2;
   }
   const started = Date.now();
-  // stdin: лаунчер `mai` кладёт его в файл (Electron на Windows stdin не читает).
-  const fromFile = process.env.MAI_CLI_PROMPT_FILE && fs.existsSync(process.env.MAI_CLI_PROMPT_FILE) ? fs.readFileSync(process.env.MAI_CLI_PROMPT_FILE, 'utf8') : null;
-  const prompt = opts.fromStdin ? (fromFile ?? (await readStdin())).trim() : opts.prompt;
+  const prompt = await cliPrompt(opts);
   if (!prompt) {
     err('mai: пустая задача');
     return 2;
@@ -1180,36 +1263,21 @@ async function runCli(opts) {
   const projectDir = path.resolve(opts.cwd);
   const finish = (data) => {
     const result = resultObject({ ...data, durationMs: Date.now() - started, mode: opts.mode });
-    if (opts.output === 'text') {
-      if (result.ok) out(result.result || '');
-      else err(`mai: ${result.error}`);
-    } else out(JSON.stringify(result));
+    if (opts.output !== 'text') out(JSON.stringify(result));
+    else if (result.ok) out(result.result || '');
+    else err(`mai: ${result.error}`);
     return result.ok ? 0 : 1;
   };
   if (!fs.existsSync(projectDir) || !fs.statSync(projectDir).isDirectory()) return finish({ ok: false, error: `нет папки ${projectDir}` });
-  let resolved;
-  try {
-    resolved = resolveModel(settings, opts.model || settings.activeModel);
-    if (!resolved.provider.apiKey) throw new Error(`не задан ключ провайдера «${resolved.provider.name}»`);
-  } catch (e) {
-    return finish({ ok: false, error: e.message });
-  }
+  const model = cliModel(settings, opts.model || settings.activeModel);
+  if (model.error) return finish({ ok: false, error: model.error });
+  const { resolved } = model;
   const trusted = isTrusted(projectDir);
   if (!trusted) err(`mai: папка не доверена — плагины, MCP и инструкции проекта не загружаются (доверить — в приложении)`);
-  // «Без вопросов» — только там, где он разрешён и в окне (ADR 0028, 0038).
-  let mode = opts.mode;
-  if (mode === 'bypass' && bypassBlocked(projectDir)) {
-    err('mai: «Без вопросов» недоступен для этой папки — работаю «только по правилам» (dontAsk)');
-    mode = 'dontAsk';
-  }
-  // Спросить некого: «Вручную» и «Правки» без вопросов превращаются в отказ.
+  const mode = cliMode(opts, projectDir, err);
   const lock = acquireProject(projectDir, { label: 'mai CLI' });
   if (!lock.ok) return finish({ ok: false, error: lock.error });
-  const session = createSession({ title: `CLI: ${prompt.replace(/\s+/g, ' ').slice(0, 50)}`, model: opts.model || settings.activeModel, projectDir, permissionMode: mode, kind: opts.kind });
-  if (opts.allow.length) addSessionRules(session.id, 'allow', opts.allow.filter((r) => parseRule(r)));
-  session.messages.push({ role: 'user', content: prompt, display: prompt });
-  saveSession(session);
-  setSessionRun(session.id, { status: 'running', startedAt: new Date().toISOString(), cli: true });
+  const session = cliSession({ opts, settings, prompt, projectDir, mode });
   const denied = [];
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -1218,51 +1286,12 @@ async function runCli(opts) {
   try {
     const plugins = trusted ? await loadPluginsFor(projectDir) : { tools: [], transforms: [] };
     if (trusted) await mcp.sync(mcpConfigs(projectDir)).catch(() => {});
-    const history = await runAgent({
-      settings: { ...agentSettings(settings), ...(opts.maxTurns ? { maxIterations: opts.maxTurns } : {}), browser: null },
-      provider: resolved.provider,
-      projectDir,
-      model: resolved.modelId,
-      attribution: attributionFor(resolved),
-      messages: session.messages,
-      signal: controller.signal,
-      mcp,
-      pluginTools: plugins.tools,
-      transforms: plugins.transforms,
-      reviewer: null,
-      permissionMode: mode,
-      policy: { ...policyFor(session.id, projectDir), getMode: () => mode },
-      audit,
-      trusted,
-      contextWindow: modelContext(resolved.providerId, resolved.modelId, resolved.provider) || DEFAULT_CONTEXT,
-      tracer: agentTracer(),
-      fallback: fallbackFor(settings, opts.model || settings.activeModel),
-      checkpoint: createRecorder({ dataDir: dataDir(), sessionId: session.id, projectDir }),
-      hooks: hookRunnerFor(null, { projectDir, sessionId: session.id, trusted }),
-      agentDefs: listAgentDefs(projectDir, dataDir(), { includeProject: trusted, extraDirs: packageDirs(packagesFor(projectDir), 'agents') }),
-      skillDirs: packageDirs(packagesFor(projectDir), 'skills'),
-      kind: opts.kind,
-      onHistory: (h) => {
-        session.messages = h;
-        saveSession(session);
-      },
-      // stream-json (CC12.2): те же события, что получает окно.
-      emit: (event) => {
-        if (opts.output === 'stream-json') out(streamLine({ ...event, session_id: session.id }));
-      },
-      approve: async (request) => {
-        denied.push({ tool: request?.tool || '', summary: String(request?.summary || '').slice(0, 300) });
-        return { allow: false, message: 'CLI: спросить некого — разрешите правилом --allow или выберите режим' };
-      },
-      ask: null,
-    });
+    const history = await runAgent(cliAgentOptions({ opts, settings, resolved, projectDir, session, mode, trusted, plugins, controller, denied, out }));
     session.messages = history;
     saveSession(session);
     if (controller.signal.aborted) throw new Error('остановлено');
-    const answer = [...history].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '';
-    const usage = history.filter((m) => m.role === 'assistant' && m.usage).reduce((sum, m) => ({ input: (sum.input || 0) + (m.usage.input || 0), output: (sum.output || 0) + (m.usage.output || 0) }), {});
     setSessionRun(session.id, { status: 'done', endedAt: new Date().toISOString(), cli: true });
-    return finish({ ok: true, answer, sessionId: session.id, model: `${resolved.providerId}/${resolved.modelId}`, usage: usage.input || usage.output ? usage : null, denied });
+    return finish({ ok: true, answer: lastAnswer(history), sessionId: session.id, model: `${resolved.providerId}/${resolved.modelId}`, usage: usageOf(history), denied });
   } catch (e) {
     saveSession(session);
     setSessionRun(session.id, { status: controller.signal.aborted ? 'stopped' : 'error', endedAt: new Date().toISOString(), cli: true });

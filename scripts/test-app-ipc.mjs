@@ -135,6 +135,51 @@ async function chatRun(app) {
   }
 }
 
+/** Внешние рантаймы через настоящий IPC: одиночный запуск, группа, отказ двум писателям. */
+async function runtimeRun(app) {
+  console.log('\n[4] рантаймы: runtimes:run и runtimes:runMany');
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-app-rt-'));
+  const modes = Object.fromEntries(['manual', 'acceptEdits', 'plan', 'dontAsk', 'bypass'].map((m) => [m, []]));
+  const echo = (tag) => ({ name: tag, command: process.execPath, args: ['-e', `process.stdout.write('${tag}:' + process.argv[1])`, '{prompt}'], permissionArgs: modes, enabled: true });
+  // Ждём события runtime:exit (count штук) после вызова call.
+  const runAndWait = (call, count) =>
+    app.evaluate(`new Promise((resolve) => {
+      const events = [];
+      let result = null;
+      const off = window.mai.chat.onEvent((e) => {
+        if (!String(e.type).startsWith('runtime:')) return;
+        events.push(e);
+        if (events.filter((x) => x.type === 'runtime:exit').length >= ${count}) { off(); resolve({ result, events }); }
+      });
+      ${call}.then((r) => { result = r; if (!r.ok) { off(); resolve({ result: r, events }); } });
+      setTimeout(() => { off(); resolve({ result, events, timeout: true }); }, 30000);
+    })`);
+  try {
+    await app.evaluate(`window.mai.runtimes.save(${JSON.stringify({ one: echo('one'), two: echo('two') })})`);
+    await app.evaluate(`window.mai.trust.set(${JSON.stringify(project)}, 'trusted')`);
+    const single = await runAndWait(`window.mai.runtimes.run({ runtime: 'one', text: 'привет', projectDir: ${JSON.stringify(project)} })`, 1);
+    const types = single.events.map((e) => e.type);
+    const exit = single.events.find((e) => e.type === 'runtime:exit');
+    check('runtimes:run: старт, выход с кодом 0, вывод рантайма', single.result?.ok === true && types[0] === 'runtime:start' && exit?.code === 0 && exit.output.includes('one:привет'), JSON.stringify(single).slice(0, 400));
+    const session = await app.evaluate(`window.mai.sessions.get(${JSON.stringify(single.result?.sessionId || '')})`);
+    check('ответ рантайма — в сессии', (session?.messages || []).some((m) => m.role === 'runtime' && m.name === 'one' && String(m.content).includes('one:привет')));
+    const both = await app.evaluate(`window.mai.runtimes.runMany({ runtimes: ['one', 'two'], text: 'x', projectDir: ${JSON.stringify(project)} })`);
+    check('runMany: два рантайма с правом записи в одну папку — отказ', both?.ok === false && /перезапишут/.test(both.error || ''), JSON.stringify(both));
+    const group = await runAndWait(`window.mai.runtimes.runMany({ runtimes: ['two', 'нет-такого'], text: 'группа', projectDir: ${JSON.stringify(project)} })`, 1);
+    const groupExit = group.events.find((e) => e.type === 'runtime:exit');
+    check('runMany: неизвестный пропущен, один запущен, pending 0', group.result?.ok === true && group.result.runtimes.join() === 'two' && groupExit?.pending === 0 && groupExit.output.includes('two:группа'), JSON.stringify(group).slice(0, 400));
+    const empty = await app.evaluate(`window.mai.runtimes.run({ runtime: 'one', text: '  ', projectDir: ${JSON.stringify(project)} })`);
+    const missing = await app.evaluate(`window.mai.runtimes.run({ runtime: 'нет', text: 'x', projectDir: ${JSON.stringify(project)} })`);
+    check('пустой запрос и неизвестный рантайм — понятные ошибки', empty?.error === 'Пустой запрос' && missing?.error === 'Рантайм не найден', `${JSON.stringify(empty)} ${JSON.stringify(missing)}`);
+  } finally {
+    try {
+      fs.rmSync(project, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch {
+      /* папка может быть занята */
+    }
+  }
+}
+
 async function main() {
   const methods = readMethods(fs.readFileSync(path.join(root, 'electron', 'preload.cjs'), 'utf8'));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-app-ipc-'));
@@ -151,6 +196,7 @@ async function main() {
       }
     }
     await chatRun(app);
+    await runtimeRun(app);
   } finally {
     await app.close();
     try {
