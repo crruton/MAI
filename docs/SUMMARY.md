@@ -3,6 +3,7 @@
 ## Обзор
 
 - [MAI Code](../README.md)
+- [Установка и первый запуск](INSTALL.md)
 - [Руководство пользователя](USER-GUIDE.md)
 - [Документация](README.md)
 - [Архитектура](ARCHITECTURE.md)

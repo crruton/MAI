@@ -3,8 +3,8 @@
  * задачи, корзина, панель «Разрешения», пакеты плагинов. Перенесено из renderer/app.js без
  * изменения поведения.
  */
-import { $, api, decideTrust, el, field, loadSession, newChat, openModal, paintKind, refreshSessions, refreshTrust, state, toast } from '../app.js';
-import { updateChrome } from './chat-view.js';
+import { $, api, decideTrust, el, field, loadModels, loadSession, newChat, openModal, paintKind, providerOf, refreshSessions, refreshTrust, state, toast } from '../app.js';
+import { renderRuntimes, updateChrome } from './chat-view.js';
 
 /* ---------- хуки (ADR 0035) ---------- */
 
@@ -209,9 +209,60 @@ async function finishOnboarding(role) {
   }
 }
 
+/**
+ * Шаг онбординга «Ключ модели»: без ключа первое сообщение не уйдёт, поэтому спрашиваем сразу.
+ * Сохранить — тем же providers:save, проверить — запросом /models (как «Проверить» в «Провайдерах»).
+ */
+function keyStep({ step, providerId, provider, label, next }) {
+  const input = el('input', { class: 'onboarding-key', type: 'password', placeholder: 'sk-…', autocomplete: 'off' });
+  const status = el('p', { class: 'hint-text onboarding-key-status' });
+  const check = async (button) => {
+    const key = input.value.trim();
+    if (!key) {
+      status.textContent = 'Вставьте ключ или нажмите «Пропустить».';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Проверяю ключ…';
+    const saved = await api.providers.save(providerId, { name: provider.name, baseURL: provider.baseURL, apiKey: key, models: provider.models || [] }).catch((err) => ({ ok: false, error: err?.message || String(err) }));
+    const tested = saved?.ok ? await api.providers.test(providerId).catch((err) => ({ ok: false, error: err?.message || String(err) })) : saved;
+    button.disabled = false;
+    if (!tested?.ok) {
+      status.textContent = `Не получилось: ${tested?.error || 'шлюз не ответил'}. Проверьте ключ или нажмите «Пропустить» — ключ можно ввести позже в «Провайдерах».`;
+      return;
+    }
+    state.settings = await api.settings.get();
+    await loadModels(true);
+    renderRuntimes();
+    toast(`${provider.name || providerId}: ключ работает, моделей ${tested.count ?? '—'}`, 'ok');
+    next();
+  };
+  const go = el('button', { class: 'btn primary onboarding-key-save', type: 'button', text: 'Проверить и продолжить', onclick: (e) => check(e.currentTarget) });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') check(go);
+  });
+  step(
+    [
+      el('p', { class: 'onboarding-step', text: `${label} · Ключ модели` }),
+      el('p', { text: `Агент отвечает через шлюз ${provider.name || providerId} (${provider.baseURL}). Вставьте API-ключ шлюза — его выдаёт тот, кто дал вам доступ к ${provider.name || providerId}.` }),
+      field('API-ключ', input),
+      status,
+      el('p', { class: 'hint-text', text: 'Ключ хранится на этом компьютере в зашифрованном виде. Сменить ключ или добавить другой шлюз — «Кто выполняет ▾» → «Провайдеры и ключи…».' }),
+    ],
+    [el('button', { class: 'btn ghost onboarding-key-skip', type: 'button', text: 'Пропустить', onclick: next }), go],
+  );
+  setTimeout(() => input.focus(), 0);
+}
+
 export async function openOnboarding() {
   const info = await api.chat.roles();
   let chosen = null;
+  // Нет ключа у провайдера активной модели — сначала шаг ключа (шагов 4 вместо 3).
+  const providerId = String(state.model || state.settings?.activeModel || '').split('/')[0];
+  const provider = providerOf(state.model || state.settings?.activeModel);
+  const needKey = Boolean(provider && !provider.apiKeySet && provider.baseURL);
+  const total = needKey ? 4 : 3;
+  const label = (n) => `Шаг ${needKey ? n + 1 : n} из ${total}`;
   const view = openModal({
     title: 'Добро пожаловать в MAI Code',
     wide: true,
@@ -226,7 +277,7 @@ export async function openOnboarding() {
   const examples = () =>
     step(
       [
-        el('p', { class: 'onboarding-step', text: 'Шаг 3 из 3 · С чего начать' }),
+        el('p', { class: 'onboarding-step', text: `${label(3)} · С чего начать` }),
         el('p', { text: 'Выберите пример — он появится в поле ввода, его можно поправить перед отправкой. Для задач с документами выберите вид чата «Задача».' }),
         el(
           'div',
@@ -255,7 +306,7 @@ export async function openOnboarding() {
     const parts = installed?.parts || {};
     step(
       [
-        el('p', { class: 'onboarding-step', text: 'Шаг 2 из 3 · Набор установлен' }),
+        el('p', { class: 'onboarding-step', text: `${label(2)} · Набор установлен` }),
         el('p', { class: 'onboarding-installed', text: `«${chosen.title}»: навыков ${parts.skills || 0}, команд ${parts.commands || 0}. Набор — обычный пакет: его можно выключить в «Пакетах» (/packages).` }),
         ids.length
           ? el('p', { text: `Подходящие коннекторы: ${ids.join(', ')}. Подключение — вход в сервис через браузер или токен; можно сделать и позже (/connectors).` })
@@ -295,7 +346,7 @@ export async function openOnboarding() {
   function roles() {
     step(
       [
-        el('p', { class: 'onboarding-step', text: 'Шаг 1 из 3 · Чем вы занимаетесь?' }),
+        el('p', { class: 'onboarding-step', text: `${label(1)} · Чем вы занимаетесь?` }),
         el('p', { class: 'hint-text', text: 'Агент получит навыки и команды для вашей работы. Роль можно сменить позже командой /onboarding.' }),
         el(
           'div',
@@ -312,7 +363,8 @@ export async function openOnboarding() {
       [el('button', { class: 'btn ghost onboarding-skip', type: 'button', text: 'Пропустить', onclick: () => view.close() })],
     );
   }
-  roles();
+  if (needKey) keyStep({ step, providerId, provider, label: `Шаг 1 из ${total}`, next: roles });
+  else roles();
 }
 
 const CONNECTOR_STATUS = { ready: ['подключён', 'ok'], needs_auth: ['нужен вход', 'warn'] };
