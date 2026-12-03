@@ -2,7 +2,8 @@
  * Экраны настроек (R4.1): общие настройки, AGENTS.md, память, доступ и роли, новый проект в
  * отдельной папке (F16), навыки. Перенесено из renderer/app.js без изменения поведения.
  */
-import { $, STATUS_DEFAULT, STATUS_ITEMS, api, el, field, fmtDate, openModal, showLoginOnly, state, toast, trustSettingsBlock, updateChrome } from '../app.js';
+import { $, STATUS_DEFAULT, STATUS_ITEMS, api, el, field, fmtDate, openModal, showLoginOnly, state, toast, trustSettingsBlock } from '../app.js';
+import { updateChrome } from './chat-view.js';
 import { fmtBytes, openCleanup, openPrivacy, openUpdates, tabifySettings } from './commands.js';
 import { voice } from './voice.js';
 

@@ -3,7 +3,8 @@
  * задачи, корзина, панель «Разрешения», пакеты плагинов. Перенесено из renderer/app.js без
  * изменения поведения.
  */
-import { $, api, decideTrust, el, field, loadSession, newChat, openModal, paintKind, refreshSessions, refreshTrust, state, toast, updateChrome } from '../app.js';
+import { $, api, decideTrust, el, field, loadSession, newChat, openModal, paintKind, refreshSessions, refreshTrust, state, toast } from '../app.js';
+import { updateChrome } from './chat-view.js';
 
 /* ---------- хуки (ADR 0035) ---------- */
 

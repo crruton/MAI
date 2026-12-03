@@ -2,7 +2,8 @@
  * Слэш-команды (runSlash), git в чате: /commit и /review (CC11.1, CC11.3, ADR 0059), рабочие копии
  * для чатов (CC11.5, ADR 0076). Перенесено из renderer/app.js без изменения поведения (R4.1).
  */
-import { $, INIT_PROMPT, MODE_FALLBACK, api, applyRename, autosize, compactNow, el, field, forkChat, importChat, modelLabel, newChat, openContext, openCost, openModal, openResume, openRewindList, refreshBranch, refreshSessions, refreshTrust, renameChat, renderAll, send, setPermissionMode, state, toast, updateChrome } from '../app.js';
+import { $, INIT_PROMPT, MODE_FALLBACK, api, applyRename, autosize, compactNow, el, field, forkChat, importChat, modelLabel, newChat, openContext, openCost, openModal, openResume, openRewindList, refreshBranch, refreshSessions, refreshTrust, renameChat, renderAll, send, setPermissionMode, state, toast } from '../app.js';
+import { updateChrome } from './chat-view.js';
 import { openMemory } from './settings.js';
 import { openConnectors, openHooks, openOnboarding, openPackages, openPermissions, openProjects, openSchedule, openSubagents, openTrash } from './workspace.js';
 
