@@ -75,6 +75,10 @@ jobs:
       - name: CLI (дымовая)
         run: xvfb-run -a node scripts/smoke-cli.mjs
 
+      # Сквозной сценарий через окно: ввод, инструмент, разрешение «Да»/«Нет», перезапуск.
+      - name: E2E (окно и агент на поддельной модели)
+        run: xvfb-run -a node scripts/test-e2e.mjs
+
       # Задача Multica выполняется MAI без окна (E2.6, ADR 0139).
       - name: Воркер Multica (дымовая)
         run: xvfb-run -a node scripts/smoke-multica-worker.mjs
@@ -145,6 +149,13 @@ jobs:
 
       - name: CLI (дымовая)
         run: node scripts/smoke-cli.mjs
+
+      - name: E2E (окно и агент на поддельной модели)
+        run: node scripts/test-e2e.mjs
+
+      # Настоящее приложение: формы ответов IPC и прогоны чата и рантаймов (R0.3).
+      - name: Приложение через IPC
+        run: node scripts/test-app-ipc.mjs
 
       - name: Набор сценариев (дымовая)
         run: node scripts/smoke-eval.mjs

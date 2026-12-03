@@ -18,9 +18,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { scanText } from './catalog-check.js';
-import { removeTree } from './remove-tree.js';
+import { removeTreeAsync } from './remove-tree.js';
 import { validateRoster } from './multica-roster.js';
 
 export const PROFILE_FILE = 'mai-team.json';
@@ -50,21 +50,47 @@ export function profileDir(source, dataDir) {
 }
 
 /** Скачивает профиль из git во временную папку и заменяет кэш только при успехе. */
-export function refreshProfile(source, dataDir, { git = 'git' } = {}) {
+/** git без блокировки main-процесса (R5.3): { status, stderr }; ошибка запуска — в stderr. */
+function runGit(git, args, timeoutMs = 120_000) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(git, args, { windowsHide: true });
+    } catch (err) {
+      resolve({ status: null, stderr: err.message });
+      return;
+    }
+    let stderr = '';
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stderr.on('data', (d) => (stderr += d));
+    child.stdout.resume();
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ status: null, stderr: err.message });
+    });
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolve({ status, stderr });
+    });
+  });
+}
+
+/** Скачать профиль (git clone во временную папку, затем замена кэша). Асинхронно: клон — секунды. */
+export async function refreshProfile(source, dataDir, { git = 'git' } = {}) {
   if (!source) return { ok: false, error: 'Профиль команды не настроен' };
   if (!source.git) return { ok: fs.existsSync(path.join(profileDir(source, dataDir), PROFILE_FILE)) };
   const dir = profileCacheDir(dataDir);
   const temp = `${dir}.${process.pid}.tmp`;
-  removeTree(temp);
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  await removeTreeAsync(temp);
+  await fs.promises.mkdir(path.dirname(dir), { recursive: true });
   const args = ['clone', '--depth', '1', ...(source.ref ? ['--branch', source.ref] : []), '--', source.url, temp];
-  const r = spawnSync(git, args, { encoding: 'utf8', timeout: 120_000, windowsHide: true });
+  const r = await runGit(git, args);
   if (r.status !== 0) {
-    removeTree(temp);
-    return { ok: false, error: `git clone профиля не удался: ${(r.stderr || r.error?.message || '').trim().slice(0, 300)}` };
+    await removeTreeAsync(temp);
+    return { ok: false, error: `git clone профиля не удался: ${(r.stderr || '').trim().slice(0, 300)}` };
   }
-  removeTree(dir);
-  fs.renameSync(temp, dir);
+  await removeTreeAsync(dir);
+  await fs.promises.rename(temp, dir);
   return { ok: true };
 }
 

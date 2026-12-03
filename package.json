@@ -72,7 +72,11 @@
     "postinstall": "install-electron",
     "coverage": "c8 --all --reporter=lcov --reporter=text-summary --report-dir coverage --include \"electron/**\" --include \"renderer/**\" --include \"bin/**\" --include \"scripts/*.mjs\" --include \"services/**\" --exclude \"scripts/test-*\" --exclude \"scripts/smoke-*\" --exclude \"scripts/lib/**\" --exclude \"**/test/**\" --exclude \"node_modules/**\" npm run coverage:suite",
     "coverage:suite": "npm test && node scripts/test-responses.mjs && node scripts/test-export.mjs && node scripts/test-windows.mjs && node scripts/test-app-ipc.mjs && electron scripts/test-ui.mjs && electron scripts/test-agent-loop.mjs && electron scripts/test-plugin-host.mjs && electron scripts/test-memory-tools.mjs && electron scripts/test-boards-quality.mjs && electron scripts/test-secrets-electron.mjs",
-    "test:app": "node scripts/test-app-ipc.mjs"
+    "test:app": "node scripts/test-app-ipc.mjs",
+    "test:e2e": "node scripts/test-e2e.mjs",
+    "bench:main-io": "node scripts/bench-main-io.mjs",
+    "health:changed": "node scripts/health-changed.mjs",
+    "docs:drift": "repowise doc-drift --check --baseline docs/doc-drift-baseline.json"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",

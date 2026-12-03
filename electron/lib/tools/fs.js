@@ -434,7 +434,7 @@ export const fsTools = [
       if (isRootDir(ctx, file)) return 'Ошибка: нельзя удалить рабочую папку целиком';
       // Файл — ещё и в чекпоинт: «откат к сообщению» вернёт его (CC6.1).
       if (fs.existsSync(file) && fs.statSync(file).isFile()) ctx.beforeWrite?.(file);
-      const meta = moveToTrash(file, ctx.trashDir, { projectDir: ctx.projectDir || '' });
+      const meta = await moveToTrash(file, ctx.trashDir, { projectDir: ctx.projectDir || '' });
       return `Перемещено в корзину: ${file}${meta.dir ? ` (папка, файлов: ${meta.files})` : ''}. Восстановить — /trash.`;
     },
   },

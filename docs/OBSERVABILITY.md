@@ -85,6 +85,9 @@ $env:OTEL_SERVICE_NAME = "mai-code"
 - метрики агента (ADR 0094) раз в 15 с в `/v1/metrics`: `mai_agent_runs_total`,
   `mai_tokens_total{model,kind}`, `mai_cost_usd_total{model}`,
   `mai_model_errors_total`, `mai_tool_calls_total{tool,cls,ok}`,
+  TTFT и длительность шага модели — гистограммы `mai_model_ttft_seconds` и `mai_model_step_seconds`
+  (`_bucket`, `_sum`, `_count`; p95 — `histogram_quantile`, среднее — `_sum / _count`; TTFT — от
+  начала шага с повторами до первого чанка ответа, атрибут спана `gen_ai.server.time_to_first_token`),
   `mai_permission_decisions_total{cls,decision,approved}` — на дашборде это строка
   «Агент»: токены и стоимость за сутки, ошибки инструментов и отказы разрешений;
 - загрузки навыков (E1.12): `mai_skill_loads_total{skill,ok}` — панель «Навыки: загрузки за сутки»;

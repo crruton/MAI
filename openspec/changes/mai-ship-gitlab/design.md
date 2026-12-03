@@ -39,7 +39,7 @@ GitLab: merge_request_event / trigger(TRIGGER_PAYLOAD) ▼
 | `electron/lib/ship/policy.js` | разбор и оценка политики, чистая функция `evaluate(policy, mrFacts)` | новый |
 | `electron/lib/ship/gitlab.js` | MR, discussions, approve, метки, pipelines через REST GitLab | новый |
 | `electron/lib/ship/roles/{review,steward,approve}.js` | роли агента на `AgentLoop` | новый |
-| `electron/lib/ship/journal.js` | журнал решений JSONL, артефакт джобы | новый |
+| `scripts/mai-ship.mjs approve --journal` | журнал решений JSONL (`ship-journal.jsonl`), артефакт джобы в `ci/mai-ship.gitlab-ci.yml`; отдельного модуля не понадобилось | новый |
 | `electron/lib/model-families.js` | семейства моделей | новый |
 | `electron/lib/cli.js` | подкоманда `ship` | есть, ADR 0077 |
 | `electron/lib/reviewer.js` | вердикт `approve`/`revise` | есть, ADR 0006 |

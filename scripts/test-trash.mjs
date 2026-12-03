@@ -22,10 +22,10 @@ console.log('[1] корзина');
 write('a.txt', 'AAA');
 write('dir/b.txt', 'B');
 write('dir/sub/c.txt', 'CC');
-const metaA = moveToTrash(path.join(project, 'a.txt'), trash, { projectDir: project });
+const metaA = await moveToTrash(path.join(project, 'a.txt'), trash, { projectDir: project });
 check('файл ушёл с места', !fs.existsSync(path.join(project, 'a.txt')));
 check('запись с исходным путём и размером', metaA.original === path.join(project, 'a.txt') && metaA.bytes === 3 && metaA.files === 1);
-const metaDir = moveToTrash(path.join(project, 'dir'), trash);
+const metaDir = await moveToTrash(path.join(project, 'dir'), trash);
 check('папка целиком, файлов 2', metaDir.dir === true && metaDir.files === 2);
 check('список — новые сверху', listTrash(trash).map((i) => i.id).join() === [metaDir.id, metaA.id].join());
 write('a.txt', 'новый');
@@ -41,9 +41,9 @@ check('восстановлено с заменой', fs.readFileSync(path.join(
 restoreFromTrash(trash, metaDir.id);
 check('папка восстановлена', fs.readFileSync(path.join(project, 'dir', 'sub', 'c.txt'), 'utf8') === 'CC');
 check('неверный id — ошибка', (() => { try { restoreFromTrash(trash, '../x'); return false; } catch { return true; } })());
-const old = moveToTrash(path.join(project, 'dir', 'b.txt'), trash);
+const old = await moveToTrash(path.join(project, 'dir', 'b.txt'), trash);
 check('старше 30 дней — очищается', purgeTrash(trash, { now: Date.now() + 31 * 86_400_000 }) === 1 && !listTrash(trash).some((i) => i.id === old.id));
-moveToTrash(path.join(project, 'dir', 'sub'), trash);
+await moveToTrash(path.join(project, 'dir', 'sub'), trash);
 check('очистить всё', purgeTrash(trash, { all: true }) === 1 && listTrash(trash).length === 0);
 
 console.log('[2] решения по удалению');

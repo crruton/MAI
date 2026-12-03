@@ -7,6 +7,9 @@
  *   mai_tokens_total{model, kind}                       токены: input / output
  *   mai_cost_usd_total{model}                           стоимость по ценам из telemetry.pricing
  *   mai_model_errors_total{model}                       ошибки запроса к модели
+ *   mai_model_ttft_seconds_{bucket,sum,count}{model}    гистограмма TTFT: шаг без чанка не входит;
+ *                                                       p95 — histogram_quantile, среднее — _sum / _count
+ *   mai_model_step_seconds_{bucket,sum,count}{model}    гистограмма длительности успешных шагов модели
  *   mai_tool_calls_total{tool, cls, ok}                 вызовы инструментов
  *   mai_permission_decisions_total{cls, decision, approved}  решения PolicyEngine
  *   mai_skill_loads_total{skill, ok}                    загрузки навыков агентом (E1.12, ADR 0133)
@@ -22,7 +25,13 @@
  * Модуль не зависит от Electron.
  */
 
-export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_tool_calls', 'mai_permission_decisions', 'mai_skill_loads', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
+export const METRIC_NAMES = ['mai_agent_runs', 'mai_tokens', 'mai_cost_usd', 'mai_model_errors', 'mai_model_ttft_seconds', 'mai_model_step_seconds', 'mai_tool_calls', 'mai_permission_decisions', 'mai_skill_loads', 'mai_ship_mrs', 'mai_ship_lead_time_seconds', 'mai_ship_cost_usd', 'mai_ship_reverts', 'mai_ship_escalations', 'mai_ship_decisions', 'mai_ship_review_runs', 'mai_ship_review_findings', 'mai_ship_steward_runs'];
+
+/** Гистограммы (OTLP explicit buckets, CUMULATIVE): имя → верхние границы корзин, секунды. */
+export const HISTOGRAMS = {
+  mai_model_ttft_seconds: [0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 60],
+  mai_model_step_seconds: [1, 2, 5, 10, 20, 30, 60, 120, 300],
+};
 
 const DOUBLE = new Set(['mai_cost_usd', 'mai_ship_cost_usd', 'mai_ship_lead_time_seconds']);
 
@@ -51,6 +60,13 @@ function agentStepMetrics(add, a, error, pricing) {
   add('mai_tokens', { model, kind: 'output' }, output);
   const price = priceOf(pricing() || {}, model);
   if (price) add('mai_cost_usd', { model }, (input * price.input + output * price.output) / 1_000_000);
+  stepTimeMetrics(add, model, a);
+}
+
+/** Время шага в гистограммы: длительность и TTFT (шаг без чанка в TTFT не входит). */
+function stepTimeMetrics(add, model, a) {
+  add('mai_model_step_seconds', { model }, (Number(a['agent.step.duration_ms']) || 0) / 1000);
+  add('mai_model_ttft_seconds', { model }, Number(a['gen_ai.server.time_to_first_token']) || 0);
 }
 
 /** Метрики потока MAI Ship (E3.G1): корень trace MR приходит один раз — на merge. */
@@ -93,14 +109,17 @@ const SPAN_METRICS = {
   'agent.tool': agentToolMetrics,
 };
 
-/** OTLP-точка суммы: метки, начало и момент, значение (double или int по имени метрики). */
+/** OTLP-точка: метки, начало и момент; сумма — значение (double или int), гистограмма — корзины. */
 function dataPoint(s, startNano, time) {
-  return {
-    attributes: Object.entries(s.labels).map(([key, value]) => ({ key, value: { stringValue: value } })),
-    startTimeUnixNano: startNano,
-    timeUnixNano: time,
-    ...(DOUBLE.has(s.name) ? { asDouble: s.value } : { asInt: String(Math.round(s.value)) }),
-  };
+  const base = { attributes: Object.entries(s.labels).map(([key, value]) => ({ key, value: { stringValue: value } })), startTimeUnixNano: startNano, timeUnixNano: time };
+  if (s.buckets) return { ...base, count: String(s.count), sum: s.value, bucketCounts: s.buckets.map(String), explicitBounds: HISTOGRAMS[s.name] };
+  return { ...base, ...(DOUBLE.has(s.name) ? { asDouble: s.value } : { asInt: String(Math.round(s.value)) }) };
+}
+
+/** Описание метрики в OTLP: монотонная сумма или гистограмма; aggregationTemporality 2 — CUMULATIVE. */
+function otlpMetric(name, dataPoints) {
+  if (Object.hasOwn(HISTOGRAMS, name)) return { name, histogram: { dataPoints, aggregationTemporality: 2 } };
+  return { name, sum: { dataPoints, aggregationTemporality: 2, isMonotonic: true } };
 }
 
 export function createMetrics({ pricing = () => ({}), now = () => Date.now() } = {}) {
@@ -112,8 +131,14 @@ export function createMetrics({ pricing = () => ({}), now = () => Date.now() } =
     if (!value || !Number.isFinite(value)) return;
     const clean = Object.fromEntries(Object.entries(labels).map(([k, v]) => [k, String(v ?? '').slice(0, 120)]));
     const key = `${name}|${JSON.stringify(clean)}`;
-    const item = series.get(key) || { name, labels: clean, value: 0 };
+    const bounds = HISTOGRAMS[name];
+    const item = series.get(key) || { name, labels: clean, value: 0, ...(bounds ? { count: 0, buckets: new Array(bounds.length + 1).fill(0) } : {}) };
     item.value += value;
+    if (bounds) {
+      item.count += 1;
+      const slot = bounds.findIndex((b) => value <= b);
+      item.buckets[slot < 0 ? bounds.length : slot] += 1;
+    }
     series.set(key, item);
     dirty = true;
   };
@@ -134,10 +159,9 @@ export function createMetrics({ pricing = () => ({}), now = () => Date.now() } =
       byName.get(s.name).push(dataPoint(s, startNano, time));
     }
     if (!byName.size) return null;
-    // aggregationTemporality 2 — CUMULATIVE.
-    const metrics = [...byName].map(([metric, dataPoints]) => ({ name: metric, sum: { dataPoints, aggregationTemporality: 2, isMonotonic: true } }));
+    const metrics = [...byName].map(([metric, dataPoints]) => otlpMetric(metric, dataPoints));
     return { resourceMetrics: [{ resource, scopeMetrics: [{ scope: { name: 'mai-code.agent' }, metrics }] }] };
   };
 
-  return { add, fromSpan, toOtlp, series: () => [...series.values()].map((s) => ({ ...s })) };
+  return { add, fromSpan, toOtlp, series: () => [...series.values()].map((s) => ({ ...s, ...(s.buckets ? { buckets: [...s.buckets] } : {}) })) };
 }

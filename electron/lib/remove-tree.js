@@ -30,3 +30,32 @@ export function removeTree(target, { platform = process.platform } = {}) {
   }
   fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
+
+/** То же без блокировки main-процесса (R5.3): обход и удаление — через fs.promises. */
+export async function removeTreeAsync(target, { platform = process.platform } = {}) {
+  if (!target) return;
+  try {
+    await fs.promises.lstat(target);
+  } catch {
+    return;
+  }
+  if (platform === 'win32') {
+    const walk = async (p) => {
+      let st;
+      try {
+        st = await fs.promises.lstat(p);
+      } catch {
+        return;
+      }
+      if (st.isDirectory()) {
+        for (const e of await fs.promises.readdir(p)) await walk(path.join(p, e));
+      } else if (!(st.mode & 0o200)) {
+        await fs.promises.chmod(p, 0o666).catch(() => {
+          /* rm скажет, если не вышло */
+        });
+      }
+    };
+    await walk(target);
+  }
+  await fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}

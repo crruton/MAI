@@ -54,7 +54,7 @@ check('sanitizeMessages: не массив — как есть', sanitizeMessage
 
 // spillOutput: длинный вывод с эмодзи на границе обрезки
 const long = `${'a'.repeat(MAX_TOOL_OUTPUT * 0.7 - 1)}${EMOJI}${'b'.repeat(MAX_TOOL_OUTPUT)}`;
-const spilled = spillOutput(null, 'run_shell', long);
+const spilled = await spillOutput(null, 'run_shell', long);
 check('spillOutput: обрезка без одиночных суррогатов', !hasLoneSurrogate(spilled));
 check('spillOutput: помечает обрезку', spilled.includes('обрезано'));
 

@@ -507,12 +507,57 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mai-prometheus"
+      },
+      "description": "TTFT — от начала шага (с повторами) до первого чанка ответа: p95 и среднее за 15 мин по модели. Шаг — запрос к модели целиком: p95.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "id": 26,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(mai_model_ttft_seconds_bucket[15m])))",
+          "legendFormat": "TTFT p95 {{model}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (model) (rate(mai_model_ttft_seconds_sum[15m])) / clamp_min(sum by (model) (rate(mai_model_ttft_seconds_count[15m])), 1e-9)",
+          "legendFormat": "TTFT среднее {{model}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(mai_model_step_seconds_bucket[15m])))",
+          "legendFormat": "шаг p95 {{model}}"
+        }
+      ],
+      "title": "Модель: TTFT и длительность шага",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 37
+        "y": 45
       },
       "id": 15,
       "panels": [],
@@ -535,7 +580,7 @@
         "h": 5,
         "w": 4,
         "x": 0,
-        "y": 38
+        "y": 46
       },
       "id": 16,
       "options": {
@@ -572,7 +617,7 @@
         "h": 5,
         "w": 4,
         "x": 4,
-        "y": 38
+        "y": 46
       },
       "id": 17,
       "options": {
@@ -609,7 +654,7 @@
         "h": 5,
         "w": 4,
         "x": 8,
-        "y": 38
+        "y": 46
       },
       "id": 18,
       "options": {
@@ -646,7 +691,7 @@
         "h": 5,
         "w": 4,
         "x": 12,
-        "y": 38
+        "y": 46
       },
       "id": 19,
       "options": {
@@ -683,7 +728,7 @@
         "h": 5,
         "w": 4,
         "x": 16,
-        "y": 38
+        "y": 46
       },
       "id": 20,
       "options": {
@@ -720,7 +765,7 @@
         "h": 5,
         "w": 4,
         "x": 20,
-        "y": 38
+        "y": 46
       },
       "id": 21,
       "options": {
@@ -757,7 +802,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 43
+        "y": 51
       },
       "id": 22,
       "options": {
@@ -792,7 +837,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 43
+        "y": 51
       },
       "id": 23,
       "options": {
@@ -832,7 +877,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 43
+        "y": 51
       },
       "id": 24,
       "options": {
@@ -867,7 +912,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 51
+        "y": 59
       },
       "id": 25,
       "options": {

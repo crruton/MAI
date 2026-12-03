@@ -38,6 +38,8 @@ COPY package.json ./
 COPY electron/lib ./electron/lib
 COPY bin ./bin
 COPY scripts/mai-ship.mjs ./scripts/mai-ship.mjs
+# Разбор аргументов CLI (R1.5): mai-ship.mjs импортирует его.
+COPY scripts/lib/args.mjs ./scripts/lib/args.mjs
 # Обёртка, а не ссылка на bin/mai.mjs: shebang из рабочей копии Windows (CRLF) в Linux не работает.
 RUN printf '#!/bin/sh\nexec node /opt/mai/bin/mai.mjs "$@"\n' > /usr/local/bin/mai && chmod +x /usr/local/bin/mai
 

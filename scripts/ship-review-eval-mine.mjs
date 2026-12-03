@@ -16,9 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { addedLines } from '../electron/lib/ship/review.js';
+import { args, option as opt } from './lib/args.mjs';
 
-const args = process.argv.slice(2);
-const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const ref = opt('--ref', 'HEAD');
 const max = Number(opt('--max', 30));
 const out = opt('--out', 'evals/ship-review/cases.json');

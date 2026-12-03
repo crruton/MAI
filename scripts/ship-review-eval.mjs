@@ -14,9 +14,8 @@ import fs from 'node:fs';
 import OpenAI from 'openai';
 import { createReviewModel, lensesFor } from '../electron/lib/ship/review.js';
 import { validateCases, runEval, formatEval } from '../electron/lib/ship/review-eval.js';
+import { args, option as opt } from './lib/args.mjs';
 
-const args = process.argv.slice(2);
-const opt = (n, d = '') => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const env = process.env;
 
 async function main() {
