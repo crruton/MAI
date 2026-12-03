@@ -46,7 +46,7 @@ const ipcDir = path.join(root, 'electron', 'ipc');
 // Все модули main-процесса: перенос кода между ними (эпик R) ломает импорты, а Electron
 // показывает это модальным окном только при запуске.
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(m?js)$/.test(e.name) ? [path.join(dir, e.name)] : []));
-const files = walk(path.join(root, 'electron'));
+const files = [...walk(path.join(root, 'electron')), ...walk(path.join(root, 'renderer'))];
 console.log(`[1] именованные импорты ${files.length} файлов существуют`);
 for (const file of files) {
   const missing = [];
