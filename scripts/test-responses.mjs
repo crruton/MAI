@@ -10,6 +10,7 @@ import {
   collectFromResponse,
   isResponsesRequired,
   supportsTemperature,
+  streamResponseTurn,
 } from '../electron/lib/responses.js';
 
 let pass = 0;
@@ -146,6 +147,130 @@ ok('остальные шлют', () => {
   assert.ok(supportsTemperature('qwen3.8-flash-next'));
   assert.ok(supportsTemperature('gpt-4o'));
   assert.ok(supportsTemperature(''));
+});
+
+// Стрим /v1/responses (таблица обработчиков событий): фейковый клиент отдаёт события по одному.
+async function okAsync(name, fn) {
+  try {
+    await fn();
+    pass += 1;
+    console.log(`  OK   ${name}`);
+  } catch (err) {
+    fail += 1;
+    console.log(`  FAIL ${name}: ${err.message}`);
+  }
+}
+const fakeClient = (events, seen = {}) => ({
+  responses: {
+    create: async (body, options) => {
+      seen.body = body;
+      seen.options = options;
+      return (async function* stream() {
+        yield* events;
+      })();
+    },
+  },
+});
+
+console.log('\n[7] Стрим ответа');
+await okAsync('текст и размышления дельтами, событие на каждую дельту', async () => {
+  const emitted = [];
+  let touched = 0;
+  const seen = {};
+  const turn = await streamResponseTurn({
+    client: fakeClient(
+      [
+        { type: 'response.output_text.delta', delta: 'При' },
+        { type: 'response.output_text.delta', delta: 'вет' },
+        { type: 'response.output_text.delta', delta: '' },
+        { type: 'response.reasoning_summary_text.delta', delta: 'думаю' },
+        { type: 'response.unknown' },
+        { type: 'toString' },
+      ],
+      seen,
+    ),
+    model: 'gpt-4o',
+    instructions: 'будь краток',
+    input: [],
+    tools: [{ type: 'function', name: 'read_file' }],
+    temperature: 0.2,
+    effort: 'high',
+    emit: (e) => emitted.push(e),
+    touch: () => (touched += 1),
+  });
+  assert.equal(turn.content, 'Привет');
+  assert.equal(turn.reasoning, 'думаю');
+  assert.deepEqual(turn.toolCalls, []);
+  assert.equal(turn.usage, null);
+  assert.deepEqual(emitted.map((e) => e.type), ['delta', 'delta', 'reasoning']);
+  assert.equal(touched, 6);
+  assert.equal(seen.body.stream, true);
+  assert.equal(seen.body.temperature, 0.2);
+  assert.deepEqual(seen.body.reasoning, { effort: 'high', summary: 'auto' });
+  assert.equal(seen.body.tools.length, 1);
+});
+await okAsync('вызов инструмента: имя при добавлении, аргументы дельтами, порядок сохранён', async () => {
+  const turn = await streamResponseTurn({
+    client: fakeClient([
+      { type: 'response.output_item.added', item: { type: 'function_call', call_id: 'c1', name: 'read_file' } },
+      { type: 'response.output_item.added', item: { type: 'message' } },
+      { type: 'response.output_item.added', item: { type: 'function_call', id: 'c2', name: 'list_dir' } },
+      { type: 'response.function_call_arguments.delta', call_id: 'c1', delta: '{"path":' },
+      { type: 'response.function_call_arguments.delta', item_id: 'c1', delta: '"a.js"}' },
+      { type: 'response.function_call_arguments.delta', call_id: 'нет такого', delta: 'x' },
+      { type: 'response.output_item.done', item: { type: 'function_call', id: 'c2', arguments: '{"path":"."}' } },
+      { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c3', name: 'grep', arguments: '{}' } },
+      { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c4' } },
+    ]),
+    model: 'm',
+    input: [],
+  });
+  assert.deepEqual(turn.toolCalls, [
+    { id: 'c1', name: 'read_file', arguments: '{"path":"a.js"}' },
+    { id: 'c2', name: 'list_dir', arguments: '{"path":"."}' },
+    { id: 'c3', name: 'grep', arguments: '{}' },
+  ]);
+});
+await okAsync('шлюз без дельт: готовый ответ даёт текст, вызовы и usage', async () => {
+  const emitted = [];
+  const turn = await streamResponseTurn({
+    client: fakeClient([
+      { type: 'response.completed' },
+      {
+        type: 'response.completed',
+        response: {
+          usage: { input_tokens: 3 },
+          output: [
+            { type: 'message', content: [{ type: 'output_text', text: 'готово' }] },
+            { type: 'function_call', call_id: 'k1', name: 'read_file', arguments: '{}' },
+          ],
+        },
+      },
+    ]),
+    model: 'm',
+    input: [],
+    emit: (e) => emitted.push(e),
+  });
+  assert.equal(turn.content, 'готово');
+  assert.deepEqual(turn.usage, { input_tokens: 3 });
+  assert.equal(turn.toolCalls[0]?.name, 'read_file');
+  assert.deepEqual(emitted, [{ type: 'delta', text: 'готово' }]);
+});
+await okAsync('готовый ответ не затирает текст из дельт; остановка прерывает стрим', async () => {
+  const controller = new AbortController();
+  const turn = await streamResponseTurn({
+    client: fakeClient([
+      { type: 'response.output_text.delta', delta: 'из дельт' },
+      { type: 'response.incomplete', response: { output: [{ type: 'message', content: [{ type: 'output_text', text: 'другое' }] }] } },
+    ]),
+    model: 'm',
+    input: [],
+    signal: controller.signal,
+  });
+  assert.equal(turn.content, 'из дельт');
+  controller.abort();
+  const stopped = await streamResponseTurn({ client: fakeClient([{ type: 'response.output_text.delta', delta: 'x' }]), model: 'm', input: [], signal: controller.signal });
+  assert.equal(stopped.content, '');
 });
 
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);

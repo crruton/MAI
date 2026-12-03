@@ -6,7 +6,7 @@ import { authStatus, configureAuth, setLocalRole, loginKeycloak, logout, require
 import { loadSettings, saveSettings, publicSettings } from '../lib/config.js';
 import { masStatus, masTranscribe, masConfig } from '../lib/mas.js';
 import { resolveModel } from '../lib/models.js';
-import { normalizeShellSandbox } from '../lib/shell-sandbox.js';
+import { settingsNeedAdmin } from '../lib/settings-admin.js';
 import { telemetryStatus } from '../lib/telemetry.js';
 import { voiceConfig, providerVoiceStatus, providerTranscribe } from '../lib/voice.js';
 
@@ -53,29 +53,8 @@ handle('voice:transcribe', async (_e, payload) => {
 });
 
 handle('settings:save', async (_e, patch) => {
-  // Настройки, которые расширяют права агента или меняют изоляцию, — только admin.
-  if (patch.projectDir || patch.providers || patch.infra || patch.repowise || patch.runtimes || patch.auth || patch.guardrails || patch.telemetry || patch.marketplaces || patch.webSearch || 'protectedBranches' in (patch || {})) {
-    requireAdmin();
-  }
-  const current = loadSettings();
-  if ('allowOutsideProject' in (patch || {}) && Boolean(patch.allowOutsideProject) !== Boolean(current.allowOutsideProject)) requireAdmin();
-  // Ослабить фильтр секретов (N3) — только admin.
-  if ('secretFilter' in (patch || {}) && String(patch.secretFilter || 'mask') !== String(current.secretFilter || 'mask')) requireAdmin();
-  // Оболочка команд агента (F26) меняет, как исполняются команды, — только admin.
-  if ('shell' in (patch || {}) && String(patch.shell || 'auto') !== String(current.shell || 'auto')) requireAdmin();
-  // Webhook уведомлений (CW5.4) отправляет данные наружу — только admin.
-  if (patch?.notifications && patch.notifications.webhookUrl !== undefined && patch.notifications.webhookUrl !== '***' && String(patch.notifications.webhookUrl || '') !== String(current.notifications?.webhookUrl || '')) requireAdmin();
-  // Каналы мессенджеров (CW5.4) отправляют данные наружу: любое изменение, кроме маски «***», — только admin.
-  if (Array.isArray(patch?.notifications?.channels)) {
-    const strip = (list) => JSON.stringify((list || []).map(({ token: _t, url: _u, ...rest }) => rest));
-    const secretsChanged = patch.notifications.channels.some((c) => (c.token && c.token !== '***') || (c.url && c.url !== '***'));
-    if (secretsChanged || strip(patch.notifications.channels) !== strip(current.notifications?.channels)) requireAdmin();
-  }
-  // Сайты без вопросов для браузера агента (CW4.2) расширяют права — только admin.
-  if (patch?.browserSites && JSON.stringify(patch.browserSites.allow || []) !== JSON.stringify(current.browserSites?.allow || [])) requireAdmin();
-  if (patch?.shellSandbox && JSON.stringify(normalizeShellSandbox({ ...current.shellSandbox, ...patch.shellSandbox })) !== JSON.stringify(normalizeShellSandbox(current.shellSandbox))) {
-    requireAdmin();
-  }
+  // Изменения, которые расширяют права агента, меняют изоляцию или шлют данные наружу, — только admin.
+  if (settingsNeedAdmin(patch, loadSettings())) requireAdmin();
   const clean = { ...patch };
   delete clean.apiKey;
   delete clean.baseURL;

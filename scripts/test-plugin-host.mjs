@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
+import { finishCoverage } from './lib/electron-test-coverage.mjs';
 import { loadPlugins } from '../electron/lib/plugins.js';
 import { disposePluginHostsAndWait, pluginHostCount, pluginEnv } from '../electron/lib/plugin-host.js';
 
@@ -152,5 +153,6 @@ app.whenReady().then(async () => {
     /* временная папка останется — на результат не влияет */
   }
   console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
+  await finishCoverage();
   app.exit(fail ? 1 : 0);
 });

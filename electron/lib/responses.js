@@ -115,24 +115,9 @@ export function toResponseTools(tools) {
     .filter(Boolean);
 }
 
-/**
- * Один ход модели через /v1/responses со стримингом.
- * Возвращает { content, reasoning, toolCalls } в chat-форме, чтобы
- * вызывающий код не зависел от транспорта.
- */
-export async function streamResponseTurn({
-  client,
-  model,
-  instructions,
-  input,
-  tools,
-  temperature,
-  effort = '',
-  signal,
-  emit = () => {},
-  touch = () => {},
-}) {
-  const body = {
+/** Тело запроса /v1/responses со стримингом. */
+function responseBody({ model, instructions, input, tools, temperature, effort }) {
+  return {
     model,
     instructions: instructions || undefined,
     input,
@@ -142,80 +127,99 @@ export async function streamResponseTurn({
     // Глубина рассуждений и краткое изложение размышлений (CC7.11).
     ...(effort ? { reasoning: { effort, summary: 'auto' } } : {}),
   };
-  const stream = await client.responses.create(body, { signal });
+}
 
-  let content = '';
-  let reasoning = '';
-  let usage = null;
+/** Накопитель хода: текст, размышления, вызовы инструментов в порядке появления. */
+function createTurnState(emit) {
   const calls = new Map(); // call_id -> { id, name, arguments }
   const order = [];
+  const turn = { content: '', reasoning: '', usage: null };
+  const addCall = (key, slot) => {
+    if (calls.has(key)) return;
+    calls.set(key, slot);
+    order.push(key);
+  };
+  return {
+    turn,
+    calls,
+    order,
+    addCall,
+    emit,
+    toolCalls: () =>
+      order
+        .map((key) => calls.get(key))
+        .filter((c) => c && c.name)
+        .map((c) => ({ id: c.id, name: c.name, arguments: c.arguments || '{}' })),
+  };
+}
 
+const isFunctionCall = (event) => event.item?.type === 'function_call';
+
+/** Обработчики событий стрима по типу. */
+const STREAM_HANDLERS = {
+  'response.output_text.delta': (s, event) => {
+    if (!event.delta) return;
+    s.turn.content += event.delta;
+    s.emit({ type: 'delta', text: event.delta });
+  },
+  'response.reasoning_summary_text.delta': (s, event) => {
+    if (!event.delta) return;
+    s.turn.reasoning += event.delta;
+    s.emit({ type: 'reasoning', text: event.delta });
+  },
+  'response.output_item.added': (s, event) => {
+    if (!isFunctionCall(event)) return;
+    const { item } = event;
+    const key = item.call_id || item.id || `call_${s.order.length}`;
+    s.addCall(key, { id: key, name: item.name || '', arguments: '' });
+  },
+  'response.function_call_arguments.delta': (s, event) => {
+    const slot = s.calls.get(event.call_id || event.item_id);
+    if (slot && event.delta) slot.arguments += event.delta;
+  },
+  'response.output_item.done': (s, event) => {
+    if (!isFunctionCall(event)) return;
+    const { item } = event;
+    const key = item.call_id || item.id;
+    const slot = s.calls.get(key) || { id: key, name: '', arguments: '' };
+    if (item.name) slot.name = item.name;
+    if (item.arguments) slot.arguments = item.arguments;
+    s.addCall(key, slot);
+  },
+  // Некоторые шлюзы не отдают дельты, а присылают готовый объект ответа.
+  'response.completed': (s, event) => finishFromResponse(s, event.response),
+  'response.incomplete': (s, event) => finishFromResponse(s, event.response),
+};
+
+/** Готовый объект ответа: дополняет то, чего не было в дельтах. */
+function finishFromResponse(s, response) {
+  if (!response) return;
+  if (response.usage) s.turn.usage = response.usage;
+  const built = collectFromResponse(response);
+  if (built.content && !s.turn.content) {
+    s.emit({ type: 'delta', text: built.content });
+    s.turn.content = built.content;
+  }
+  if (built.reasoning && !s.turn.reasoning) s.turn.reasoning = built.reasoning;
+  for (const call of built.toolCalls) s.addCall(call.id, call);
+}
+
+/**
+ * Один ход модели через /v1/responses со стримингом.
+ * Возвращает { content, reasoning, toolCalls } в chat-форме, чтобы
+ * вызывающий код не зависел от транспорта.
+ */
+export async function streamResponseTurn({ client, model, instructions, input, tools, temperature, effort = '', signal, emit = () => {}, touch = () => {} }) {
+  const stream = await client.responses.create(responseBody({ model, instructions, input, tools, temperature, effort }), { signal });
+  const s = createTurnState(emit);
   for await (const event of stream) {
     if (signal?.aborted) break;
     // Каждое событие — признак жизни: сторож простоя в agent.js сбрасывается.
     touch();
     const type = event?.type || '';
-    const item = event.item || event.item || null;
-
-    if (type === 'response.output_text.delta' && event.delta) {
-      content += event.delta;
-      emit({ type: 'delta', text: event.delta });
-      continue;
-    }
-    if (type === 'response.reasoning_summary_text.delta' && event.delta) {
-      reasoning += event.delta;
-      emit({ type: 'reasoning', text: event.delta });
-      continue;
-    }
-    if (type === 'response.output_item.added' && item?.type === 'function_call') {
-      const key = item.call_id || item.id || `call_${order.length}`;
-      if (!calls.has(key)) {
-        calls.set(key, { id: key, name: item.name || '', arguments: '' });
-        order.push(key);
-      }
-      continue;
-    }
-    if (type === 'response.function_call_arguments.delta') {
-      const key = event.call_id || event.item_id;
-      const slot = calls.get(key);
-      if (slot && event.delta) slot.arguments += event.delta;
-      continue;
-    }
-    if (type === 'response.output_item.done' && item?.type === 'function_call') {
-      const key = item.call_id || item.id;
-      const slot = calls.get(key) || { id: key, name: '', arguments: '' };
-      if (item.name) slot.name = item.name;
-      if (item.arguments) slot.arguments = item.arguments;
-      if (!calls.has(key)) {
-        calls.set(key, slot);
-        order.push(key);
-      }
-      continue;
-    }
-    // Некоторые шлюзы не отдают дельты, а присылают готовый объект ответа.
-    if ((type === 'response.completed' || type === 'response.incomplete') && event.response) {
-      if (event.response.usage) usage = event.response.usage;
-      const built = collectFromResponse(event.response);
-      if (built.content && !content) {
-        emit({ type: 'delta', text: built.content });
-        content = built.content;
-      }
-      if (built.reasoning && !reasoning) reasoning = built.reasoning;
-      for (const call of built.toolCalls) {
-        if (!calls.has(call.id)) {
-          calls.set(call.id, call);
-          order.push(call.id);
-        }
-      }
-    }
+    if (Object.hasOwn(STREAM_HANDLERS, type)) STREAM_HANDLERS[type](s, event);
   }
-
-  const toolCalls = order
-    .map((key) => calls.get(key))
-    .filter((c) => c && c.name)
-    .map((c) => ({ id: c.id, name: c.name, arguments: c.arguments || '{}' }));
-
-  return { content, reasoning, toolCalls, usage };
+  return { ...s.turn, toolCalls: s.toolCalls() };
 }
 
 /** Разобрать готовый объект ответа (fallback, если дельт не было). */
