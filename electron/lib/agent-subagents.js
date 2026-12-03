@@ -99,30 +99,117 @@ function agentResultTool(background) {
   );
 }
 
+/** Фон (CC8.6): только без вопросов о правках в проекте — чтение или своя копия. execute — сам прогон. */
+function startInBackground(run, { def, args, ctx, worktree, readOnly }, execute) {
+  const { background } = run;
+  if (!background) {
+    if (worktree) removeWorktree(worktree);
+    return 'Ошибка: фоновые субагенты здесь недоступны (нет окна, куда прислать итог).';
+  }
+  if (!readOnly && !worktree) return 'Ошибка: в фоне можно запускать только субагентов для чтения или с isolation: "worktree".';
+  const controller = new AbortController();
+  const task = background.start({
+    type: def.name,
+    description: String(args.description || def.name).slice(0, 80),
+    abort: () => controller.abort(),
+    run: () => execute(def, args, { ...ctx, progress: null }, worktree, controller.signal),
+  });
+  return `Субагент ${def.name} запущен в фоне: ${task.id}. Продолжай работу; итог придёт сообщением, проверить раньше — agent_result с id ${task.id}.`;
+}
+
+/** Параметры runAgent для субагента: настройки родителя, своя задача, свой каталог и события. */
+function subagentOptions(run, { def, args, ctx, worktree, runSignal, emit }) {
+  const { settings, projectDir, checkpoint, pluginTools, extraDirs, fallback } = run;
+  const parentTurn = parentTurnOf(run.history());
+  return {
+    settings: { ...settings, maxIterations: settings.subagentMaxIterations || 20, autoCompact: settings.autoCompact },
+    provider: run.provider(),
+    projectDir: worktree ? path.join(worktree.dir, path.relative(worktree.repo, realPath(projectDir))) : projectDir,
+    model: run.model(),
+    attribution: run.attribution,
+    messages: [{ role: 'user', content: String(args.prompt) }],
+    emit,
+    approve: run.approve,
+    signal: runSignal,
+    mcp: run.mcp,
+    pluginTools: def.tools ? [] : pluginTools,
+    transforms: [],
+    reviewer: null,
+    permissionMode: run.permissionMode,
+    policy: run.policy,
+    audit: run.audit,
+    trusted: run.trusted,
+    // Правки субагента — в чекпоинт хода родителя: откат вернёт и их (CC6.1).
+    // В своей копии чекпоинты не нужны: в проект попадёт только то, что слито.
+    checkpoint: checkpoint && !worktree ? { record: (file) => checkpoint.record(file, parentTurn) } : null,
+    hooks: run.hooks,
+    clientFactory: run.clientFactory,
+    contextWindow: run.contextWindow,
+    skillDirs: run.skillDirs,
+    extraDirs: worktree ? [] : extraDirs,
+    kind: run.kind,
+    fallback: run.usingFallback() ? null : fallback,
+    effort: run.effort,
+    tracer: run.tracer,
+    parentSpan: ctx.span || run.runSpan,
+    project: run.project,
+    subagent: { def },
+  };
+}
+
+/** Наложить изменения рабочей копии: сначала в чекпоинт хода (откат вернёт и их, CC6.1). */
+function applyWorktree(run, worktree, changes) {
+  const parentTurn = parentTurnOf(run.history());
+  for (const f of changes.files) run.checkpoint?.record?.(path.join(worktree.repo, f.path), parentTurn);
+  applyChanges(worktree, changes);
+  removeWorktree(worktree);
+  for (const f of changes.files) run.touched.add(path.relative(realPath(run.projectDir), path.join(worktree.repo, f.path)) || f.path);
+}
+
+/** Слияние рабочей копии субагента (CC8.5): спросить, наложить, записать в чекпоинт хода. */
+async function mergeWorktree(run, def, worktree) {
+  let changes;
+  try {
+    changes = worktreeChanges(worktree);
+  } catch (err) {
+    removeWorktree(worktree, { keepBranch: true });
+    return `[Изменения не слиты: ${err.message}]`;
+  }
+  if (!changes.files.length) {
+    removeWorktree(worktree);
+    return '[Рабочая копия: изменений нет]';
+  }
+  const answer = await approveMerge({ approve: run.approve, def, changes, permissionMode: run.permissionMode });
+  if (!answer.allow) {
+    removeWorktree(worktree, { keepBranch: true });
+    return `[Изменения не слиты — остались в ветке ${worktree.branch}:\n${changes.stat}]`;
+  }
+  try {
+    applyWorktree(run, worktree, changes);
+    return `[Изменения слиты в проект:\n${changes.stat}]`;
+  } catch (err) {
+    removeWorktree(worktree, { keepBranch: true });
+    return `[Изменения не слиты: ${err.message}. Они в ветке ${worktree.branch}]`;
+  }
+}
+
 /**
  * @param {object} run параметры прогона и функции history(), model(), provider(), usingFallback(), addUsage(u)
  * @returns {{ agentEntry: object|null, agentResultEntry: object|null, defOf: (args: object) => object|undefined }}
  */
 export function createSubagentTools(run) {
-  const { settings, projectDir, attribution, approve, signal, mcp, pluginTools, permissionMode, policy, audit, trusted, checkpoint, hooks, clientFactory, contextWindow, skillDirs, extraDirs, kind, fallback, effort, tracer, runSpan, project, background, agentDefs, emit, subagent, touched } = run;
+  const { projectDir, settings, signal, background, agentDefs, emit, subagent } = run;
   // Инструмент agent (CC8.1): подзадача — субагенту со своим контекстом.
   const defOf = (args) => (agentDefs || []).find((d) => d.name === args?.type);
 
-  /** Фон (CC8.6): только без вопросов о правках в проекте — чтение или своя копия. */
-  const startInBackground = (def, args, ctx, worktree, readOnly) => {
-    if (!background) {
-      if (worktree) removeWorktree(worktree);
-      return 'Ошибка: фоновые субагенты здесь недоступны (нет окна, куда прислать итог).';
-    }
-    if (!readOnly && !worktree) return 'Ошибка: в фоне можно запускать только субагентов для чтения или с isolation: "worktree".';
-    const controller = new AbortController();
-    const task = background.start({
-      type: def.name,
-      description: String(args.description || def.name).slice(0, 80),
-      abort: () => controller.abort(),
-      run: () => executeSubagent(def, args, { ...ctx, progress: null }, worktree, controller.signal),
-    });
-    return `Субагент ${def.name} запущен в фоне: ${task.id}. Продолжай работу; итог придёт сообщением, проверить раньше — agent_result с id ${task.id}.`;
+  /** Сам прогон субагента; при изоляции — в рабочей копии, затем слияние по подтверждению. */
+  const executeSubagent = async (def, args, ctx, worktree, runSignal) => {
+    const events = subagentEmitter(ctx, emit);
+    const subHistory = await runAgent(subagentOptions(run, { def, args, ctx, worktree, runSignal, emit: events.emit }));
+    const usage = subHistory.filter((m) => m.role === 'assistant' && m.usage).reduce((sum, m) => addUsage(sum, m.usage), null);
+    if (usage) run.addUsage(usage);
+    const merge = worktree ? await mergeWorktree(run, def, worktree) : '';
+    return subagentReport({ def, args, subHistory, steps: events.steps(), usage, merge });
   };
 
   const runSubagent = async (ctx, args) => {
@@ -134,85 +221,8 @@ export function createSubagentTools(run) {
     const isolate = !readOnly && (args.isolation === 'worktree' || def.isolation === 'worktree');
     const copy = isolate ? isolatedCopy(projectDir, settings) : { worktree: null };
     if (copy.error) return copy.error;
-    if (args.background === true) return startInBackground(def, args, ctx, copy.worktree, readOnly);
+    if (args.background === true) return startInBackground(run, { def, args, ctx, worktree: copy.worktree, readOnly }, executeSubagent);
     return executeSubagent(def, args, ctx, copy.worktree, signal);
-  };
-
-  /** Сам прогон субагента; при изоляции — в рабочей копии, затем слияние по подтверждению. */
-  const executeSubagent = async (def, args, ctx, worktree, runSignal) => {
-    const subDir = worktree ? path.join(worktree.dir, path.relative(worktree.repo, realPath(projectDir))) : projectDir;
-    const parentTurn = parentTurnOf(run.history());
-    const events = subagentEmitter(ctx, emit);
-    const subHistory = await runAgent({
-      settings: { ...settings, maxIterations: settings.subagentMaxIterations || 20, autoCompact: settings.autoCompact },
-      provider: run.provider(),
-      projectDir: subDir,
-      model: run.model(),
-      attribution,
-      messages: [{ role: 'user', content: String(args.prompt) }],
-      emit: events.emit,
-      approve,
-      signal: runSignal,
-      mcp,
-      pluginTools: def.tools ? [] : pluginTools,
-      transforms: [],
-      reviewer: null,
-      permissionMode,
-      policy,
-      audit,
-      trusted,
-      // Правки субагента — в чекпоинт хода родителя: откат вернёт и их (CC6.1).
-      // В своей копии чекпоинты не нужны: в проект попадёт только то, что слито.
-      checkpoint: checkpoint && !worktree ? { record: (file) => checkpoint.record(file, parentTurn) } : null,
-      hooks,
-      clientFactory,
-      contextWindow,
-      skillDirs,
-      extraDirs: worktree ? [] : extraDirs,
-      kind,
-      fallback: run.usingFallback() ? null : fallback,
-      effort,
-      tracer,
-      parentSpan: ctx.span || runSpan,
-      project,
-      subagent: { def },
-    });
-    const usage = subHistory.filter((m) => m.role === 'assistant' && m.usage).reduce((sum, m) => addUsage(sum, m.usage), null);
-    if (usage) run.addUsage(usage);
-    const merge = worktree ? await mergeWorktree(def, worktree) : '';
-    return subagentReport({ def, args, subHistory, steps: events.steps(), usage, merge });
-  };
-
-  /** Слияние рабочей копии субагента (CC8.5): спросить, наложить, записать в чекпоинт хода. */
-  const mergeWorktree = async (def, worktree) => {
-    let changes;
-    try {
-      changes = worktreeChanges(worktree);
-    } catch (err) {
-      removeWorktree(worktree, { keepBranch: true });
-      return `[Изменения не слиты: ${err.message}]`;
-    }
-    if (!changes.files.length) {
-      removeWorktree(worktree);
-      return '[Рабочая копия: изменений нет]';
-    }
-    const answer = await approveMerge({ approve, def, changes, permissionMode });
-    if (!answer.allow) {
-      removeWorktree(worktree, { keepBranch: true });
-      return `[Изменения не слиты — остались в ветке ${worktree.branch}:\n${changes.stat}]`;
-    }
-    try {
-      // В чекпоинт хода — до наложения, чтобы откат вернул и эти правки (CC6.1).
-      const parentTurn = parentTurnOf(run.history());
-      for (const f of changes.files) checkpoint?.record?.(path.join(worktree.repo, f.path), parentTurn);
-      applyChanges(worktree, changes);
-      removeWorktree(worktree);
-      for (const f of changes.files) touched.add(path.relative(realPath(projectDir), path.join(worktree.repo, f.path)) || f.path);
-      return `[Изменения слиты в проект:\n${changes.stat}]`;
-    } catch (err) {
-      removeWorktree(worktree, { keepBranch: true });
-      return `[Изменения не слиты: ${err.message}. Они в ветке ${worktree.branch}]`;
-    }
   };
 
   // Итог фонового субагента (CC8.6).
