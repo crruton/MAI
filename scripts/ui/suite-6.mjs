@@ -1,26 +1,12 @@
 /**
- * UI-тест, набор 6: разделы [54]–[65] (R5.4). Запускается из scripts/test-ui.mjs
- * в общем окне и с общими заглушками IPC: разделы идут по порядку и опираются на состояние
- * окна после предыдущих.
- *
- *   [54] Голос: ошибка на кнопке и повтор записи (F18, ADR 0092)
- *   [55] Корпоративный режим: экран «только вход» (F21, ADR 0093)
- *   [56] /signoff — тесты и статус коммита (N1, ADR 0097)
- *   [57] /privacy — куда уходят данные (N2, ADR 0098)
- *   [58] Локальные модели в один клик (N4, ADR 0100)
- *   [59] /updates — обновления по риску и ветка с тестами (N6, ADR 0102)
- *   [60] /cleanup — освободить место (N7, ADR 0103)
- *   [60a] Атрибут hidden скрывает элемент
- *   [61] Строка ввода: чип хода (N9)
- *   [62] Шапка: «Кто выполняет» и меню (N9)
- *   [63] Настройки вкладками (N9)
- *   [64] Боковая панель: проект одной кнопкой, «⤓» у чата (N9)
- *   [65] Команды «/» по группам (N9)
+ * UI-тест, набор 6: разделы [54]–[65] (R5.4). Запускается из scripts/test-ui.mjs в общем
+ * окне и с общими заглушками IPC; разделы идут по порядку и опираются на состояние окна после
+ * предыдущих. Каждый раздел — своя функция; общее между разделами — в `shared`.
  */
 
-/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
-export async function run(shared) {
-  const { BrowserWindow, check, cleanupCalls, localAdds, loginCalls, names, path, root, savedSettings, signoffCalls, ui, updateApplies, voiceSends, wait } = shared;
+/** [54] Голос: ошибка на кнопке и повтор записи (F18, ADR 0092) */
+async function section54(shared) {
+  const { check, ui, voiceSends, wait } = shared;
     console.log('\n[54] Голос: ошибка на кнопке и повтор записи (F18, ADR 0092)');
     await ui(`document.querySelector('#mic').click()`);
     await wait(400);
@@ -42,7 +28,11 @@ export async function run(shared) {
     const micOk = await ui(`({ cls: document.querySelector('#mic').className, input: document.querySelector('#input').value, retry: Boolean(document.querySelector('#mic-retry')) })`);
     check('«↻» — та же запись, текст в поле, состояние сброшено', voiceSends.length === 2 && voiceSends[1] === voiceSends[0] && micOk.input === 'надиктованный текст' && !/error/.test(micOk.cls) && !micOk.retry, JSON.stringify({ voiceSends, micOk }));
     await ui(`document.querySelector('#input').value = ''`);
+}
 
+/** [55] Корпоративный режим: экран «только вход» (F21, ADR 0093) */
+async function section55(shared) {
+  const { BrowserWindow, check, loginCalls, path, root, wait } = shared;
     console.log('\n[55] Корпоративный режим: экран «только вход» (F21, ADR 0093)');
     shared.corporate = true;
     const corp = new BrowserWindow({ show: false, width: 1100, height: 800, webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
@@ -61,7 +51,11 @@ export async function run(shared) {
     check('после входа — перезагрузка и обычное окно', loginCalls.length === 2 && !login2.screen && login2.input, JSON.stringify({ loginCalls: loginCalls.length, login2 }));
     corp.destroy();
     shared.corporate = false;
+}
 
+/** [56] /signoff — тесты и статус коммита (N1, ADR 0097) */
+async function section56(shared) {
+  const { check, signoffCalls, ui, wait } = shared;
     console.log('\n[56] /signoff — тесты и статус коммита (N1, ADR 0097)');
     const slashCmd = (text) => ui(`(() => { const i = document.querySelector('#input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await slashCmd('/signoff');
@@ -75,7 +69,12 @@ export async function run(shared) {
     check('/signoff fail lint — failure на acme/demo', signoffCalls[1]?.fail === true && signoffCalls[1].context === 'lint' && /✓ signoff\/lint = failure на acme\/demo@abcdef1/.test(so2), `${JSON.stringify(signoffCalls[1])} ${so2}`);
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
     await ui(`document.querySelector('#input').value = ''`);
+  return { slashCmd };
+}
 
+/** [57] /privacy — куда уходят данные (N2, ADR 0098) */
+async function section57(shared) {
+  const { check, slashCmd, ui, wait } = shared;
     console.log('\n[57] /privacy — куда уходят данные (N2, ADR 0098)');
     await slashCmd('/privacy');
     await wait(600);
@@ -83,7 +82,11 @@ export async function run(shared) {
     check('итог, находки по уровням и чек-лист', /Наружу: 1/.test(priv.verdict) && priv.items.length === 3 && /level-fail.*наружу.*OpenAI.*Выберите локальную/.test(priv.items[0]) && priv.list[0].startsWith('✗') && priv.list[1].startsWith('✓'), JSON.stringify(priv));
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
     await ui(`document.querySelector('#input').value = ''`);
+}
 
+/** [58] Локальные модели в один клик (N4, ADR 0100) */
+async function section58(shared) {
+  const { check, localAdds, ui, wait } = shared;
     console.log('\n[58] Локальные модели в один клик (N4, ADR 0100)');
     await ui(`document.querySelector('[data-panel=providers]').click()`);
     await wait(800);
@@ -93,7 +96,11 @@ export async function run(shared) {
     await wait(600);
     check('«Добавить» — провайдер ollama', localAdds.length === 1 && localAdds[0].id === 'ollama', JSON.stringify(localAdds));
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [59] /updates — обновления по риску и ветка с тестами (N6, ADR 0102) */
+async function section59(shared) {
+  const { check, slashCmd, ui, updateApplies, wait } = shared;
     console.log('\n[59] /updates — обновления по риску и ветка с тестами (N6, ADR 0102)');
     await slashCmd('/updates');
     await wait(600);
@@ -109,7 +116,11 @@ export async function run(shared) {
     check('«Обновить на ветке» — openai@6.50.0, тесты прошли, проект не тронут', updateApplies[0]?.packages?.[0]?.name === 'openai' && updateApplies[0].packages[0].version === '6.50.0' && /✓ Стабильно: ветка mai\/update-deps/.test(up2) && /\/worktree/.test(up2), `${JSON.stringify(updateApplies)} ${up2}`);
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
     await ui(`document.querySelector('#input').value = ''`);
+}
 
+/** [60] /cleanup — освободить место (N7, ADR 0103) */
+async function section60(shared) {
+  const { check, cleanupCalls, slashCmd, ui, wait } = shared;
     console.log('\n[60] /cleanup — освободить место (N7, ADR 0103)');
     await slashCmd('/cleanup');
     await wait(600);
@@ -120,11 +131,19 @@ export async function run(shared) {
     check('удаляется только отмеченное', cleanupCalls.length === 1 && cleanupCalls[0].length === 1 && /impeccable-4.8.1/.test(cleanupCalls[0][0]), JSON.stringify(cleanupCalls));
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
     await ui(`document.querySelector('#input').value = ''`);
+}
 
+/** [60a] Атрибут hidden скрывает элемент */
+async function section60a(shared) {
+  const { check, ui } = shared;
     console.log('\n[60a] Атрибут hidden скрывает элемент');
     const hiddenShown = await ui(`[...document.querySelectorAll('[hidden]')].filter((n) => getComputedStyle(n).display !== 'none').map((n) => n.id || n.className).slice(0, 5)`);
     check('ни один элемент с hidden не виден (баннер прерванной работы и др.)', hiddenShown.length === 0, JSON.stringify(hiddenShown));
+}
 
+/** [61] Строка ввода: чип хода (N9) */
+async function section61(shared) {
+  const { check, ui, wait } = shared;
     console.log('\n[61] Строка ввода: чип хода (N9)');
     const chip0 = await ui(`({ text: document.querySelector('#turn-chip').textContent.replace(/\\s+/g, ' ').trim(), popHidden: document.querySelector('#turn-pop').hidden, inPop: Boolean(document.querySelector('#turn-pop #mode-select')) && Boolean(document.querySelector('#turn-pop #kind-toggle')), ctxInStatus: Boolean(document.querySelector('.statusbar #context-meter')) && Boolean(document.querySelector('.statusbar #results-btn')), visibleInBar: [...document.querySelectorAll('.composer-actions > *')].filter((e) => !e.hidden && e.offsetParent).map((e) => e.id || e.className).join(',') })`);
     check('в строке ввода: +, микрофон, чип, отправка; режим и вид — в окне чипа; контекст — в строке состояния', /^(Код|Задача) · /.test(chip0.text) && chip0.popHidden && chip0.inPop && chip0.ctxInStatus && !/mode-select|kind-toggle|context-meter/.test(chip0.visibleInBar), JSON.stringify(chip0));
@@ -141,7 +160,11 @@ export async function run(shared) {
     await ui(`document.body.click()`);
     await wait(200);
     check('клик вне окна — закрыто и не видно', await ui(`document.querySelector('#turn-pop').hidden && getComputedStyle(document.querySelector('#turn-pop')).display === 'none' && document.querySelector('#turn-chip').getAttribute('aria-expanded') === 'false'`));
+}
 
+/** [62] Шапка: «Кто выполняет» и меню (N9) */
+async function section62(shared) {
+  const { check, ui, wait } = shared;
     console.log('\n[62] Шапка: «Кто выполняет» и меню (N9)');
     const head0 = await ui(`({ panels: [...document.querySelectorAll('.topbar [data-panel]')].filter((b) => b.offsetParent).map((b) => b.dataset.panel).join(','), runner: document.querySelector('#runner-chip .runner-name').textContent, selectsInPop: Boolean(document.querySelector('#runner-pop #model-select')) && Boolean(document.querySelector('#runner-pop #runtime-select')) })`);
     check('в шапке видны только «?» и «Доступ»; модель и рантайм — в окне «Кто выполняет»', head0.panels === 'docs,auth' && head0.runner === 'test-model' && head0.selectsInPop, JSON.stringify(head0));
@@ -159,7 +182,11 @@ export async function run(shared) {
     const head3 = await ui(`({ closed: getComputedStyle(document.querySelector('#connections-menu')).display === 'none', modal: Boolean(document.querySelector('.modal-backdrop')) })`);
     check('пункт меню открывает окно и закрывает меню', head3.closed && head3.modal, JSON.stringify(head3));
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [63] Настройки вкладками (N9) */
+async function section63(shared) {
+  const { check, savedSettings, ui, wait } = shared;
     console.log('\n[63] Настройки вкладками (N9)');
     await ui(`document.querySelector('#settings-btn').click()`);
     await wait(600);
@@ -178,7 +205,11 @@ export async function run(shared) {
     await wait(500);
     check('«Сохранить» с другой вкладки сохраняет поля всех вкладок', savedSettings.length === saved0 + 1 && 'secretFilter' in savedSettings.at(-1) && 'shell' in savedSettings.at(-1) && 'voice' in savedSettings.at(-1), JSON.stringify(Object.keys(savedSettings.at(-1) || {})));
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [64] Боковая панель: проект одной кнопкой, «⤓» у чата (N9) */
+async function section64(shared) {
+  const { check, ui, wait } = shared;
     console.log('\n[64] Боковая панель: проект одной кнопкой, «⤓» у чата (N9)');
     const sb0 = await ui(`({ visible: [...document.querySelectorAll('.sidebar button')].filter((b) => b.offsetParent && !b.closest('#sessions')).map((b) => b.id || b.className).join(','), exportRow: Boolean(document.querySelector('#sessions .session .session-export')) })`);
     check('в панели видны: новый чат, «этот проект», кнопка проекта; «Скачать чат» — у строки чата', sb0.visible === 'new-chat,sessions-scope,project-btn' && sb0.exportRow, JSON.stringify(sb0));
@@ -197,7 +228,11 @@ export async function run(shared) {
     const sb3 = await ui(`[...document.querySelectorAll('.export-picker button')].map((b) => b.textContent.trim()).length`);
     check('«⤓» у строки чата — меню форматов', sb3 >= 2, sb3);
     await ui(`document.querySelector('.export-picker') && document.body.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+}
 
+/** [65] Команды «/» по группам (N9) */
+async function section65(shared) {
+  const { check, names, ui, wait } = shared;
     console.log('\n[65] Команды «/» по группам (N9)');
     const typeSlash = (v) => ui(`(() => { const i = document.querySelector('#input'); i.focus(); i.value = ${JSON.stringify('X')}; i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event('input', { bubbles: true })); })()`.replace('"X"', JSON.stringify(v)));
     await typeSlash('/');
@@ -212,4 +247,9 @@ export async function run(shared) {
     await wait(200);
 
     check('кнопка нового проекта — «в отдельной папке», не изоляция; панель — «Docker»', /отдельной папке/.test(names.btn) && /не изоляция/.test(names.btn) && !/песочниц/i.test(names.btn) && names.docker === 'Docker', JSON.stringify(names));
+}
+
+/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
+export async function run(shared) {
+  for (const section of [section54, section55, section56, section57, section58, section59, section60, section60a, section61, section62, section63, section64, section65]) Object.assign(shared, (await section(shared)) || {});
 }

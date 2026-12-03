@@ -735,21 +735,33 @@ app.whenReady().then(async () => {
       win,
       errors,
       BrowserWindow, answers, approvals, boardOpens, chatStarts, check, cleanupCalls, clipboardCalls, connCalls, diagramApplies, dirCalls, directCalls, expandCalls, exportCalls, fs, issueSyncCalls, kindCalls, loadBoards, localAdds, localCalls, localFixCalls, loginCalls, marketCalls, mcpCalls, memoryAppends, memoryCalls, multicaProjectCalls, multicaPulls, multicaTargets, nativeTheme, packageCalls, path, permCalls, projCalls, renderCalls, resultCalls, rewindCalls, roleCalls, root, savedSettings, schedCalls, sessCalls, sessionListCalls, signoffCalls, skillUsageCalls, syncNowCalls, trashCalls, trustCalls, updateApplies, voiceSends, wtCalls,
-      // Счётчик меняет обработчик IPC: читается вживую, а не копией.
-      get rwRestarts() {
-        return rwRestarts;
+      // Состояние заглушек, которое меняют и разделы, и обработчики IPC: читается вживую.
+      get corporate() {
+        return corporate;
       },
       set corporate(value) {
         corporate = value;
       },
+      get craftedBoards() {
+        return craftedBoards;
+      },
       set craftedBoards(value) {
         craftedBoards = value;
+      },
+      get rwRestarts() {
+        return rwRestarts;
+      },
+      set rwRestarts(value) {
+        rwRestarts = value;
+      },
+      get voiceUp() {
+        return voiceUp;
       },
       set voiceUp(value) {
         voiceUp = value;
       },
     };
-    for (const suite of [suite1, suite2, suite3, suite4, suite5, suite6]) Object.assign(shared, (await suite(shared)) || {});
+    for (const suite of [suite1, suite2, suite3, suite4, suite5, suite6]) await suite(shared);
   } catch (err) {
     fail += 1;
     console.log(`  FAIL исключение: ${err?.message || err}`);

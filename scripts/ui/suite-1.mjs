@@ -1,24 +1,12 @@
 /**
- * UI-тест, набор 1: разделы [1]–[10] (R5.4). Запускается из scripts/test-ui.mjs
- * в общем окне и с общими заглушками IPC: разделы идут по порядку и опираются на состояние
- * окна после предыдущих.
- *
- *   [1] Селектор режимов в DOM
- *   [1b] Контраст раскрытого списка
- *   [2] API моста доступен
- *   [3] Переключение режима через UI
- *   [4] Ошибки в консоли
- *   [5] Голосовой ввод и настройки MAS
- *   [6] Полоса заголовка и drag-регионы (ADR 0022)
- *   [7] Переменные полосы заголовка
- *   [8] Кнопки окна не накрывают кнопки панели
- *   [9] Окно досок: drag-регионы
- *   [10] Панель «Память»: версии и откат
+ * UI-тест, набор 1: разделы [1]–[10] (R5.4). Запускается из scripts/test-ui.mjs в общем
+ * окне и с общими заглушками IPC; разделы идут по порядку и опираются на состояние окна после
+ * предыдущих. Каждый раздел — своя функция; общее между разделами — в `shared`.
  */
 
-/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
-export async function run(shared) {
-  const { check, errors, issueSyncCalls, path, root, win } = shared;
+/** [1] Селектор режимов в DOM */
+async function section1(shared) {
+  const { check, win } = shared;
     console.log('\n[1] Селектор режимов в DOM');
     // С N9 режим — в окне чипа хода: открываем его, как пользователь.
     await win.webContents.executeJavaScript(`document.querySelector('#turn-chip')?.click()`);
@@ -60,7 +48,11 @@ export async function run(shared) {
     );
     check('«Без вопросов» недоступен, если main пометил disabled', bypassDisabled === true);
     check('выбран manual', info.value === 'manual', info.value);
+}
 
+/** [1b] Контраст раскрытого списка */
+async function section1b(shared) {
+  const { check, win } = shared;
     console.log('\n[1b] Контраст раскрытого списка');
     const contrast = await win.webContents.executeJavaScript(`(() => {
       const lum = (rgb) => {
@@ -96,7 +88,11 @@ export async function run(shared) {
       JSON.stringify(contrast),
     );
     check('фон селектора совпадает с фоном опции', contrast.selectBg === contrast.optionBg, JSON.stringify(contrast));
+}
 
+/** [2] API моста доступен */
+async function section2(shared) {
+  const { check, win } = shared;
     console.log('\n[2] API моста доступен');
     const bridge = await win.webContents.executeJavaScript(`(() => ({
       hasMai: typeof window.mai === 'object',
@@ -114,7 +110,11 @@ export async function run(shared) {
     check('window.mai.ocr есть', bridge.hasOcr === true);
     check('ocr.status — функция', bridge.hasOcrStatus === true);
     check('ocr.recognize — функция', bridge.hasOcrRecognize === true);
+}
 
+/** [3] Переключение режима через UI */
+async function section3(shared) {
+  const { check, win } = shared;
     console.log('\n[3] Переключение режима через UI');
     const switched = await win.webContents.executeJavaScript(`(async () => {
       const sel = document.querySelector('#mode-select');
@@ -125,11 +125,19 @@ export async function run(shared) {
     })()`);
     check('значение переключилось на plan', switched.value === 'plan', switched.value);
     check('класс mode-plan применён', switched.hasPlanClass === true);
+}
 
+/** [4] Ошибки в консоли */
+async function section4(shared) {
+  const { check, errors } = shared;
     console.log('\n[4] Ошибки в консоли');
     const real = errors.filter((e) => !/Autofill|DevTools|Electron Security/i.test(e));
     check('нет ошибок JS', real.length === 0, real.join(' | '));
+}
 
+/** [5] Голосовой ввод и настройки MAS */
+async function section5(shared) {
+  const { check, win } = shared;
     console.log('\n[5] Голосовой ввод и настройки MAS');
     const mic = await win.webContents.executeJavaScript(`(() => {
       const b = document.querySelector('#mic');
@@ -180,7 +188,11 @@ export async function run(shared) {
     check('модель по умолчанию', masSettings.hasModel === true);
     check('кнопка проверки связи есть', masSettings.hasCheckButton === true);
     check('подсказка про api-token есть', masSettings.hasToken === true);
+}
 
+/** [6] Полоса заголовка и drag-регионы (ADR 0022) */
+async function section6(shared) {
+  const { check, win } = shared;
     console.log('\n[6] Полоса заголовка и drag-регионы (ADR 0022)');
     const titlebar = await win.webContents.executeJavaScript(`(() => {
       const bar = document.querySelector('.topbar');
@@ -202,7 +214,11 @@ export async function run(shared) {
     check('списки панели не тянут окно', titlebar.selRegion === 'no-drag', JSON.stringify(titlebar));
     check('есть отступ под кнопки окна', titlebar.rowPaddingRight >= 16, JSON.stringify(titlebar));
     check('панель не ниже полосы заголовка', titlebar.barHeight >= 36, JSON.stringify(titlebar));
+}
 
+/** [7] Переменные полосы заголовка */
+async function section7(shared) {
+  const { check, win } = shared;
     console.log('\n[7] Переменные полосы заголовка');
     const envVars = await win.webContents.executeJavaScript(`(() => {
       const probe = document.createElement('div');
@@ -214,7 +230,11 @@ export async function run(shared) {
     })()`);
     check('env(titlebar-area-width) определён', envVars.width > 0, JSON.stringify(envVars));
     check('env(titlebar-area-height) = 36', envVars.height === 36, JSON.stringify(envVars));
+}
 
+/** [8] Кнопки окна не накрывают кнопки панели */
+async function section8(shared) {
+  const { check, win } = shared;
     console.log('\n[8] Кнопки окна не накрывают кнопки панели');
     const overlap = await win.webContents.executeJavaScript(`(() => {
       const probe = document.createElement('div');
@@ -239,7 +259,11 @@ export async function run(shared) {
     })()`);
     check('область кнопок окна определена', overlap.areaWidth > 0 && overlap.areaHeight > 0, JSON.stringify(overlap));
     check('ни один элемент панели не под кнопками окна', overlap.hits.length === 0, JSON.stringify(overlap));
+}
 
+/** [9] Окно досок: drag-регионы */
+async function section9(shared) {
+  const { check, issueSyncCalls, path, root, win } = shared;
     console.log('\n[9] Окно досок: drag-регионы');
     await win.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'delivery' } });
     await new Promise((r) => setTimeout(r, 1200));
@@ -265,7 +289,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 400));
     const syncToast = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.toast, #toast, .toasts > *')].map((n) => n.textContent).join(' | ')`);
     check('«Задачи Multica»: вызов синхронизации и итог (E3.C4)', issueSyncCalls.length === 1 && /MAI-1 → done/.test(syncToast), `${issueSyncCalls.length} ${syncToast}`);
+}
 
+/** [10] Панель «Память»: версии и откат */
+async function section10(shared) {
+  const { check, path, root, win } = shared;
     console.log('\n[10] Панель «Память»: версии и откат');
     await win.loadFile(path.join(root, 'renderer', 'index.html'));
     await new Promise((r) => setTimeout(r, 2000));
@@ -323,4 +351,9 @@ export async function run(shared) {
       /Показать/.test(memoryPanel.items?.[0] || '') && /Откатить/.test(memoryPanel.items?.[0] || ''),
       JSON.stringify(memoryPanel.items),
     );
+}
+
+/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
+export async function run(shared) {
+  for (const section of [section1, section1b, section2, section3, section4, section5, section6, section7, section8, section9, section10]) Object.assign(shared, (await section(shared)) || {});
 }

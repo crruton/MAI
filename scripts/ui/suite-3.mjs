@@ -1,20 +1,12 @@
 /**
- * UI-тест, набор 3: разделы [17]–[23] (R5.4). Запускается из scripts/test-ui.mjs
- * в общем окне и с общими заглушками IPC: разделы идут по порядку и опираются на состояние
- * окна после предыдущих.
- *
- *   [17] Вопрос агента и карточка плана в ленте (CC1.7, CC1.8)
- *   [18] Задачи агента, очередь, живой вывод, клавиши (CC1.5, CC7.4–CC7.6)
- *   [19] Слэш-команды и @файл (CC7.7–CC7.9)
- *   [20] Контекст, компакция, стоимость (CC5.1–CC5.5)
- *   [21] Откат к сообщению (CC6.1)
- *   [22] Чаты по проекту, поиск, /resume, редактирование, # в память (CC6.3–CC6.7, CC4.3)
- *   [23] Хуки: /hooks и карточка Stop (ADR 0035)
+ * UI-тест, набор 3: разделы [17]–[23] (R5.4). Запускается из scripts/test-ui.mjs в общем
+ * окне и с общими заглушками IPC; разделы идут по порядку и опираются на состояние окна после
+ * предыдущих. Каждый раздел — своя функция; общее между разделами — в `shared`.
  */
 
-/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
-export async function run(shared) {
-  const { answers, chatStarts, check, expandCalls, memoryAppends, path, rewindCalls, root, sessionListCalls, win } = shared;
+/** [17] Вопрос агента и карточка плана в ленте (CC1.7, CC1.8) */
+async function section17(shared) {
+  const { answers, check, path, root, win } = shared;
     console.log('\n[17] Вопрос агента и карточка плана в ленте (CC1.7, CC1.8)');
     await win.loadFile(path.join(root, 'renderer', 'index.html'));
     // Ждём конца init(): подписка на события идёт после загрузки моделей и сессий.
@@ -111,7 +103,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     const p1 = answers.find((a) => a.id === 'p-1');
     check('«Доработать» уходит с замечаниями', p1?.answer?.action === 'revise' && p1?.answer?.feedback === 'добавь тесты', JSON.stringify(p1));
+}
 
+/** [18] Задачи агента, очередь, живой вывод, клавиши (CC1.5, CC7.4–CC7.6) */
+async function section18(shared) {
+  const { check, win } = shared;
     console.log('\n[18] Задачи агента, очередь, живой вывод, клавиши (CC1.5, CC7.4–CC7.6)');
     win.webContents.send('chat:event', {
       type: 'todos',
@@ -172,8 +168,11 @@ export async function run(shared) {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
     })()`);
     check('↑ в пустом поле возвращает последнее сообщение', (await win.webContents.executeJavaScript(`document.querySelector('#input').value`)) === 'собери');
+}
 
-
+/** [19] Слэш-команды и @файл (CC7.7–CC7.9) */
+async function section19(shared) {
+  const { check, expandCalls, win } = shared;
     console.log('\n[19] Слэш-команды и @файл (CC7.7–CC7.9)');
     const type = (text) =>
       win.webContents.executeJavaScript(`(() => {
@@ -230,7 +229,12 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 150));
     check('Enter подставляет путь, а не отправляет', (await win.webContents.executeJavaScript(`document.querySelector('#input').value`)) === 'посмотри @src/app.js ');
     await type('');
+  return { m };
+}
 
+/** [20] Контекст, компакция, стоимость (CC5.1–CC5.5) */
+async function section20(shared) {
+  const { check, win } = shared;
     console.log('\n[20] Контекст, компакция, стоимость (CC5.1–CC5.5)');
     win.webContents.send('chat:event', { type: 'context', used: 112000, window: 128000, exact: true });
     await new Promise((r) => setTimeout(r, 200));
@@ -265,7 +269,11 @@ export async function run(shared) {
     check('/cost показывает токены и кэш', /1 шагов · ↑1K \(кэш 800\) ↓300/.test(cost), cost);
     check('без цены — честно «цена не задана»', /цена не задана/.test(cost), cost);
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [21] Откат к сообщению (CC6.1) */
+async function section21(shared) {
+  const { check, rewindCalls, win } = shared;
     console.log('\n[21] Откат к сообщению (CC6.1)');
     await win.webContents.executeJavaScript(`document.querySelector('.session')?.click()`);
     await new Promise((r) => setTimeout(r, 600));
@@ -290,7 +298,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 400));
     check('откат вызван с режимом both и номером сообщения', rewindCalls.some((c) => c.mode === 'both' && c.turn === 0 && c.sessionId === 'test-session'), JSON.stringify(rewindCalls));
     check('текст сообщения вернулся в поле ввода', (await win.webContents.executeJavaScript(`document.querySelector('#input').value`)) === 'Покажи отчёт');
+}
 
+/** [22] Чаты по проекту, поиск, /resume, редактирование, # в память (CC6.3–CC6.7, CC4.3) */
+async function section22(shared) {
+  const { chatStarts, check, m, memoryAppends, rewindCalls, root, sessionListCalls, win } = shared;
     console.log('\n[22] Чаты по проекту, поиск, /resume, редактирование, # в память (CC6.3–CC6.7, CC4.3)');
     const lastList = () => sessionListCalls.at(-1) || {};
     check('список чатов — по текущему проекту', lastList().projectDir === root, JSON.stringify(lastList()));
@@ -321,7 +333,11 @@ export async function run(shared) {
     await win.webContents.executeJavaScript(`document.querySelector('.remember-modal .recommended').click()`);
     await new Promise((r) => setTimeout(r, 300));
     check('строка ушла в память, а не агенту', memoryAppends.some((m) => m.text === 'тесты запускать через npm.cmd' && m.scope === 'project') && !chatStarts.some((c) => /npm\.cmd/.test(c.text)), JSON.stringify(memoryAppends));
+}
 
+/** [23] Хуки: /hooks и карточка Stop (ADR 0035) */
+async function section23(shared) {
+  const { check, win } = shared;
     console.log('\n[23] Хуки: /hooks и карточка Stop (ADR 0035)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/hooks'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 400));
@@ -332,4 +348,9 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     const hookCard = await win.webContents.executeJavaScript(`document.querySelector('.hook-card')?.textContent || ''`);
     check('замечание хука — отдельной карточкой, не репликой пользователя', /Хук Stop/.test(hookCard) && /тесты не запускались/.test(hookCard), hookCard);
+}
+
+/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
+export async function run(shared) {
+  for (const section of [section17, section18, section19, section20, section21, section22, section23]) Object.assign(shared, (await section(shared)) || {});
 }

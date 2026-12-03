@@ -1,29 +1,12 @@
 /**
- * UI-тест, набор 4: разделы [23a]–[38] (R5.4). Запускается из scripts/test-ui.mjs
- * в общем окне и с общими заглушками IPC: разделы идут по порядку и опираются на состояние
- * окна после предыдущих.
- *
- *   [23a] /mr: статус MR MAI Ship в ленте (E3.C2)
- *   [24] Субагенты: /agents и карточка вызова (ADR 0036)
- *   [25] Пакеты: /packages, включение, установка (ADR 0037)
- *   [26] Разрешения: /permissions, уровни, проверка вызова (ADR 0038)
- *   [27] Настройки: песочница команд агента (ADR 0040)
- *   [28] MCP: вход OAuth (ADR 0041)
- *   [29] Каталоги пакетов: обновление и установка (ADR 0042)
- *   [30] Корзина: /trash и восстановление (ADR 0044)
- *   [31] Рабочие папки чата (ADR 0045)
- *   [32] «Код / Задача» (ADR 0046)
- *   [33] Результаты чата (ADR 0047)
- *   [34] Отправка через коннектор: превью (ADR 0048)
- *   [35] Плановые задачи: /schedule (ADR 0050)
- *   [36] Прерванная работа: «Продолжить» (ADR 0051)
- *   [37] Каталог коннекторов (ADR 0052)
- *   [38] Глубина рассуждений в поле ввода (ADR 0058)
+ * UI-тест, набор 4: разделы [23a]–[38] (R5.4). Запускается из scripts/test-ui.mjs в общем
+ * окне и с общими заглушками IPC; разделы идут по порядку и опираются на состояние окна после
+ * предыдущих. Каждый раздел — своя функция; общее между разделами — в `shared`.
  */
 
-/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
-export async function run(shared) {
-  const { approvals, boardOpens, chatStarts, check, connCalls, dirCalls, kindCalls, localCalls, localFixCalls, marketCalls, mcpCalls, packageCalls, permCalls, resultCalls, savedSettings, schedCalls, trashCalls, win } = shared;
+/** [23a] /mr: статус MR MAI Ship в ленте (E3.C2) */
+async function section23a(shared) {
+  const { chatStarts, check, localFixCalls, win } = shared;
     console.log('\n[23a] /mr: статус MR MAI Ship в ленте (E3.C2)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/mr'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 500));
@@ -40,7 +23,11 @@ export async function run(shared) {
     const fixStart = chatStarts.find((c) => /^\/fix-ci !7/.test(c.displayText || ''));
     check('«Починить здесь»: задача по MR !7 уходит агенту в этот чат (E3.C3)', localFixCalls.some((c) => c.iid === 7) && fixStart && /Почини MR !7/.test(fixStart.text), JSON.stringify(chatStarts.slice(-1).map((c) => c.displayText)));
     check('/fix-ci: прогон помечен для trace MR (E3.G3)', fixStart?.ship === 'fix-ci' && chatStarts.filter((c) => !/^\/(fix-ci|ship)/.test(c.displayText || '')).every((c) => !c.ship), JSON.stringify(chatStarts.map((c) => c.ship || '')));
+}
 
+/** [24] Субагенты: /agents и карточка вызова (ADR 0036) */
+async function section24(shared) {
+  const { check, win } = shared;
     console.log('\n[24] Субагенты: /agents и карточка вызова (ADR 0036)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/agents'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 400));
@@ -58,7 +45,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     const agentTitle = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tool-head')].map((h) => h.querySelector('.tool-name').textContent + ' ' + h.querySelector('.tool-args').textContent)`);
     check('карточка вызова: «Agent explore найти конфиг»', agentTitle.includes('Agent explore найти конфиг'), JSON.stringify(agentTitle));
+}
 
+/** [25] Пакеты: /packages, включение, установка (ADR 0037) */
+async function section25(shared) {
+  const { check, packageCalls, win } = shared;
     console.log('\n[25] Пакеты: /packages, включение, установка (ADR 0037)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/packages'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 400));
@@ -71,7 +62,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     check('установка из git-URL уходит в main', packageCalls.some((c) => c.type === 'install' && c.from === 'https://example.com/git-kit.git'), JSON.stringify(packageCalls));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [26] Разрешения: /permissions, уровни, проверка вызова (ADR 0038) */
+async function section26(shared) {
+  const { check, permCalls, win } = shared;
     console.log('\n[26] Разрешения: /permissions, уровни, проверка вызова (ADR 0038)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/permissions'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 400));
@@ -92,7 +87,11 @@ export async function run(shared) {
     check('проверка показывает решение, правило и уровень', /^deny\|запрещено — правило run_shell\(curl \*\) \(организация\)/.test(verdict), verdict);
     check('проверка уходит с инструментом и командой', permCalls.some((c) => c.type === 'explain' && c.tool === 'run_shell' && c.subject === 'curl https://x'), JSON.stringify(permCalls));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [27] Настройки: песочница команд агента (ADR 0040) */
+async function section27(shared) {
+  const { check, savedSettings, win } = shared;
     console.log('\n[27] Настройки: песочница команд агента (ADR 0040)');
     await new Promise((r) => setTimeout(r, 200));
     await win.webContents.executeJavaScript(`document.querySelector('#settings-btn').click()`);
@@ -120,7 +119,11 @@ export async function run(shared) {
     check('браузер агента: включён, сайты без вопросов и под запретом сохраняются', box.before?.browser === true && bs?.browserEnabled === true && bs?.browserSites?.allow?.join('|') === 'wikipedia.org|docs.python.org' && bs?.browserSites?.block?.join('|') === 'mybank.ru', JSON.stringify({ b: box.before?.browser, s: bs?.browserSites }));
     check('сохраняется mode/image/network/hostCommands', sb?.mode === 'docker' && sb?.image === 'python:3.12-slim' && sb?.network === 'bridge' && sb?.hostCommands?.join('|') === 'git *|gh *', JSON.stringify(sb));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [28] MCP: вход OAuth (ADR 0041) */
+async function section28(shared) {
+  const { check, mcpCalls, win } = shared;
     console.log('\n[28] MCP: вход OAuth (ADR 0041)');
     await new Promise((r) => setTimeout(r, 200));
     await win.webContents.executeJavaScript(`document.querySelector('[data-panel=mcp]').click()`);
@@ -154,7 +157,11 @@ export async function run(shared) {
     const saved = mcpCalls.find((c) => c.type === 'saveLocal');
     check('«только у меня» уходит в mcp:saveLocal', saved?.name === 'mine' && saved?.config?.command === 'node' && saved?.config?.args?.join(' ') === 'srv.js --flag', JSON.stringify(saved));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [29] Каталоги пакетов: обновление и установка (ADR 0042) */
+async function section29(shared) {
+  const { check, marketCalls, win } = shared;
     console.log('\n[29] Каталоги пакетов: обновление и установка (ADR 0042)');
     await new Promise((r) => setTimeout(r, 200));
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/packages'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
@@ -177,7 +184,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     check('каталог добавляется по адресу', marketCalls.some((c) => c.type === 'add' && c.url === 'https://git.example.com/other.git'), JSON.stringify(marketCalls));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [30] Корзина: /trash и восстановление (ADR 0044) */
+async function section30(shared) {
+  const { check, trashCalls, win } = shared;
     console.log('\n[30] Корзина: /trash и восстановление (ADR 0044)');
     await new Promise((r) => setTimeout(r, 200));
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/trash'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
@@ -189,7 +200,11 @@ export async function run(shared) {
     check('«Восстановить» уходит в main', trashCalls.some((c) => c.type === 'restore' && c.id === '1700000000000-aaaaaaaa' && c.overwrite === false), JSON.stringify(trashCalls));
     check('список обновился', (await win.webContents.executeJavaScript(`document.querySelectorAll('.trash-row').length`)) === 1);
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [31] Рабочие папки чата (ADR 0045) */
+async function section31(shared) {
+  const { check, dirCalls, win } = shared;
     console.log('\n[31] Рабочие папки чата (ADR 0045)');
     win.webContents.send('chat:event', { type: 'saved', sessionId: 's-dirs' });
     win.webContents.send('chat:event', { type: 'done', sessionId: 's-dirs', messages: [] });
@@ -205,7 +220,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 400));
     const afterRemove = await win.webContents.executeJavaScript(`[...document.querySelectorAll('#work-dirs .work-dir')].map((c) => c.textContent)`);
     check('× убирает доступ', dirCalls.some((c) => c.type === 'remove' && c.dir === '/home/u/Документы') && !afterRemove.some((c) => c.startsWith('@Документы')), JSON.stringify(afterRemove));
+}
 
+/** [32] «Код / Задача» (ADR 0046) */
+async function section32(shared) {
+  const { check, kindCalls, win } = shared;
     console.log('\n[32] «Код / Задача» (ADR 0046)');
     const kindState = () => win.webContents.executeJavaScript(`({ active: document.querySelector('#kind-toggle .kind-btn.active')?.dataset.kind, placeholder: document.querySelector('#input').placeholder })`);
     let k = await kindState();
@@ -218,7 +237,11 @@ export async function run(shared) {
     await win.webContents.executeJavaScript(`document.querySelector('#kind-toggle [data-kind=code]').click()`);
     await new Promise((r) => setTimeout(r, 300));
     check('обратно в «Код»', (await kindState()).active === 'code');
+}
 
+/** [33] Результаты чата (ADR 0047) */
+async function section33(shared) {
+  const { check, resultCalls, win } = shared;
     console.log('\n[33] Результаты чата (ADR 0047)');
     win.webContents.send('chat:event', { type: 'done', sessionId: 's-dirs', messages: [] });
     await new Promise((r) => setTimeout(r, 500));
@@ -236,7 +259,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     check('«Открыть» и «В папке» уходят в main с чатом и путём', resultCalls.some((c) => c.type === 'open' && c.file === '/p/отчёт.md' && c.sessionId === 's-dirs') && resultCalls.some((c) => c.type === 'show' && c.file === '/p/run.bat'), JSON.stringify(resultCalls));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [34] Отправка через коннектор: превью (ADR 0048) */
+async function section34(shared) {
+  const { approvals, check, win } = shared;
     console.log('\n[34] Отправка через коннектор: превью (ADR 0048)');
     win.webContents.send('chat:event', {
       type: 'approval',
@@ -259,7 +286,11 @@ export async function run(shared) {
     await win.webContents.executeJavaScript(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await new Promise((r) => setTimeout(r, 300));
     check('Esc — отказ', approvals.some((a) => a.id === 'appr-send' && a.allow === false), JSON.stringify(approvals.filter((a) => a.id === 'appr-send')));
+}
 
+/** [35] Плановые задачи: /schedule (ADR 0050) */
+async function section35(shared) {
+  const { check, schedCalls, win } = shared;
     console.log('\n[35] Плановые задачи: /schedule (ADR 0050)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/schedule'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 500));
@@ -285,7 +316,11 @@ export async function run(shared) {
     const added = schedCalls.find((c) => c.type === 'save' && c.title === 'Почта');
     check('новая задача: каждый день в 07:30, вид «Задача»', added?.schedule?.type === 'daily' && added.schedule.time === '07:30' && added.schedule.days.length === 7 && added.kind === 'task' && added.prompt === 'Разбери входящие', JSON.stringify(added));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [36] Прерванная работа: «Продолжить» (ADR 0051) */
+async function section36(shared) {
+  const { chatStarts, check, win } = shared;
     console.log('\n[36] Прерванная работа: «Продолжить» (ADR 0051)');
     await win.webContents.executeJavaScript(`loadSession('s-int')`).catch(() => null);
     await new Promise((r) => setTimeout(r, 500));
@@ -304,7 +339,11 @@ export async function run(shared) {
     check('«Продолжить» отправляет агенту просьбу продолжить без повторов', cont && /Продолжи с того места/.test(cont.text) && /не повторяй выполненные шаги/.test(cont.text) && cont.displayText === 'Продолжить прерванную работу' && cont.sessionId === 's-int', JSON.stringify(cont));
     check('текущий шаг в заголовке задач', /сейчас: Свести/.test(await win.webContents.executeJavaScript(`document.querySelector('.todos-head')?.textContent || ''`)));
     check('плашка скрыта после продолжения', await win.webContents.executeJavaScript(`document.querySelector('#run-banner').hidden`));
+}
 
+/** [37] Каталог коннекторов (ADR 0052) */
+async function section37(shared) {
+  const { boardOpens, check, connCalls, localCalls, win } = shared;
     console.log('\n[37] Каталог коннекторов (ADR 0052)');
     await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = '/connectors'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 500));
@@ -333,7 +372,11 @@ export async function run(shared) {
     await new Promise((r) => setTimeout(r, 300));
     check('«Настроить» хранилище — окно «Хранилища» на вкладке infra', boardOpens.some((b) => b.board === 'storage' && b.focus === 'tab:infra'), JSON.stringify(boardOpens));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [38] Глубина рассуждений в поле ввода (ADR 0058) */
+async function section38(shared) {
+  const { chatStarts, check, win } = shared;
     console.log('\n[38] Глубина рассуждений в поле ввода (ADR 0058)');
     win.webContents.send('chat:event', { type: 'done', sessionId: 's-dirs', messages: [] });
     await new Promise((r) => setTimeout(r, 400));
@@ -342,4 +385,9 @@ export async function run(shared) {
     await win.webContents.executeJavaScript(`(() => { const s = document.querySelector('#effort-select'); s.value = 'high'; s.dispatchEvent(new Event('change')); const i = document.querySelector('#input'); i.value = 'подумай глубоко'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await new Promise((r) => setTimeout(r, 500));
     check('глубина уходит с запросом', chatStarts.at(-1)?.effort === 'high', JSON.stringify(chatStarts.at(-1)));
+}
+
+/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
+export async function run(shared) {
+  for (const section of [section23a, section24, section25, section26, section27, section28, section29, section30, section31, section32, section33, section34, section35, section36, section37, section38]) Object.assign(shared, (await section(shared)) || {});
 }

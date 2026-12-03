@@ -1,20 +1,12 @@
 /**
- * UI-тест, набор 2: разделы [11]–[16] (R5.4). Запускается из scripts/test-ui.mjs
- * в общем окне и с общими заглушками IPC: разделы идут по порядку и опираются на состояние
- * окна после предыдущих.
- *
- *   [11] Панель «Память»: действия версий
- *   [12] Индикатор суммарного размера вложений
- *   [13] Меню «Скачать» у ответа и у чата
- *   [14] Запрос разрешения: рекомендованный ответ и правила (ADR 0027)
- *   [14b] Запрос в ленте с diff и заголовки карточек инструментов (CC7.1–CC7.3)
- *   [15] Доверие к папке при выборе проекта (ADR 0028)
- *   [16] Песочница, CSP и экранирование данных проекта (A2.5)
+ * UI-тест, набор 2: разделы [11]–[16] (R5.4). Запускается из scripts/test-ui.mjs в общем
+ * окне и с общими заглушками IPC; разделы идут по порядку и опираются на состояние окна после
+ * предыдущих. Каждый раздел — своя функция; общее между разделами — в `shared`.
  */
 
-/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
-export async function run(shared) {
-  const { approvals, check, clipboardCalls, errors, exportCalls, loadBoards, memoryCalls, path, root, trustCalls, win } = shared;
+/** [11] Панель «Память»: действия версий */
+async function section11(shared) {
+  const { check, memoryCalls, win } = shared;
     console.log('\n[11] Панель «Память»: действия версий');
     const memoryActions = await win.webContents.executeJavaScript(`(async () => {
       const body = document.querySelector('.modal-body');
@@ -50,7 +42,11 @@ export async function run(shared) {
     check('сохранение вызвало memory:save для глобальной', memoryCalls.some((c) => c.channel === 'save' && c.scope === 'global'), JSON.stringify(memoryCalls));
     check('«Показать» вызвало memory:version', memoryCalls.some((c) => c.channel === 'version' && c.version === 2), JSON.stringify(memoryCalls));
     check('сохранение передало projectDir', memoryCalls.filter((c) => c.channel === 'save').every((c) => Boolean(c.projectDir)), JSON.stringify(memoryCalls));
+}
 
+/** [12] Индикатор суммарного размера вложений */
+async function section12(shared) {
+  const { check, win } = shared;
     console.log('\n[12] Индикатор суммарного размера вложений');
     const attachTotal = await win.webContents.executeJavaScript(`(() => {
       const box = document.querySelector('#attachments');
@@ -65,7 +61,11 @@ export async function run(shared) {
     check('блок вложений найден', attachTotal.found === true);
     check('пустой блок вложений скрыт', attachTotal.hiddenWhenEmpty === true, JSON.stringify(attachTotal));
     check('без вложений индикатора нет', attachTotal.totalWhenEmpty === 0, JSON.stringify(attachTotal));
+}
 
+/** [13] Меню «Скачать» у ответа и у чата */
+async function section13(shared) {
+  const { check, exportCalls, win } = shared;
     console.log('\n[13] Меню «Скачать» у ответа и у чата');
     // Загружаем сессию с ответом агента: так меню рисуется настоящим кодом.
     const exportUi = await win.webContents.executeJavaScript(`(async () => {
@@ -133,7 +133,11 @@ export async function run(shared) {
     check('меню закрылось после выбора', chatPick.pickerGone === true, JSON.stringify(chatPick));
     check('IPC export:chat вызван', exportCalls.some((c) => c.channel === 'chat'), JSON.stringify(exportCalls));
     check('чат передан списком сообщений', exportCalls.some((c) => c.channel === 'chat' && Array.isArray(c.messages) && c.messages.length >= 2), JSON.stringify(exportCalls));
+}
 
+/** [14] Запрос разрешения: рекомендованный ответ и правила (ADR 0027) */
+async function section14(shared) {
+  const { approvals, check, win } = shared;
     console.log('\n[14] Запрос разрешения: рекомендованный ответ и правила (ADR 0027)');
     win.webContents.send('chat:event', {
       type: 'approval',
@@ -203,7 +207,11 @@ export async function run(shared) {
     const a2 = approvals.find((a) => a.id === 'appr-2');
     check('клавиша 3: отказ с пояснением', a2?.allow === false && a2?.feedback === 'сначала прочитай файл', JSON.stringify(a2));
     check('карточка запроса закрыта', await win.webContents.executeJavaScript(`!document.querySelector('.approval-card')`));
+}
 
+/** [14b] Запрос в ленте с diff и заголовки карточек инструментов (CC7.1–CC7.3) */
+async function section14b(shared) {
+  const { approvals, check, win } = shared;
     console.log('\n[14b] Запрос в ленте с diff и заголовки карточек инструментов (CC7.1–CC7.3)');
     win.webContents.send('chat:event', {
       type: 'approval',
@@ -256,7 +264,11 @@ export async function run(shared) {
     const titles = await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tool-head')].map((h) => h.querySelector('.tool-name').textContent + ' ' + h.querySelector('.tool-args').textContent)`);
     check('Edit с файлом и счётчиками', titles.some((t) => t === 'Edit deep/main.js +3 −1'), JSON.stringify(titles));
     check('Bash с командой', titles.some((t) => t === 'Bash npm test'), JSON.stringify(titles));
+}
 
+/** [15] Доверие к папке при выборе проекта (ADR 0028) */
+async function section15(shared) {
+  const { check, trustCalls, win } = shared;
     console.log('\n[15] Доверие к папке при выборе проекта (ADR 0028)');
     // С N9 смена папки — пункт меню кнопки проекта.
     await win.webContents.executeJavaScript(`document.querySelector('#project-btn').click(); document.querySelector('#project-pick').click()`);
@@ -285,7 +297,11 @@ export async function run(shared) {
       'значок «ограниченно» у папки',
       (await win.webContents.executeJavaScript(`document.querySelector('#project-trust')?.textContent`)) === 'ограниченно',
     );
+}
 
+/** [16] Песочница, CSP и экранирование данных проекта (A2.5) */
+async function section16(shared) {
+  const { check, clipboardCalls, errors, loadBoards, path, root, win } = shared;
     console.log('\n[16] Песочница, CSP и экранирование данных проекта (A2.5)');
     const csp = await win.webContents.executeJavaScript(
       `document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || ''`,
@@ -313,4 +329,9 @@ export async function run(shared) {
     shared.craftedBoards = null;
     const cspErrors = errors.filter((e) => /Content Security Policy|Refused to/i.test(e));
     check('нет нарушений CSP за весь прогон', cspErrors.length === 0, cspErrors.join(' | '));
+}
+
+/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
+export async function run(shared) {
+  for (const section of [section11, section12, section13, section14, section14b, section15, section16]) Object.assign(shared, (await section(shared)) || {});
 }

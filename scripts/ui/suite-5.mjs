@@ -1,29 +1,12 @@
 /**
- * UI-тест, набор 5: разделы [39]–[53] (R5.4). Запускается из scripts/test-ui.mjs
- * в общем окне и с общими заглушками IPC: разделы идут по порядку и опираются на состояние
- * окна после предыдущих.
- *
- *   [39] /commit и /review (ADR 0059)
- *   [40] Проекты (ADR 0065)
- *   [41] Онбординг: роль → набор → коннекторы → пример (ADR 0070)
- *   [42] MCP: ресурсы @сервер:uri и промпты /mcp__… (ADR 0071)
- *   [43] Чаты: имя, копия, файл, точки отката (ADR 0073)
- *   [44] Тема: светлая, тёмная, как в системе (ADR 0074)
- *   [45] Статусная строка, !команда, доступность (ADR 0074)
- *   [47] «Запомнить?» после прогона (F4, ADR 0084)
- *   [46] Git: /pr, /security-review, /worktree (ADR 0076)
- *   [48] Агент схем: diff и «Применить» (F10, ADR 0086)
- *   [49] Автосинхронизация хранилища (F12, ADR 0087)
- *   [49a] Доска «Качество»: использование навыков (E1.12)
- *   [50] Repowise: MCP-сервер и перезапуск (F13, ADR 0088)
- *   [51] Multica: статусы обратно в tasks.md (F14, ADR 0089)
- *   [52] Калибратор архитектуры и PRD (F15, ADR 0090)
- *   [53] «Проект в отдельной папке» вместо «песочницы» (F16, ADR 0091)
+ * UI-тест, набор 5: разделы [39]–[53] (R5.4). Запускается из scripts/test-ui.mjs в общем
+ * окне и с общими заглушками IPC; разделы идут по порядку и опираются на состояние окна после
+ * предыдущих. Каждый раздел — своя функция; общее между разделами — в `shared`.
  */
 
-/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
-export async function run(shared) {
-  const { BrowserWindow, chatStarts, check, diagramApplies, directCalls, fs, kindCalls, memoryAppends, multicaProjectCalls, multicaPulls, multicaTargets, nativeTheme, path, projCalls, renderCalls, roleCalls, root, savedSettings, sessCalls, skillUsageCalls, syncNowCalls, win, wtCalls } = shared;
+/** [39] /commit и /review (ADR 0059) */
+async function section39(shared) {
+  const { chatStarts, check, win } = shared;
     console.log('\n[39] /commit и /review (ADR 0059)');
     const slash = async (text) => {
       await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
@@ -36,7 +19,12 @@ export async function run(shared) {
     check('/review 42: gh pr diff 42, только чтение, файл:строка', /gh pr diff 42/.test(review?.text) && /файлы не меняй/.test(review?.text) && /`файл:строка`/.test(review?.text));
     const local = await slash('/review');
     check('/review без номера — git diff HEAD', /git diff HEAD/.test(local?.text));
+  return { slash };
+}
 
+/** [40] Проекты (ADR 0065) */
+async function section40(shared) {
+  const { check, kindCalls, projCalls, win } = shared;
     console.log('\n[40] Проекты (ADR 0065)');
     await win.webContents.executeJavaScript(`document.querySelector('#projects-btn').click()`);
     await new Promise((r) => setTimeout(r, 500));
@@ -59,7 +47,11 @@ export async function run(shared) {
     const savedProject = projCalls.find((c) => c.type === 'save');
     check('новый проект: папки из диалога, инструкции, вид', savedProject?.name === 'Новый' && savedProject.primaryDir === '/p/new-main' && savedProject.extraDirs.join() === '/p/new-extra' && savedProject.instructions === 'правила' && savedProject.kind === 'code' && savedProject.sandbox === 'docker', JSON.stringify(savedProject));
     await win.webContents.executeJavaScript(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [41] Онбординг: роль → набор → коннекторы → пример (ADR 0070) */
+async function section41(shared) {
+  const { check, roleCalls, savedSettings, win } = shared;
     console.log('\n[41] Онбординг: роль → набор → коннекторы → пример (ADR 0070)');
     const ui = (code) => win.webContents.executeJavaScript(code);
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,7 +84,12 @@ export async function run(shared) {
     const inputText = await ui(`document.querySelector('#input').value`);
     const modalGone = await ui(`!document.querySelector('.role-cards, .onboarding-examples')`);
     check('роль без коннекторов; пример задачи — в поле ввода, мастер закрыт', noConn && inputText === 'Сверь выписку банка с реестром' && modalGone, JSON.stringify({ noConn, inputText, modalGone }));
+  return { ui, wait };
+}
 
+/** [42] MCP: ресурсы @сервер:uri и промпты /mcp__… (ADR 0071) */
+async function section42(shared) {
+  const { check, ui, wait } = shared;
     console.log('\n[42] MCP: ресурсы @сервер:uri и промпты /mcp__… (ADR 0071)');
     await ui(`(() => { const i = document.querySelector('#input'); i.value = 'смотри @sch'; i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await wait(500);
@@ -106,7 +103,11 @@ export async function run(shared) {
     const promptItem = await ui(`document.querySelector('#suggest .suggest-item')?.textContent || ''`);
     check('промпт MCP в списке команд с аргументами и меткой', /\/mcp__db__review/.test(promptItem) && /<file> \[focus\]/.test(promptItem) && /MCP$/.test(promptItem), promptItem);
     await ui(`(() => { const i = document.querySelector('#input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+}
 
+/** [43] Чаты: имя, копия, файл, точки отката (ADR 0073) */
+async function section43(shared) {
+  const { check, sessCalls, ui, wait } = shared;
     console.log('\n[43] Чаты: имя, копия, файл, точки отката (ADR 0073)');
     await ui(`[...document.querySelectorAll('.session')].find((s) => s.textContent.includes('Тестовый диалог'))?.click()`);
     await wait(500);
@@ -132,7 +133,11 @@ export async function run(shared) {
     await ui(`[...document.querySelectorAll('.export-picker button')].find((b) => b.textContent.startsWith('Файл чата MAI'))?.click()`);
     await wait(300);
     check('«Скачать чат» → файл чата MAI', sessCalls.some((c) => c.type === 'export' && c.id === 'test-session'), JSON.stringify(sessCalls));
+}
 
+/** [44] Тема: светлая, тёмная, как в системе (ADR 0074) */
+async function section44(shared) {
+  const { check, fs, nativeTheme, savedSettings, ui, wait, win } = shared;
     console.log('\n[44] Тема: светлая, тёмная, как в системе (ADR 0074)');
     const bgNow = () => ui(`getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()`);
     nativeTheme.themeSource = 'light';
@@ -177,7 +182,11 @@ export async function run(shared) {
     const savedChan = savedSettings.at(-1)?.notifications?.channels?.[0];
     check('каналы: Telegram, MAX, WhatsApp, Rocket.Chat, webhook; у MAX — токен, адресат, адрес API', chanFields.types === 'telegram,max,whatsapp,rocketchat,webhook' && chanFields.maxFields === 'token,chatId,target,apiBase', JSON.stringify(chanFields));
     check('канал Telegram сохраняется с токеном, chat_id и событиями', savedChan?.type === 'telegram' && savedChan.token === '123:ABC' && savedChan.chatId === '-100500' && savedChan.kinds.join() === 'done,error,scheduled' && savedChan.enabled === true, JSON.stringify(savedChan));
+}
 
+/** [45] Статусная строка, !команда, доступность (ADR 0074) */
+async function section45(shared) {
+  const { chatStarts, check, directCalls, savedSettings, ui, wait } = shared;
     console.log('\n[45] Статусная строка, !команда, доступность (ADR 0074)');
     await wait(300);
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
@@ -204,7 +213,11 @@ export async function run(shared) {
     check('Esc закрывает окно, фокус возвращается на кнопку', !after.open && after.focus === 'settings-btn', JSON.stringify(after));
     const labels = await ui(`['settings-btn', 'attach', 'send', 'stop'].every((id) => document.getElementById(id)?.getAttribute('aria-label'))`);
     check('кнопки-значки подписаны для читалок экрана', labels === true);
+}
 
+/** [47] «Запомнить?» после прогона (F4, ADR 0084) */
+async function section47(shared) {
+  const { check, memoryAppends, ui, wait, win } = shared;
     console.log('\n[47] «Запомнить?» после прогона (F4, ADR 0084)');
     const curSession = await ui(`document.querySelector('.session.active')?.textContent ? 'test-session' : ''`);
     win.webContents.send('chat:event', { type: 'memory:suggest', sessionId: 'test-session', text: 'Тесты запускай через npm test -- --watch=false' });
@@ -218,7 +231,11 @@ export async function run(shared) {
     win.webContents.send('chat:event', { type: 'memory:suggest', sessionId: 'другой-чат', text: 'x' });
     await wait(200);
     check('урок чужого чата не показывается', await ui(`!document.querySelector('.memory-suggest')`));
+}
 
+/** [46] Git: /pr, /security-review, /worktree (ADR 0076) */
+async function section46(shared) {
+  const { check, slash, ui, wait, wtCalls } = shared;
     console.log('\n[46] Git: /pr, /security-review, /worktree (ADR 0076)');
     const sec = await slash('/security-review 7');
     check('/security-review 7: gh pr diff, только чтение, путь атаки и уверенность', /gh pr diff 7/.test(sec?.text) && /файлы не меняй/.test(sec?.text) && /путь атаки/.test(sec?.text) && /уверенность/.test(sec?.text), sec?.text?.slice(0, 200));
@@ -234,7 +251,11 @@ export async function run(shared) {
     await wait(600);
     check('«Создать и открыть» — новая копия, чат в ней', wtCalls.some((c) => c.type === 'create' && c.name === 'new task'), JSON.stringify(wtCalls));
     await ui(`(() => { const i = document.querySelector('#input'); i.value = ''; })()`);
+}
 
+/** [48] Агент схем: diff и «Применить» (F10, ADR 0086) */
+async function section48(shared) {
+  const { BrowserWindow, check, diagramApplies, path, renderCalls, root, wait } = shared;
     console.log('\n[48] Агент схем: diff и «Применить» (F10, ADR 0086)');
     const arch = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     await arch.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'architecture' } });
@@ -251,7 +272,11 @@ export async function run(shared) {
     const archAfter = await archUi(`document.querySelector('.diagram-proposal')?.textContent || ''`);
     check('«Применить» — запись с отпечатком базы, статус «применено»', diagramApplies.length === 1 && diagramApplies[0].baseHash === 'h1' && /redis/.test(JSON.stringify(diagramApplies[0].proposal)) && /применено/.test(archAfter) && !(await archUi(`Boolean(document.querySelector('[data-act=diagram-apply]'))`)), JSON.stringify(diagramApplies));
     arch.destroy();
+}
 
+/** [49] Автосинхронизация хранилища (F12, ADR 0087) */
+async function section49(shared) {
+  const { BrowserWindow, check, path, root, savedSettings, syncNowCalls, wait } = shared;
     console.log('\n[49] Автосинхронизация хранилища (F12, ADR 0087)');
     const store = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     await store.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'storage' } });
@@ -271,7 +296,12 @@ export async function run(shared) {
     await wait(500);
     const synced = await storeUi(`document.querySelector('.auto-sync-status')?.textContent || ''`);
     check('«Синхронизировать сейчас» — прогон и «синхронизировано»', syncNowCalls.length === 1 && /синхронизировано/.test(synced), synced);
+  return { store, storeUi };
+}
 
+/** [49a] Доска «Качество»: использование навыков (E1.12) */
+async function section49a(shared) {
+  const { BrowserWindow, check, path, root, skillUsageCalls, wait } = shared;
     console.log('\n[49a] Доска «Качество»: использование навыков (E1.12)');
     const qual = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     await qual.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'quality' } });
@@ -280,7 +310,11 @@ export async function run(shared) {
     check('карточка «Навыки за 30 дней»: использовались, без использования, не найдены', /Навыки за 30 дней/.test(qualText) && /агент: 5 · вручную: 2 · чатов: 4/.test(qualText) && /Без использования: grilling, to-mr/.test(qualText) && /нет в каталоге/.test(qualText), qualText);
     check('запрос за 30 дней по папке проекта', skillUsageCalls.some((p) => p.days === 30), JSON.stringify(skillUsageCalls));
     qual.destroy();
+}
 
+/** [50] Repowise: MCP-сервер и перезапуск (F13, ADR 0088) */
+async function section50(shared) {
+  const { check, store, storeUi, wait } = shared;
     console.log('\n[50] Repowise: MCP-сервер и перезапуск (F13, ADR 0088)');
     await storeUi(`document.querySelector('[data-act=storage-tab][data-tab=repowise]')?.click()`);
     await wait(700);
@@ -291,7 +325,11 @@ export async function run(shared) {
     const rwCard2 = await storeUi(`document.querySelector('.repowise-mcp')?.textContent || ''`);
     check('«Перезапустить» — вызов и обновлённый счётчик', shared.rwRestarts === 2 && /перезапусков: 2/.test(rwCard2), rwCard2);
     store.destroy();
+}
 
+/** [51] Multica: статусы обратно в tasks.md (F14, ADR 0089) */
+async function section51(shared) {
+  const { check, multicaProjectCalls, multicaPulls, multicaTargets, ui, wait } = shared;
     console.log('\n[51] Multica: статусы обратно в tasks.md (F14, ADR 0089)');
     await ui(`document.querySelector('[data-panel=multica]').click()`);
     await wait(700);
@@ -322,7 +360,11 @@ export async function run(shared) {
     await ui(`document.querySelector('[data-panel=multica]').click()`);
     await wait(600);
     await ui(`document.querySelector('.modal-backdrop .x')?.click()`);
+}
 
+/** [52] Калибратор архитектуры и PRD (F15, ADR 0090) */
+async function section52(shared) {
+  const { BrowserWindow, check, path, root, wait } = shared;
     console.log('\n[52] Калибратор архитектуры и PRD (F15, ADR 0090)');
     const cal = new BrowserWindow({ show: false, width: 1300, height: 900, webPreferences: { preload: path.join(root, 'electron', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     await cal.loadFile(path.join(root, 'renderer', 'board.html'), { query: { board: 'architecture' } });
@@ -341,8 +383,17 @@ export async function run(shared) {
     const calOk = await calUi(`(() => ({ rows: document.querySelectorAll('.calibration-row').length, diff: document.querySelector('.calibration-diff')?.textContent || '', fresh: [...document.querySelectorAll('.calibration-row')].filter((r) => /новое/.test(r.textContent)).length, tab: document.querySelector('[data-tab=calibration]').textContent, gone: document.querySelector('.calibration').textContent.includes('Ушли: Кто админ') }))()`);
     check('повтор — таблица находок, сравнение и «новое»', calOk.rows === 2 && /новых 1/.test(calOk.diff) && /ушло 1/.test(calOk.diff) && calOk.fresh === 1 && /Калибровка · 2/.test(calOk.tab) && calOk.gone, JSON.stringify(calOk));
     cal.destroy();
+}
 
+/** [53] «Проект в отдельной папке» вместо «песочницы» (F16, ADR 0091) */
+async function section53(shared) {
+  const { ui } = shared;
     console.log('\n[53] «Проект в отдельной папке» вместо «песочницы» (F16, ADR 0091)');
     const names = await ui(`({ btn: document.querySelector('#new-project-btn').title, docker: document.querySelector('[data-panel=sandbox]').textContent.trim() })`);
-  return { names, ui, wait };
+  return { names };
+}
+
+/** @param {object} shared окно, заглушки и журналы вызовов из scripts/test-ui.mjs */
+export async function run(shared) {
+  for (const section of [section39, section40, section41, section42, section43, section44, section45, section47, section46, section48, section49, section49a, section50, section51, section52, section53]) Object.assign(shared, (await section(shared)) || {});
 }
