@@ -1,3 +1,4 @@
+import { finishCoverage } from './lib/electron-test-coverage.mjs';
 import { runToolCall, toolEntry } from '../electron/lib/tool-runner.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -189,4 +190,5 @@ try {
 }
 
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
+await finishCoverage();
 process.exit(fail ? 1 : 0);

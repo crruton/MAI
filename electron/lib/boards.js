@@ -205,15 +205,23 @@ const q = (value) =>
 /** Связи между элементами уровня: компонент поднимается до своего контейнера (C2). */
 function levelEdges(model, ids, lift = new Map()) {
   const edges = new Map();
+  // Элемент уровня или его контейнер; иначе связи на этом уровне нет.
+  const onLevel = (id) => {
+    const lifted = ids.has(id) ? id : lift.get(id);
+    return lifted && ids.has(lifted) ? lifted : null;
+  };
+  const addOnce = (list, value) => {
+    if (value && !list.includes(q(value))) list.push(q(value));
+  };
   for (const rel of model.relations || []) {
-    const from = ids.has(rel.from) ? rel.from : lift.get(rel.from);
-    const to = ids.has(rel.to) ? rel.to : lift.get(rel.to);
-    if (!from || !to || !ids.has(from) || !ids.has(to) || from === to) continue;
+    const from = onLevel(rel.from);
+    const to = onLevel(rel.to);
+    if (!from || !to || from === to) continue;
     const key = `${from}->${to}`;
     if (!edges.has(key)) edges.set(key, { from, to, labels: [], tech: [] });
     const e = edges.get(key);
-    if (rel.label && !e.labels.includes(q(rel.label))) e.labels.push(q(rel.label));
-    if (rel.tech && !e.tech.includes(q(rel.tech))) e.tech.push(q(rel.tech));
+    addOnce(e.labels, rel.label);
+    addOnce(e.tech, rel.tech);
   }
   return [...edges.values()].map((e) => `Rel(${mid(e.from)}, ${mid(e.to)}, "${e.labels.join(', ')}"${e.tech.length ? `, "${e.tech.join(', ')}"` : ''})`);
 }
@@ -422,164 +430,125 @@ function readErrorLog() {
   }
 }
 
+/** Группы по ключу: Map ключ → элементы; пустой ключ пропускается. */
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return groups;
+}
+
+/** Пары элементов (i < j) с похожим текстом: [a, b, score]. */
+function similarPairs(items, textOf, threshold, skip = () => false) {
+  const pairs = [];
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      if (skip(items[i], items[j])) continue;
+      const score = jaccard(tokens(textOf(items[i])), tokens(textOf(items[j])));
+      if (score >= threshold) pairs.push([items[i], items[j], score]);
+    }
+  }
+  return pairs;
+}
+
+/** Дубли имён в одном типе и почти одинаковое содержимое артефактов. */
+function checkArtifactDuplicates(withContent, push) {
+  for (const group of groupBy(withContent, (a) => `${a.kind}|${a.name.trim().toLowerCase()}`).values()) {
+    if (group.length < 2) continue;
+    push('duplicate-name', 'warn', `Дубли имени: ${group[0].name}`, group.map((g) => g.id).join(', '), { artifactId: group[0].id, related: group.map((g) => g.id) });
+  }
+  const checked = withContent.filter((a) => a.content.length > 120).slice(0, 160);
+  for (const [a, b, score] of similarPairs(checked, (x) => x.content, 0.82, (x, y) => x.kind !== y.kind)) {
+    push('duplicate-content', 'warn', `Похожие артефакты: ${a.name} / ${b.name}`, `Совпадение ${(score * 100).toFixed(0)}%. Возможно, один из них устарел.`, { artifactId: a.id, related: [a.id, b.id], score });
+  }
+}
+
+/** Навыки: одинаковые имена в проекте и глобально, почти одинаковые тексты. */
+function checkSkills(projectDir, push) {
+  const skills = listSkills(projectDir);
+  for (const [name, group] of groupBy(skills, (s) => s.name)) {
+    if (group.length < 2) continue;
+    push('skill-conflict', 'error', `Навык «${name}» объявлен ${group.length} раза`, group.map((g) => `${g.scope}: ${g.file}`).join('\n'), { artifactId: `skill:${name}` });
+  }
+  for (const [a, b, score] of similarPairs(skills, (s) => s.body, 0.8, (x, y) => x.name === y.name)) {
+    push('skill-duplicate', 'warn', `Навыки «${a.name}» и «${b.name}» почти совпадают`, `Совпадение ${(score * 100).toFixed(0)}%`, { related: [a.file, b.file], score });
+  }
+}
+
+const normLine = (line) => line.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!;]+$/, '');
+const instructionLines = (text) => text.split(/\r?\n/).map(normLine).filter((l) => l.length > 12 && !l.startsWith('#'));
+// Одна замена за проход и границы слов с учётом кириллицы: цепочка .replace возвращала слово
+// обратно (always → never → always), а \b не видит границ кириллических слов.
+const FLIP = { всегда: 'никогда', никогда: 'всегда', always: 'never', never: 'always' };
+const flipLine = (line) => line.replace(/(?<![\p{L}\p{N}_])(всегда|никогда|always|never)(?![\p{L}\p{N}_])/gu, (word) => FLIP[word]);
+
+/** AGENTS.md: повторы и противоречия между проектным и глобальным. */
+function checkAgents(withContent, push) {
+  const projectLines = instructionLines(withContent.find((a) => a.id === 'agents:project')?.content || '');
+  const globalLines = instructionLines(withContent.find((a) => a.id === 'agents:global')?.content || '');
+  const dup = projectLines.filter((line) => globalLines.includes(line));
+  if (dup.length) push('agents-duplicate', 'warn', 'AGENTS.md: одинаковые инструкции в проектном и глобальном файле', dup.slice(0, 10).join('\n'), { artifactId: 'agents:project' });
+  const conflicts = projectLines.map((line) => [line, flipLine(line)]).filter(([, flipped]) => globalLines.includes(flipped)).map(([line, flipped]) => `${line}\n↔ ${flipped}`);
+  if (conflicts.length) push('agents-conflict', 'error', 'AGENTS.md: противоречащие инструкции', conflicts.slice(0, 10).join('\n\n'), { artifactId: 'agents:project' });
+}
+
+/** Плагины: коллизии имён инструментов. */
+async function checkPlugins(projectDir, loadPlugins, push) {
+  if (!loadPlugins) return;
+  try {
+    const { tools } = await loadPlugins(projectDir);
+    for (const [name, group] of groupBy(tools, (tool) => tool.schema?.function?.name)) {
+      if (group.length > 1) push('plugin-conflict', 'error', `Инструмент «${name}» объявлен несколькими плагинами`, `${group.length} объявлений`, {});
+    }
+  } catch {
+    /* плагин мог не загрузиться — это отдельная ошибка */
+  }
+}
+
+/** Повторяющиеся ошибки агента и рантаймов из журнала. */
+function checkErrorLog(push) {
+  for (const [signature, group] of groupBy(readErrorLog().slice(-100), (entry) => String(entry.message || '').slice(0, 160))) {
+    if (group.length < 2) continue;
+    push('agent-error', 'error', `Повторяющаяся ошибка агента (${group.length} раз)`, signature, { related: group.slice(-3).map((g) => g.at) });
+  }
+}
+
+/** Битые ссылки задач на артефакты. */
+function checkBrokenLinks(data, artifacts, push) {
+  const ids = new Set(artifacts.map((a) => a.id));
+  for (const task of data.delivery.tasks || []) {
+    for (const link of task.links?.artifacts || []) {
+      if (!ids.has(link)) push('broken-link', 'warn', `Задача «${task.title}» ссылается на отсутствующий артефакт`, link, { taskId: task.id });
+    }
+  }
+}
+
+function readContentSafe(projectDir, id) {
+  try {
+    return readArtifact(projectDir, id).content;
+  } catch {
+    return '';
+  }
+}
+
 export async function scanQuality(projectDir, { loadPlugins } = {}) {
   const data = loadBoards(projectDir);
   const issues = [];
   const push = (type, severity, title, detail, extra = {}) => {
-    issues.push({
-      id: issueKey(type, extra.artifactId || '', title),
-      type,
-      severity,
-      title,
-      detail,
-      status: 'open',
-      createdAt: new Date().toISOString(),
-      ...extra,
-    });
+    issues.push({ id: issueKey(type, extra.artifactId || '', title), type, severity, title, detail, status: 'open', createdAt: new Date().toISOString(), ...extra });
   };
-
   const artifacts = listArtifacts(projectDir);
-  const withContent = artifacts.map((a) => {
-    let content = '';
-    try {
-      content = readArtifact(projectDir, a.id).content;
-    } catch {
-      content = '';
-    }
-    return { ...a, content };
-  });
-
-  // Дубли имён в одном типе.
-  const byName = new Map();
-  for (const a of withContent) {
-    const key = `${a.kind}|${a.name.trim().toLowerCase()}`;
-    if (!byName.has(key)) byName.set(key, []);
-    byName.get(key).push(a);
-  }
-  for (const group of byName.values()) {
-    if (group.length > 1) {
-      push('duplicate-name', 'warn', `Дубли имени: ${group[0].name}`, group.map((g) => g.id).join(', '), {
-        artifactId: group[0].id,
-        related: group.map((g) => g.id),
-      });
-    }
-  }
-
-  // Почти одинаковое содержимое (один тип).
-  const checked = withContent.filter((a) => a.content.length > 120).slice(0, 160);
-  for (let i = 0; i < checked.length; i += 1) {
-    for (let j = i + 1; j < checked.length; j += 1) {
-      if (checked[i].kind !== checked[j].kind) continue;
-      const score = jaccard(tokens(checked[i].content), tokens(checked[j].content));
-      if (score >= 0.82) {
-        push(
-          'duplicate-content',
-          'warn',
-          `Похожие артефакты: ${checked[i].name} / ${checked[j].name}`,
-          `Совпадение ${(score * 100).toFixed(0)}%. Возможно, один из них устарел.`,
-          { artifactId: checked[i].id, related: [checked[i].id, checked[j].id], score },
-        );
-      }
-    }
-  }
-
-  // Навыки: одинаковые имена в проекте и глобально.
-  const skills = listSkills(projectDir);
-  const skillNames = new Map();
-  for (const skill of skills) {
-    if (!skillNames.has(skill.name)) skillNames.set(skill.name, []);
-    skillNames.get(skill.name).push(skill);
-  }
-  for (const [name, group] of skillNames) {
-    if (group.length > 1) {
-      push('skill-conflict', 'error', `Навык «${name}» объявлен ${group.length} раза`, group.map((g) => `${g.scope}: ${g.file}`).join('\n'), {
-        artifactId: `skill:${name}`,
-      });
-    }
-  }
-  for (let i = 0; i < skills.length; i += 1) {
-    for (let j = i + 1; j < skills.length; j += 1) {
-      if (skills[i].name === skills[j].name) continue;
-      const score = jaccard(tokens(skills[i].body), tokens(skills[j].body));
-      if (score >= 0.8) {
-        push('skill-duplicate', 'warn', `Навыки «${skills[i].name}» и «${skills[j].name}» почти совпадают`, `Совпадение ${(score * 100).toFixed(0)}%`, {
-          related: [skills[i].file, skills[j].file],
-          score,
-        });
-      }
-    }
-  }
-
-  // AGENTS.md: повторы и противоречия между проектным и глобальным.
-  const projectAgents = withContent.find((a) => a.id === 'agents:project')?.content || '';
-  const globalAgents = withContent.find((a) => a.id === 'agents:global')?.content || '';
-  const norm = (line) => line.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!;]+$/, '');
-  const projectLines = projectAgents.split(/\r?\n/).map(norm).filter((l) => l.length > 12 && !l.startsWith('#'));
-  const globalLines = globalAgents.split(/\r?\n/).map(norm).filter((l) => l.length > 12 && !l.startsWith('#'));
-  const dup = projectLines.filter((line) => globalLines.includes(line));
-  if (dup.length) {
-    push('agents-duplicate', 'warn', 'AGENTS.md: одинаковые инструкции в проектном и глобальном файле', dup.slice(0, 10).join('\n'), {
-      artifactId: 'agents:project',
-    });
-  }
-  const conflicts = [];
-  for (const line of projectLines) {
-    const flipped = line
-      .replace(/\bвсегда\b/g, 'никогда')
-      .replace(/\bникогда\b/g, 'всегда')
-      .replace(/\balways\b/g, 'never')
-      .replace(/\bnever\b/g, 'always');
-    if (globalLines.includes(flipped)) conflicts.push(`${line}\n↔ ${flipped}`);
-  }
-  if (conflicts.length) {
-    push('agents-conflict', 'error', 'AGENTS.md: противоречащие инструкции', conflicts.slice(0, 10).join('\n\n'), {
-      artifactId: 'agents:project',
-    });
-  }
-
-  // Плагины: коллизии имён инструментов.
-  if (loadPlugins) {
-    try {
-      const { tools } = await loadPlugins(projectDir);
-      const seen = new Map();
-      for (const tool of tools) {
-        const name = tool.schema?.function?.name;
-        if (!name) continue;
-        if (!seen.has(name)) seen.set(name, []);
-        seen.get(name).push(name);
-      }
-      for (const [name, group] of seen) {
-        if (group.length > 1) push('plugin-conflict', 'error', `Инструмент «${name}» объявлен несколькими плагинами`, `${group.length} объявлений`, {});
-      }
-    } catch {
-      /* плагин мог не загрузиться — это отдельная ошибка */
-    }
-  }
-
-  // Ошибки агента и рантаймов из журнала.
-  const errors = readErrorLog().slice(-100);
-  const grouped = new Map();
-  for (const entry of errors) {
-    const signature = String(entry.message || '').slice(0, 160);
-    if (!signature) continue;
-    if (!grouped.has(signature)) grouped.set(signature, []);
-    grouped.get(signature).push(entry);
-  }
-  for (const [signature, group] of grouped) {
-    if (group.length < 2) continue;
-    push('agent-error', 'error', `Повторяющаяся ошибка агента (${group.length} раз)`, signature, {
-      related: group.slice(-3).map((g) => g.at),
-    });
-  }
-
-  // Битые ссылки задач и ADR.
-  for (const task of data.delivery.tasks || []) {
-    for (const link of task.links?.artifacts || []) {
-      if (!artifacts.some((a) => a.id === link)) {
-        push('broken-link', 'warn', `Задача «${task.title}» ссылается на отсутствующий артефакт`, link, { taskId: task.id });
-      }
-    }
-  }
+  const withContent = artifacts.map((a) => ({ ...a, content: readContentSafe(projectDir, a.id) }));
+  checkArtifactDuplicates(withContent, push);
+  checkSkills(projectDir, push);
+  checkAgents(withContent, push);
+  await checkPlugins(projectDir, loadPlugins, push);
+  checkErrorLog(push);
+  checkBrokenLinks(data, artifacts, push);
 
   const previous = new Map((data.quality.issues || []).map((issue) => [issue.id, issue.status]));
   for (const issue of issues) {

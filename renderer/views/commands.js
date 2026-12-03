@@ -571,8 +571,8 @@ const needChat = (fn) => (args) => (state.sessionId ? fn(args) : toast('Снач
  * Встроенные команды (R4.1: таблица вместо switch). Обработчик вызывается после очистки поля
  * ввода. Команда с проверкой (PRECHECK) сначала проверяет аргументы и не трогает поле при ошибке.
  */
-const SLASH_PRECHECK = { model: slashModel, mode: slashMode };
-const SLASH = {
+export const SLASH_PRECHECK = { model: slashModel, mode: slashMode };
+export const SLASH = {
   help: async () => {
     await loadCommands();
     commandHelp();
@@ -637,8 +637,9 @@ export async function runSlash(text) {
     input.value = '';
     autosize();
   };
-  // Своя команда с именем commit/review сильнее встроенной (ADR 0059).
-  const overridden = ['commit', 'review'].includes(name) && (state.commands || []).some((c) => c.name.toLowerCase() === name && c.source !== 'builtin');
+  // Своя команда сильнее встроенной с флагом overridable (ADR 0059): main тогда не отдаёт встроенную
+  // в списке, а своя в нём есть (R4.2: раньше окно знало только commit и review).
+  const overridden = (state.commands || []).some((c) => c.name.toLowerCase() === name && c.source !== 'builtin');
   if (!overridden && Object.hasOwn(SLASH_PRECHECK, name)) {
     const run = await SLASH_PRECHECK[name](args);
     if (!run) return;
