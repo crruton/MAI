@@ -43,6 +43,28 @@ const untrusted = listCustomCommands(project, data, { includeProject: false });
 check('без доверия — только глобальные', untrusted.find((c) => c.name === 'review')?.source === 'global');
 check('встроенные описаны', BUILTIN_COMMANDS.some((c) => c.name === 'init') && BUILTIN_COMMANDS.some((c) => c.name === 'help'));
 
+// R4.2: одно описание встроенных команд. У каждой — обработчик в окне и группа из списка «/»;
+// у каждого обработчика — описание (иначе команды нет в подсказках и справке).
+const viewSource = fs.readFileSync(new URL('../renderer/views/commands.js', import.meta.url), 'utf8');
+/** Ключи объекта-таблицы `export const NAME = { ... };` (однострочного или многострочного). */
+const tableKeys = (name) => {
+  const start = viewSource.indexOf(`export const ${name} = {`);
+  const body = start < 0 ? '' : viewSource.slice(start, viewSource.indexOf('};', start));
+  // Однострочная таблица: ключи через запятую; многострочная — строки с отступом в два пробела.
+  const keys = body.includes('\n') ? [...body.matchAll(/^ {2}'?([a-z][a-z-]*)'?:/gm)] : [...body.matchAll(/[{,]\s*'?([a-z][a-z-]*)'?:/g)];
+  return keys.map((m) => m[1]);
+};
+const handled = new Set([...tableKeys('SLASH'), ...tableKeys('SLASH_PRECHECK')]);
+const builtinNames = BUILTIN_COMMANDS.map((c) => c.name);
+const noHandler = builtinNames.filter((n) => !handled.has(n));
+const noDescription = [...handled].filter((n) => !builtinNames.includes(n));
+check('у каждой встроенной команды есть обработчик в окне', handled.size > 30 && noHandler.length === 0, noHandler.join(', '));
+check('у каждого обработчика окна есть описание', noDescription.length === 0, noDescription.join(', '));
+const appSource = fs.readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8');
+const groupOrder = JSON.parse((appSource.match(/const SLASH_GROUP_ORDER = (\[[^\]]+\]);/)?.[1] || '[]').replace(/'/g, '"'));
+const noGroup = BUILTIN_COMMANDS.filter((c) => !groupOrder.includes(c.group)).map((c) => c.name);
+check('группа каждой встроенной команды есть в порядке групп окна', groupOrder.length > 0 && noGroup.length === 0, noGroup.join(', '));
+
 console.log('\n[2] Подстановка аргументов');
 check('$1, $2 и $ARGUMENTS', expandTemplate(review.body, 'src/app.js "безопасность и тесты"') === 'Проведи ревью src/app.js с фокусом на безопасность и тесты. Всё: src/app.js "безопасность и тесты"', expandTemplate(review.body, 'src/app.js "безопасность и тесты"'));
 check('без $ARGUMENTS аргументы дописываются', expandTemplate('Собери сводку', 'за неделю') === 'Собери сводку\n\nза неделю');

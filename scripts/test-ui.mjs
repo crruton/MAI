@@ -13,6 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { titleBarOptions } from '../electron/lib/window.js';
 import { loadBoards } from '../electron/lib/boards.js';
+import { BUILTIN_COMMANDS } from '../electron/lib/commands.js';
+
+const GROUP_OF = Object.fromEntries(BUILTIN_COMMANDS.map((c) => [c.name, c.group]));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -66,10 +69,10 @@ const approvals = [];
 // Слэш-команды и @файл (раздел [19]).
 const expandCalls = [];
 ipcMain.handle('commands:list', () => [
-  { name: 'help', description: 'Список команд', source: 'builtin' },
-  { name: 'clear', description: 'Новый чат', source: 'builtin' },
-  { name: 'mode', description: 'Режим', argumentHint: '<режим>', source: 'builtin' },
-  { name: 'init', description: 'AGENTS.md', source: 'builtin' },
+  { name: 'help', description: 'Список команд', source: 'builtin', group: GROUP_OF.help },
+  { name: 'clear', description: 'Новый чат', source: 'builtin', group: GROUP_OF.clear },
+  { name: 'mode', description: 'Режим', argumentHint: '<режим>', source: 'builtin', group: GROUP_OF.mode },
+  { name: 'init', description: 'AGENTS.md', source: 'builtin', group: GROUP_OF.init },
   { name: 'review', description: 'Ревью изменений', argumentHint: '<путь>', source: 'project' },
   { name: 'handoff', description: 'навык передачи', argumentHint: '<задача>', source: 'skill' },
   { name: 'mcp__db__review', description: 'Ревью кода', argumentHint: '<file> [focus]', source: 'mcp' },

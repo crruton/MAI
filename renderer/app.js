@@ -1715,19 +1715,11 @@ export function openCost() {
 
 const suggest = { kind: '', items: [], index: 0, token: null, timer: null };
 
-/** Группы команд «/» (N9, ADR 0105). Свои команды проекта и пакетов — отдельно. */
-const SLASH_GROUPS = {
-  'Чат': ['compact', 'context', 'cost', 'clear', 'rename', 'fork', 'rewind', 'resume', 'export', 'import', 'help'],
-  'Модель и режим': ['model', 'mode'],
-  'Git': ['commit', 'review', 'security-review', 'pr', 'ship', 'mr', 'fix-ci', 'worktree', 'signoff'],
-  'Проект': ['init', 'memory', 'agents', 'hooks', 'permissions', 'trash', 'projects', 'onboarding'],
-  'Подключения': ['connectors', 'packages', 'schedule'],
-  'Обслуживание': ['updates', 'cleanup', 'privacy'],
-};
-const SLASH_GROUP_ORDER = [...Object.keys(SLASH_GROUPS), 'Свои команды', 'Другое'];
+/** Порядок групп команд «/» (N9, ADR 0105). Группа встроенной команды — в её описании (BUILTIN_COMMANDS, R4.2). */
+const SLASH_GROUP_ORDER = ['Чат', 'Модель и режим', 'Git', 'Проект', 'Подключения', 'Обслуживание', 'Свои команды', 'Другое'];
 function slashGroup(item) {
   if (item.source && item.source !== 'builtin') return 'Свои команды';
-  return Object.keys(SLASH_GROUPS).find((g) => SLASH_GROUPS[g].includes(item.name)) || 'Другое';
+  return item.group || 'Другое';
 }
 
 function closeSuggest() {
