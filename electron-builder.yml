@@ -51,7 +51,7 @@ portable:
   artifactName: ${productName}-${version}-portable.${ext}
 
 linux:
-  icon: assets/icon.png
+  icon: assets/icon-512.png
   category: Development
   target:
     - AppImage
@@ -59,7 +59,8 @@ linux:
   artifactName: ${productName}-${version}-${arch}.${ext}
 
 mac:
-  icon: assets/icon.png
+  # macOS требует иконку не меньше 512×512.
+  icon: assets/icon-512.png
   category: public.app-category.developer-tools
   target:
     - dmg
