@@ -3,7 +3,8 @@
  * Docker-песочницы. Перенесено из renderer/app.js без изменения поведения.
  */
 import { renderMarkdown } from '../markdown.js';
-import { $, api, el, field, loadModels, openConnectors, openModal, renderRuntimes, state, toast } from '../app.js';
+import { $, api, el, field, loadModels, openModal, renderRuntimes, state, toast } from '../app.js';
+import { openConnectors } from './workspace.js';
 
 /* ---------- провайдеры ---------- */
 
