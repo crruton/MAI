@@ -48,13 +48,103 @@ function idleGuard(signal, ms, onIdle) {
   return { signal: local.signal, touch, stop, timedOut: () => timedOut };
 }
 
+const emptyTurn = () => ({ content: '', reasoning: '', calls: [], usage: null });
+
+/** Ход модели (agent-turn.js): частичный результат попадает в s.turn и при ошибке посреди потока. */
+async function runTurn(s, requestMessages) {
+  const { route } = s;
+  const out = { ...s.turn, useResponses: route.useResponses };
+  try {
+    await modelTurn({ client: route.client, model: route.model, caps: route.caps, textTools: route.textTools, gateway: s.gateway, requestMessages, tools: s.tools, settings: s.settings, effort: s.effort, guard: s.guard, signal: s.signal, emit: s.emit, out });
+  } finally {
+    const { useResponses, ...turn } = out;
+    s.turn = turn;
+    route.useResponses = useResponses;
+  }
+}
+
+/** Текстовый протокол (CC13.4): вызовы — из блоков <tool_call> в ответе. */
+function takeTextCalls(s) {
+  const { turn } = s;
+  if (!s.route.textTools || turn.calls.length || !turn.content.includes('<tool_call>')) return;
+  const parsed = parseTextToolCalls(turn.content);
+  turn.content = parsed.text;
+  turn.calls = parsed.calls;
+  if (parsed.errors.length) s.emit({ type: 'notice', level: 'warn', text: `Не разобран вызов инструмента: ${parsed.errors[0]}` });
+}
+
+/** Одна попытка шага; отказ шлюза от инструментов или картинок — тот же шаг в другом режиме. */
+async function attempt(s) {
+  const { route, signal, emit } = s;
+  try {
+    await runTurn(s, s.buildRequest(route.useImages));
+    takeTextCalls(s);
+  } catch (err) {
+    // Шлюз отверг инструменты (CC13.4): дальше — текстовый протокол, этот же шаг заново.
+    if (!signal.aborted && !route.textTools && s.textToolsAllowed && isToolsUnsupported(err)) {
+      route.caps = { ...route.caps, tools: false };
+      route.textTools = true;
+      s.gateway.toolsNoticeShown = true;
+      s.turn = emptyTurn();
+      emit({ type: 'notice', level: 'warn', text: `${route.model} не поддерживает вызов инструментов — перехожу на текстовый протокол` });
+      return attempt(s);
+    }
+    // Шлюз не принял изображение — повторяем шаг без картинок, один раз на прогон.
+    if (signal.aborted || !route.useImages || !isImageRejected(err)) throw err;
+    route.useImages = false;
+    s.turn = emptyTurn();
+    emit({ type: 'notice', text: `${route.model} не принял изображение — продолжаю без картинок (путь к файлу и OCR в тексте запроса).` });
+    await runTurn(s, s.buildRequest(false));
+    takeTextCalls(s);
+  }
+}
+
+/**
+ * Что делать после ошибки попытки: 'retry' — пауза и повтор (CC13.3), 'fallback' — запасная
+ * модель (CC13.2), null — пробросить ошибку. Повторяем, только если модель ещё ничего не
+ * показала: иначе текст в ленте задвоится.
+ */
+async function recover(s, err, retry) {
+  const { route, emit, fallback, fallbackUse } = s;
+  if (s.signal.aborted || s.guard.timedOut()) return null;
+  const clean = !s.turn.content && !s.turn.reasoning && !s.turn.calls.length;
+  if (!clean) return null;
+  if (isTransient(err) && retry < RETRY_DELAYS.length) {
+    const wait = retryDelay(err, retry);
+    emit({ type: 'notice', level: 'warn', text: `${route.model}: ${describeError(err)} — повтор через ${Math.round(wait / 1000)} с (${retry + 1} из ${RETRY_DELAYS.length})` });
+    await sleep(wait, s.signal);
+    s.turn = emptyTurn();
+    return 'retry';
+  }
+  if (fallback?.provider && !fallbackUse.active && needsFallback(err)) {
+    fallbackUse.active = true;
+    const failed = route.model;
+    route.use(fallback.provider, fallback.model);
+    s.turn = emptyTurn();
+    emit({ type: 'notice', level: 'warn', text: `${failed} недоступна (${describeError(err)}) — дальше отвечает запасная модель ${fallback.label || route.model}` });
+    emit({ type: 'model:fallback', from: failed, to: fallback.label || route.model });
+    return 'fallback';
+  }
+  return null;
+}
+
+/** Повторы при временных сбоях и запасная модель (ADR 0057); s.retries — число повторов. */
+async function attemptWithRecovery(s) {
+  for (let retry = 0; ; retry += 1) {
+    try {
+      await attempt(s);
+      return;
+    } catch (err) {
+      const next = await recover(s, err, retry);
+      if (!next) throw err;
+      if (next === 'retry') s.retries += 1;
+      else retry = -1;
+    }
+  }
+}
+
 /** @returns {Promise<{ content: string, reasoning: string, calls: object[], usage: object|null }>} */
 export async function runStep({ route, gateway, settings, signal, emit, tools, effort, buildRequest, textToolsAllowed, fallback, fallbackUse, tracer, runSpan, iteration }) {
-  let content = '';
-  let reasoning = '';
-  let validCalls = [];
-  let turnUsage = null;
-
   // Сторож простоя на один ход: тишина в стриме дольше idleMs
   // означает зависший шлюз, а не долгую работу модели.
   const idleMs = Number(settings.idleTimeoutMs) > 0 ? Number(settings.idleTimeoutMs) : IDLE_TIMEOUT_MS;
@@ -64,101 +154,26 @@ export async function runStep({ route, gateway, settings, signal, emit, tools, e
       text: `Модель молчит дольше ${seconds(idleMs)} — ход прерван. Повторите запрос.`,
     });
   });
+  const s = { route, gateway, settings, signal, emit, tools, effort, buildRequest, textToolsAllowed, fallback, fallbackUse, guard, turn: emptyTurn() };
 
-  // Ход модели (agent-turn.js): частичный результат виден и при ошибке посреди потока.
-  const runTurn = async (requestMessages) => {
-    const out = { content, reasoning, calls: validCalls, usage: turnUsage, useResponses: route.useResponses };
-    try {
-      await modelTurn({ client: route.client, model: route.model, caps: route.caps, textTools: route.textTools, gateway, requestMessages, tools, settings, effort, guard, signal, emit, out });
-    } finally {
-      ({ content, reasoning, calls: validCalls, usage: turnUsage, useResponses: route.useResponses } = out);
-    }
-  };
-
-  const resetTurn = () => {
-    content = '';
-    reasoning = '';
-    validCalls = [];
-    turnUsage = null;
-  };
-  // Текстовый протокол (CC13.4): вызовы — из блоков <tool_call> в ответе.
-  const takeTextCalls = () => {
-    if (!route.textTools || validCalls.length || !content.includes('<tool_call>')) return;
-    const parsed = parseTextToolCalls(content);
-    content = parsed.text;
-    validCalls = parsed.calls;
-    if (parsed.errors.length) emit({ type: 'notice', level: 'warn', text: `Не разобран вызов инструмента: ${parsed.errors[0]}` });
-  };
-  const attempt = async () => {
-    try {
-      await runTurn(buildRequest(route.useImages));
-      takeTextCalls();
-    } catch (err) {
-      // Шлюз отверг инструменты (CC13.4): дальше — текстовый протокол, этот же шаг заново.
-      if (!signal.aborted && !route.textTools && textToolsAllowed && isToolsUnsupported(err)) {
-        route.caps = { ...route.caps, tools: false };
-        route.textTools = true;
-        gateway.toolsNoticeShown = true;
-        resetTurn();
-        emit({ type: 'notice', level: 'warn', text: `${route.model} не поддерживает вызов инструментов — перехожу на текстовый протокол` });
-        return attempt();
-      }
-      // Шлюз не принял изображение — повторяем шаг без картинок, один раз на прогон.
-      if (signal.aborted || !route.useImages || !isImageRejected(err)) throw err;
-      route.useImages = false;
-      resetTurn();
-      emit({ type: 'notice', text: `${route.model} не принял изображение — продолжаю без картинок (путь к файлу и OCR в тексте запроса).` });
-      await runTurn(buildRequest(false));
-      takeTextCalls();
-    }
-  };
   // Спан шага (F22): запрос к модели с повторами.
   const stepSpan = tracer.start('agent.step', { 'agent.model': route.model, 'agent.iteration': iteration + 1 }, runSpan);
-  let retries = 0;
+  s.retries = 0;
   try {
-    // Повторы при временных сбоях (CC13.3) и запасная модель (CC13.2), ADR 0057.
-    for (let retry = 0; ; retry += 1) {
-      try {
-        await attempt();
-        break;
-      } catch (err) {
-        if (signal.aborted || guard.timedOut()) throw err;
-        // Повторяем, только если модель ещё ничего не показала: иначе текст в ленте задвоится.
-        const clean = !content && !reasoning && !validCalls.length;
-        if (clean && isTransient(err) && retry < RETRY_DELAYS.length) {
-          const wait = retryDelay(err, retry);
-          emit({ type: 'notice', level: 'warn', text: `${route.model}: ${describeError(err)} — повтор через ${Math.round(wait / 1000)} с (${retry + 1} из ${RETRY_DELAYS.length})` });
-          await sleep(wait, signal);
-          resetTurn();
-          retries += 1;
-          continue;
-        }
-        if (clean && fallback?.provider && !fallbackUse.active && needsFallback(err)) {
-          fallbackUse.active = true;
-          const failed = route.model;
-          route.use(fallback.provider, fallback.model);
-          resetTurn();
-          retry = -1;
-          emit({ type: 'notice', level: 'warn', text: `${failed} недоступна (${describeError(err)}) — дальше отвечает запасная модель ${fallback.label || route.model}` });
-          emit({ type: 'model:fallback', from: failed, to: fallback.label || route.model });
-          continue;
-        }
-        throw err;
-      }
-    }
+    await attemptWithRecovery(s);
     // Сторож оборвал поток: пустой ответ — не успех, а простой шлюза.
     if (guard.timedOut() && !signal.aborted) throw new Error('Модель не отвечала');
     stepSpan.end({
       'agent.model': route.model,
       'agent.transport': route.useResponses ? 'responses' : 'chat',
-      'agent.retries': retries,
+      'agent.retries': s.retries,
       'agent.fallback': fallbackUse.active,
-      'agent.tool_calls': validCalls.length,
-      'gen_ai.usage.input_tokens': turnUsage?.input ?? turnUsage?.prompt_tokens,
-      'gen_ai.usage.output_tokens': turnUsage?.output ?? turnUsage?.completion_tokens,
+      'agent.tool_calls': s.turn.calls.length,
+      'gen_ai.usage.input_tokens': s.turn.usage?.input ?? s.turn.usage?.prompt_tokens,
+      'gen_ai.usage.output_tokens': s.turn.usage?.output ?? s.turn.usage?.completion_tokens,
     });
   } catch (err) {
-    stepSpan.end({ 'agent.model': route.model, 'agent.retries': retries }, signal.aborted ? 'остановлено' : err?.message || String(err));
+    stepSpan.end({ 'agent.model': route.model, 'agent.retries': s.retries }, signal.aborted ? 'остановлено' : err?.message || String(err));
     // Простой превращаем в понятную ошибку: иначе пользователь видит
     // «Request was aborted» и не понимает, что делать.
     if (guard.timedOut() && !signal.aborted) {
@@ -171,5 +186,6 @@ export async function runStep({ route, gateway, settings, signal, emit, tools, e
     guard.stop();
   }
 
-  return { content, reasoning, calls: validCalls, usage: turnUsage };
+  const { content, reasoning, calls, usage } = s.turn;
+  return { content, reasoning, calls, usage };
 }
