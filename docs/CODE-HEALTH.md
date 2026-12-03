@@ -172,5 +172,21 @@ repowise считает, что тесты достают 9 из 343 файло�
 | 03.12.2026 | R2.2, R5.2: `chat:start`, `runCli`, рантаймы, валидаторы, ещё 11 функций; сквозные проверки чата и рантаймов в `test:app` | 6.59 | 4.99 | 55 | 20 | 70% |
 | 03.12.2026 | R4.3 и остаток CCN > 30: `board.js` по вкладкам, `init`, экраны коннекторов и MCP, сервер MAV, `runStep`, субагенты, Authentik, экспорт Markdown, ноутбуки | 6.89 | 5.17 | 56 | 9 | 70% |
 
+### Блокировки main-процесса (R5.3)
+
+`npm run bench:main-io` — сколько main-процесс (а с ним окно) стоит на типовом действии. Данные
+во временной папке, репозитории локальные. 03.12.2026, Intel Core Ultra 5 125U, Windows 11, Node 24.19.
+
+| Действие | До, мс | После, мс |
+|---|---|---|
+| `refreshProfile` (git clone профиля, 3 000 файлов) | 2 635 | 23 |
+| `createWorktree` (копия субагента, 3 000 файлов) | 1 202 | 19 |
+| `removeWorktree` | 441 | 20 |
+| `worktreeChanges` | 437 | 18 |
+| `moveToTrash` (папка, 2 000 файлов) | 261 | 14 |
+| `spillOutput` (вывод 5 МБ) | 118 | 9 |
+| `repoRoot` | 93 | 17 |
+| `trustState`, `listTrust` (200 папок), `inspectProject`, `listTrash` | ≤ 9 | ≤ 9 |
+
 **Как перепроверить:** `repowise update` после слияния, затем `repowise health --format md` и
 `repowise dead-code`; индекс лежит в `.repowise/` (вне git).

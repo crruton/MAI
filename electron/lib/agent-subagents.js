@@ -19,12 +19,12 @@ function parentTurnOf(history) {
   return -1;
 }
 
-/** Изоляция (CC8.5): только в git-репозитории с коммитами. @returns {{ worktree } | { error }} */
-function isolatedCopy(projectDir, settings) {
-  const repo = repoRoot(projectDir);
+/** Изоляция (CC8.5): только в git-репозитории с коммитами. @returns {Promise<{ worktree } | { error }>} */
+async function isolatedCopy(projectDir, settings) {
+  const repo = await repoRoot(projectDir);
   if (!repo) return { error: 'Ошибка: изоляция worktree недоступна — папка проекта не git-репозиторий с коммитами. Запусти без isolation или сначала сделай коммит.' };
   try {
-    return { worktree: createWorktree({ repo, baseDir: settings.worktreeDir || path.join(os.tmpdir(), 'mai-worktrees') }) };
+    return { worktree: await createWorktree({ repo, baseDir: settings.worktreeDir || path.join(os.tmpdir(), 'mai-worktrees') }) };
   } catch (err) {
     return { error: `Ошибка: не удалось создать рабочую копию: ${err.message}` };
   }
@@ -100,10 +100,10 @@ function agentResultTool(background) {
 }
 
 /** Фон (CC8.6): только без вопросов о правках в проекте — чтение или своя копия. execute — сам прогон. */
-function startInBackground(run, { def, args, ctx, worktree, readOnly }, execute) {
+async function startInBackground(run, { def, args, ctx, worktree, readOnly }, execute) {
   const { background } = run;
   if (!background) {
-    if (worktree) removeWorktree(worktree);
+    if (worktree) await removeWorktree(worktree);
     return 'Ошибка: фоновые субагенты здесь недоступны (нет окна, куда прислать итог).';
   }
   if (!readOnly && !worktree) return 'Ошибка: в фоне можно запускать только субагентов для чтения или с isolation: "worktree".';
@@ -158,11 +158,11 @@ function subagentOptions(run, { def, args, ctx, worktree, runSignal, emit }) {
 }
 
 /** Наложить изменения рабочей копии: сначала в чекпоинт хода (откат вернёт и их, CC6.1). */
-function applyWorktree(run, worktree, changes) {
+async function applyWorktree(run, worktree, changes) {
   const parentTurn = parentTurnOf(run.history());
   for (const f of changes.files) run.checkpoint?.record?.(path.join(worktree.repo, f.path), parentTurn);
-  applyChanges(worktree, changes);
-  removeWorktree(worktree);
+  await applyChanges(worktree, changes);
+  await removeWorktree(worktree);
   for (const f of changes.files) run.touched.add(path.relative(realPath(run.projectDir), path.join(worktree.repo, f.path)) || f.path);
 }
 
@@ -170,25 +170,25 @@ function applyWorktree(run, worktree, changes) {
 async function mergeWorktree(run, def, worktree) {
   let changes;
   try {
-    changes = worktreeChanges(worktree);
+    changes = await worktreeChanges(worktree);
   } catch (err) {
-    removeWorktree(worktree, { keepBranch: true });
+    await removeWorktree(worktree, { keepBranch: true });
     return `[Изменения не слиты: ${err.message}]`;
   }
   if (!changes.files.length) {
-    removeWorktree(worktree);
+    await removeWorktree(worktree);
     return '[Рабочая копия: изменений нет]';
   }
   const answer = await approveMerge({ approve: run.approve, def, changes, permissionMode: run.permissionMode });
   if (!answer.allow) {
-    removeWorktree(worktree, { keepBranch: true });
+    await removeWorktree(worktree, { keepBranch: true });
     return `[Изменения не слиты — остались в ветке ${worktree.branch}:\n${changes.stat}]`;
   }
   try {
-    applyWorktree(run, worktree, changes);
+    await applyWorktree(run, worktree, changes);
     return `[Изменения слиты в проект:\n${changes.stat}]`;
   } catch (err) {
-    removeWorktree(worktree, { keepBranch: true });
+    await removeWorktree(worktree, { keepBranch: true });
     return `[Изменения не слиты: ${err.message}. Они в ветке ${worktree.branch}]`;
   }
 }
@@ -219,7 +219,7 @@ export function createSubagentTools(run) {
     const readOnly = isReadOnlyDef(def);
     // Изоляция (CC8.5): только для пишущих субагентов.
     const isolate = !readOnly && (args.isolation === 'worktree' || def.isolation === 'worktree');
-    const copy = isolate ? isolatedCopy(projectDir, settings) : { worktree: null };
+    const copy = isolate ? await isolatedCopy(projectDir, settings) : { worktree: null };
     if (copy.error) return copy.error;
     if (args.background === true) return startInBackground(run, { def, args, ctx, worktree: copy.worktree, readOnly }, executeSubagent);
     return executeSubagent(def, args, ctx, copy.worktree, signal);

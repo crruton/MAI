@@ -10,46 +10,47 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { removeTree } from './remove-tree.js';
+import { removeTree, removeTreeAsync } from './remove-tree.js';
 
 const TRASH_DAYS = 30;
 const ID_RE = /^[0-9]{13}-[0-9a-f]{8}$/;
 
-function sizeOf(target) {
-  const stat = fs.lstatSync(target);
+/** Размер и число файлов; обход — без блокировки main-процесса (R5.3). */
+async function sizeOf(target) {
+  const stat = await fs.promises.lstat(target);
   if (!stat.isDirectory()) return { bytes: stat.size, files: 1 };
   let bytes = 0;
   let files = 0;
-  for (const entry of fs.readdirSync(target)) {
-    const inner = sizeOf(path.join(target, entry));
+  for (const entry of await fs.promises.readdir(target)) {
+    const inner = await sizeOf(path.join(target, entry));
     bytes += inner.bytes;
     files += inner.files;
   }
   return { bytes, files };
 }
 
-/** Переносит в корзину. rename, а между дисками — копия и удаление. */
-export function moveToTrash(target, trashDir, { projectDir = '' } = {}) {
+/** Переносит в корзину. rename, а между дисками — копия и удаление. Асинхронно: папка на тысячи файлов не держит окно. */
+export async function moveToTrash(target, trashDir, { projectDir = '' } = {}) {
   const source = path.resolve(target);
   if (!fs.existsSync(source)) throw new Error(`Не найдено: ${source}`);
-  const { bytes, files } = sizeOf(source);
+  const { bytes, files } = await sizeOf(source);
   const id = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const dir = path.join(trashDir, id);
-  fs.mkdirSync(dir, { recursive: true });
+  await fs.promises.mkdir(dir, { recursive: true });
   const stored = path.join(dir, path.basename(source));
   try {
-    fs.renameSync(source, stored);
+    await fs.promises.rename(source, stored);
   } catch (err) {
     if (err.code !== 'EXDEV') {
-      removeTree(dir);
+      await removeTreeAsync(dir);
       throw err;
     }
-    fs.cpSync(source, stored, { recursive: true });
-    removeTree(source);
+    await fs.promises.cp(source, stored, { recursive: true });
+    await removeTreeAsync(source);
   }
   // order — для порядка удалений в одну миллисекунду.
-  const meta = { id, original: source, name: path.basename(source), projectDir, deletedAt: new Date().toISOString(), order: Number(process.hrtime.bigint() % 1_000_000_000_000n), bytes, files, dir: fs.statSync(stored).isDirectory() };
-  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
+  const meta = { id, original: source, name: path.basename(source), projectDir, deletedAt: new Date().toISOString(), order: Number(process.hrtime.bigint() % 1_000_000_000_000n), bytes, files, dir: (await fs.promises.stat(stored)).isDirectory() };
+  await fs.promises.writeFile(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
   purgeTrash(trashDir);
   return meta;
 }

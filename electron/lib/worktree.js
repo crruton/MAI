@@ -8,22 +8,66 @@
  * worktree удаляется, ветка остаётся для ручного разбора.
  *
  * Важно: worktree стартует от HEAD — незакоммиченных правок проекта в нём нет.
- * Модуль не зависит от Electron.
+ * Все функции с git асинхронные (R5.3): копия на 3 000 файлов — секунда работы git, и синхронный
+ * вызов держал бы main-процесс, а с ним и окно. Модуль не зависит от Electron.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { removeTree } from './remove-tree.js';
+import { spawn } from 'node:child_process';
+import { removeTreeAsync } from './remove-tree.js';
 
 const MAX_PATCH = 2 * 1024 * 1024;
+const MAX_BUFFER = 64 * 1024 * 1024;
+const TIMEOUT_MS = 120_000;
 
-function git(cwd, args, { input, allowFail = false } = {}) {
-  const res = spawnSync('git', args, { cwd, encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 120_000 });
-  if (res.error) throw new Error(`git ${args[0]}: ${res.error.message}`);
-  if (res.status !== 0 && !allowFail) throw new Error(`git ${args.join(' ')}: ${(res.stderr || res.stdout || '').trim().slice(0, 400)}`);
-  return res;
+/**
+ * git без блокировки: { status, stdout, stderr }. `raw` — stdout буфером (содержимое файлов).
+ * Ошибка запуска (нет git) — исключение; ненулевой код — исключение, если не `allowFail`.
+ */
+function git(cwd, args, { input, allowFail = false, raw = false } = {}) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn('git', args, { cwd, windowsHide: true });
+    } catch (err) {
+      reject(new Error(`git ${args[0]}: ${err.message}`));
+      return;
+    }
+    const out = [];
+    const errOut = [];
+    let size = 0;
+    let failed = null;
+    const timer = setTimeout(() => {
+      failed = new Error(`git ${args[0]}: нет ответа за ${TIMEOUT_MS / 1000} с`);
+      child.kill();
+    }, TIMEOUT_MS);
+    child.stdout.on('data', (d) => {
+      size += d.length;
+      if (size > MAX_BUFFER) {
+        failed = new Error(`git ${args[0]}: вывод больше ${MAX_BUFFER} байт`);
+        child.kill();
+        return;
+      }
+      out.push(d);
+    });
+    child.stderr.on('data', (d) => errOut.push(d));
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(new Error(`git ${args[0]}: ${err.message}`));
+    });
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      if (failed) return reject(failed);
+      const stdoutBuf = Buffer.concat(out);
+      const res = { status, stdout: raw ? stdoutBuf : stdoutBuf.toString('utf8'), stderr: Buffer.concat(errOut).toString('utf8') };
+      if (status !== 0 && !allowFail) reject(new Error(`git ${args.join(' ')}: ${(res.stderr || String(res.stdout)).trim().slice(0, 400)}`));
+      else resolve(res);
+    });
+    if (input !== undefined) child.stdin.end(input);
+    else child.stdin.end();
+  });
 }
 
 /** Настоящий путь без коротких имён и ссылок. */
@@ -36,11 +80,11 @@ export function realPath(p) {
 }
 
 /** Корень git-репозитория папки или '' (не репозиторий, нет git, нет коммитов). */
-export function repoRoot(dir) {
+export async function repoRoot(dir) {
   try {
-    const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true });
+    const top = await git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true });
     if (top.status !== 0) return '';
-    const head = git(dir, ['rev-parse', '--verify', 'HEAD'], { allowFail: true });
+    const head = await git(dir, ['rev-parse', '--verify', 'HEAD'], { allowFail: true });
     // Полный путь: на Windows временная папка бывает в коротком виде (RUNNER~1), а git отдаёт длинный.
     return head.status === 0 ? realPath(top.stdout.trim()) : '';
   } catch {
@@ -50,101 +94,104 @@ export function repoRoot(dir) {
 
 /**
  * Новая рабочая копия: `<baseDir>/<id>` на ветке `mai/agent-<id>` от HEAD.
- * @returns {{ id, dir, branch, repo, base }}
+ * @returns {Promise<{ id, dir, branch, repo, base }>}
  */
-export function createWorktree({ repo, baseDir, id = crypto.randomBytes(4).toString('hex'), branchPrefix = 'mai/agent-' }) {
+export async function createWorktree({ repo, baseDir, id = crypto.randomBytes(4).toString('hex'), branchPrefix = 'mai/agent-' }) {
   if (!/^[a-z0-9-]{1,40}$/.test(id)) throw new Error('Неверный id рабочей копии');
   const dir = path.join(baseDir, id);
   if (fs.existsSync(dir)) throw new Error(`Рабочая копия «${id}» уже есть`);
   const branch = `${branchPrefix}${id}`;
-  fs.mkdirSync(baseDir, { recursive: true });
-  const base = git(repo, ['rev-parse', 'HEAD']).stdout.trim();
-  git(repo, ['worktree', 'add', '-b', branch, dir, base]);
+  await fs.promises.mkdir(baseDir, { recursive: true });
+  const base = (await git(repo, ['rev-parse', 'HEAD'])).stdout.trim();
+  await git(repo, ['worktree', 'add', '-b', branch, dir, base]);
   return { id, dir, branch, repo, base };
 }
 
 /** Что изменил субагент относительно базы: файлы, статистика и патч (с новыми файлами). */
-export function worktreeChanges(wt) {
-  git(wt.dir, ['add', '-A']);
-  const names = git(wt.dir, ['diff', '--cached', '--no-renames', '--name-status', wt.base]).stdout.trim();
+export async function worktreeChanges(wt) {
+  await git(wt.dir, ['add', '-A']);
+  const names = (await git(wt.dir, ['diff', '--cached', '--no-renames', '--name-status', wt.base])).stdout.trim();
   const files = names
     ? names.split('\n').map((line) => {
         const [status, ...rest] = line.split('\t');
         return { status: status[0], path: rest[rest.length - 1] };
       })
     : [];
-  const stat = files.length ? git(wt.dir, ['diff', '--cached', '--no-renames', '--stat', wt.base]).stdout.trim() : '';
-  const patch = files.length ? git(wt.dir, ['diff', '--cached', '--binary', wt.base]).stdout : '';
+  const stat = files.length ? (await git(wt.dir, ['diff', '--cached', '--no-renames', '--stat', wt.base])).stdout.trim() : '';
+  const patch = files.length ? (await git(wt.dir, ['diff', '--cached', '--binary', wt.base])).stdout : '';
   if (patch.length > MAX_PATCH) throw new Error(`Изменения субагента слишком большие (${patch.length} байт) — разберите ветку ${wt.branch} вручную`);
   return { files, stat, patch };
 }
 
 /** Содержимое файла в коммите или null, если его там нет. */
-function showAt(repo, rev, file) {
-  const res = spawnSync('git', ['show', `${rev}:${file}`], { cwd: repo, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+async function showAt(repo, rev, file) {
+  const res = await git(repo, ['show', `${rev}:${file}`], { allowFail: true, raw: true });
   return res.status === 0 ? res.stdout : null;
 }
 
-function readOrNull(file) {
+async function readOrNull(file) {
   try {
-    return fs.readFileSync(file);
+    return await fs.promises.readFile(file);
   } catch {
     return null;
   }
 }
 
 /** Трёхстороннее слияние текста через `git merge-file`; null — конфликт. */
-function mergeText(base, ours, theirs) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-merge-'));
+async function mergeText(base, ours, theirs) {
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mai-merge-'));
   try {
     const [o, b, t] = ['ours', 'base', 'theirs'].map((n) => path.join(tmp, n));
-    fs.writeFileSync(o, ours);
-    fs.writeFileSync(b, base);
-    fs.writeFileSync(t, theirs);
-    const res = spawnSync('git', ['merge-file', '-p', o, b, t], { maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+    await Promise.all([fs.promises.writeFile(o, ours), fs.promises.writeFile(b, base), fs.promises.writeFile(t, theirs)]);
+    const res = await git(tmp, ['merge-file', '-p', o, b, t], { allowFail: true, raw: true });
     return res.status === 0 ? res.stdout : null;
   } finally {
-    removeTree(tmp);
+    await removeTreeAsync(tmp);
   }
 }
 
 const isBinary = (buf) => buf && buf.subarray(0, 8000).includes(0);
+
+/** Шаг слияния одного файла: { step } или { conflict }; null — делать нечего. */
+async function planFile(wt, f) {
+  const target = path.join(wt.repo, f.path);
+  const base = await showAt(wt.repo, wt.base, f.path);
+  const ours = await readOrNull(target);
+  const theirs = f.status === 'D' ? null : await readOrNull(path.join(wt.dir, f.path));
+  if (f.status === 'D') {
+    if (ours === null) return null;
+    if (base && ours.equals(base)) return { step: { target, remove: true } };
+    return { conflict: `${f.path}: вы изменили файл, а субагент его удалил` };
+  }
+  if (base === null || ours === null || ours.equals(base)) {
+    // Новый у субагента или нетронутый у пользователя — просто взять версию субагента.
+    if (base === null && ours !== null && !ours.equals(theirs)) return { conflict: `${f.path}: файл есть и у вас, и у субагента` };
+    return { step: { target, data: theirs } };
+  }
+  if (isBinary(ours) || isBinary(theirs) || isBinary(base)) return { conflict: `${f.path}: двоичный файл изменён и вами, и субагентом` };
+  const merged = await mergeText(base, ours, theirs);
+  return merged === null ? { conflict: `${f.path}: правки пересекаются с вашими` } : { step: { target, data: merged } };
+}
 
 /**
  * Наложить изменения на рабочую папку проекта — по файлу, трёхсторонне
  * относительно базы копии: незакоммиченные правки пользователя сохраняются.
  * Сначала проверяются все файлы; конфликт хоть в одном — ошибка, проект не меняется.
  */
-export function applyChanges(wt, changes) {
+export async function applyChanges(wt, changes) {
   const plan = [];
   const conflicts = [];
   for (const f of changes.files) {
-    const target = path.join(wt.repo, f.path);
-    const base = showAt(wt.repo, wt.base, f.path);
-    const ours = readOrNull(target);
-    const theirs = f.status === 'D' ? null : readOrNull(path.join(wt.dir, f.path));
-    if (f.status === 'D') {
-      if (ours === null) continue;
-      if (base && ours.equals(base)) plan.push({ target, remove: true });
-      else conflicts.push(`${f.path}: вы изменили файл, а субагент его удалил`);
-    } else if (base === null || ours === null || ours.equals(base)) {
-      // Новый у субагента или нетронутый у пользователя — просто взять версию субагента.
-      if (base === null && ours !== null && !ours.equals(theirs)) conflicts.push(`${f.path}: файл есть и у вас, и у субагента`);
-      else plan.push({ target, data: theirs });
-    } else if (isBinary(ours) || isBinary(theirs) || isBinary(base)) {
-      conflicts.push(`${f.path}: двоичный файл изменён и вами, и субагентом`);
-    } else {
-      const merged = mergeText(base, ours, theirs);
-      if (merged === null) conflicts.push(`${f.path}: правки пересекаются с вашими`);
-      else plan.push({ target, data: merged });
-    }
+    const r = await planFile(wt, f);
+    if (r?.step) plan.push(r.step);
+    if (r?.conflict) conflicts.push(r.conflict);
   }
   if (conflicts.length) throw new Error(`Изменения не накладываются на текущие файлы: ${conflicts.join('; ')}`);
   for (const step of plan) {
-    if (step.remove) fs.rmSync(step.target, { force: true });
+    if (step.remove) await fs.promises.rm(step.target, { force: true });
     else {
-      fs.mkdirSync(path.dirname(step.target), { recursive: true });
-      fs.writeFileSync(step.target, step.data);
+      await fs.promises.mkdir(path.dirname(step.target), { recursive: true });
+      await fs.promises.writeFile(step.target, step.data);
     }
   }
   return { applied: plan.length };
@@ -154,23 +201,23 @@ export function applyChanges(wt, changes) {
  * Убрать рабочую копию. `keepBranch` — сначала закоммитить изменения в ветку,
  * чтобы их можно было разобрать вручную; иначе ветка удаляется.
  */
-export function removeWorktree(wt, { keepBranch = false } = {}) {
+export async function removeWorktree(wt, { keepBranch = false } = {}) {
   if (keepBranch) {
-    git(wt.dir, ['add', '-A'], { allowFail: true });
-    git(wt.dir, ['-c', 'user.name=MAI Code', '-c', 'user.email=mai@localhost', 'commit', '-q', '--no-verify', '-m', 'Изменения субагента (не слиты)'], { allowFail: true });
+    await git(wt.dir, ['add', '-A'], { allowFail: true });
+    await git(wt.dir, ['-c', 'user.name=MAI Code', '-c', 'user.email=mai@localhost', 'commit', '-q', '--no-verify', '-m', 'Изменения субагента (не слиты)'], { allowFail: true });
   }
-  git(wt.repo, ['worktree', 'remove', '--force', wt.dir], { allowFail: true });
-  if (fs.existsSync(wt.dir)) removeTree(wt.dir);
-  git(wt.repo, ['worktree', 'prune'], { allowFail: true });
-  if (!keepBranch) git(wt.repo, ['branch', '-D', wt.branch], { allowFail: true });
+  await git(wt.repo, ['worktree', 'remove', '--force', wt.dir], { allowFail: true });
+  await removeTreeAsync(wt.dir);
+  await git(wt.repo, ['worktree', 'prune'], { allowFail: true });
+  if (!keepBranch) await git(wt.repo, ['branch', '-D', wt.branch], { allowFail: true });
 }
 
 /**
  * Рабочие копии репозитория (CC11.5): [{ dir, branch, head, main }].
  * `main` — основная папка репозитория.
  */
-export function listWorktrees(repo) {
-  const out = git(repo, ['worktree', 'list', '--porcelain']).stdout;
+export async function listWorktrees(repo) {
+  const out = (await git(repo, ['worktree', 'list', '--porcelain'])).stdout;
   const items = [];
   let cur = null;
   for (const line of out.split('\n')) {

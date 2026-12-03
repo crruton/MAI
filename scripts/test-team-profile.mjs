@@ -74,14 +74,14 @@ git(dir, ['config', 'user.email', 't@example.com']);
 git(dir, ['add', '.']);
 git(dir, ['commit', '-q', '-m', 'profile']);
 const src = { url: dir, ref: '', git: true, from: 'managed' };
-let r = refreshProfile(src, data);
+let r = await refreshProfile(src, data);
 check('клон в кэш', r.ok && fs.existsSync(path.join(profileCacheDir(data), PROFILE_FILE)), r.error);
 check('кэш читается как профиль', readProfile(profileDir(src, data)).ok);
-r = refreshProfile({ ...src, url: path.join(dir, 'нет-такого') }, data);
+r = await refreshProfile({ ...src, url: path.join(dir, 'нет-такого') }, data);
 check('ошибка клона не стирает прежний кэш', !r.ok && /git clone/.test(r.error) && readProfile(profileDir(src, data)).ok);
 check('нет временных папок', !fs.readdirSync(data).some((n) => n.includes('.tmp')));
-check('локальная папка — без клона', refreshProfile({ url: dir, git: false }, data).ok && profileDir({ url: dir, git: false }, data) === path.resolve(dir));
-check('не настроен — понятная ошибка', refreshProfile(null, data).ok === false);
+check('локальная папка — без клона', (await refreshProfile({ url: dir, git: false }, data)).ok && profileDir({ url: dir, git: false }, data) === path.resolve(dir));
+check('не настроен — понятная ошибка', (await refreshProfile(null, data)).ok === false);
 
 console.log('[5] слияние каталогов');
 const merged = mergeMarketplaces([{ name: 'mai-team', url: 'https://mine/x.git' }], [{ name: 'mai-team', url: 'https://team/x.git' }, { name: 'devops', url: 'https://team/d.git' }]);

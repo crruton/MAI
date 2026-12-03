@@ -76,8 +76,8 @@ check('без отметок (прямой вызов) — как раньше',
 console.log('[4] лимит вывода');
 const outputDir = path.join(tmp, 'out');
 const long = Array.from({ length: 5000 }, (_, i) => `строка ${i}`).join('\n');
-check('короткий — как есть', spillOutput({ outputDir }, 'x', 'коротко') === 'коротко');
-const spilled = spillOutput({ outputDir }, 'run_shell', long);
+check('короткий — как есть', (await spillOutput({ outputDir }, 'x', 'коротко')) === 'коротко');
+const spilled = await spillOutput({ outputDir }, 'run_shell', long);
 const saved = fs.readdirSync(outputDir);
 check('длинный — в файл целиком', saved.length === 1 && fs.readFileSync(path.join(outputDir, saved[0]), 'utf8') === long);
 check('модели — начало, конец и путь @вывод', spilled.length < MAX_TOOL_OUTPUT + 400 && spilled.startsWith('строка 0') && spilled.endsWith('строка 4999') && spilled.includes(`@вывод/${saved[0]}`), spilled.length);
@@ -87,9 +87,9 @@ check('агент дочитывает @вывод через read_file', /ст�
 const old = path.join(outputDir, 'old.txt');
 fs.writeFileSync(old, 'x');
 fs.utimesSync(old, new Date(2020, 0, 1), new Date(2020, 0, 1));
-spillOutput({ outputDir }, 'x', long);
+await spillOutput({ outputDir }, 'x', long);
 check('файлы старше 7 дней удаляются', !fs.existsSync(old));
-check('без папки — обрезка', /обрезано/.test(spillOutput({}, 'x', long)));
+check('без папки — обрезка', /обрезано/.test(await spillOutput({}, 'x', long)));
 
 console.log('[5] read_file: картинки, PDF, документы, двоичные (CC1.3)');
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');

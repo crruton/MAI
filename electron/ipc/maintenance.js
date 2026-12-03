@@ -92,7 +92,7 @@ handle('updates:apply', async (_e, payload = {}) => {
   requireAdmin();
   const projectDir = projectOf(payload);
   const settings = loadSettings();
-  const repo = repoRoot(projectDir);
+  const repo = await repoRoot(projectDir);
   if (!repo) return { ok: false, error: 'Папка проекта — не git-репозиторий: обновлять негде, кроме самого проекта' };
   let args;
   try {
@@ -103,7 +103,7 @@ handle('updates:apply', async (_e, payload = {}) => {
   const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
   let wt;
   try {
-    wt = createWorktree({ repo, baseDir: path.join(worktreesDir(), path.basename(repo)), id: `deps-${stamp}`, branchPrefix: 'mai/update-' });
+    wt = await createWorktree({ repo, baseDir: path.join(worktreesDir(), path.basename(repo)), id: `deps-${stamp}`, branchPrefix: 'mai/update-' });
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
   }

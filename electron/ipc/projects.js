@@ -23,21 +23,21 @@ const handle = (channel, fn) => handlers.push([channel, fn]);
 // Контекст main-процесса (ADR 0142): задаётся в register() до регистрации каналов.
 let audit, syncMcp, isTrusted, projectTrust, projectStore;
 
-handle('worktree:list', (_e, projectDir) => {
-  const repo = repoRoot(String(projectDir || loadSettings().projectDir || ''));
+handle('worktree:list', async (_e, projectDir) => {
+  const repo = await repoRoot(String(projectDir || loadSettings().projectDir || ''));
   if (!repo) return { ok: false, error: 'Папка проекта — не git-репозиторий с коммитами' };
   const ours = realPath(worktreesDir());
-  return { ok: true, repo, items: listWorktrees(repo).map((w) => ({ ...w, ours: w.dir.startsWith(ours) })) };
+  return { ok: true, repo, items: (await listWorktrees(repo)).map((w) => ({ ...w, ours: w.dir.startsWith(ours) })) };
 });
 
 /** Новая копия на ветке `mai/wt-<имя>` и переход в неё: новый чат работает там. */
-handle('worktree:create', (_e, payload = {}) => {
+handle('worktree:create', async (_e, payload = {}) => {
   const source = String(payload.projectDir || loadSettings().projectDir || '');
-  const repo = repoRoot(source);
+  const repo = await repoRoot(source);
   if (!repo) return { ok: false, error: 'Папка проекта — не git-репозиторий с коммитами' };
   const id = worktreeId(payload.name) || `wt-${crypto.randomBytes(3).toString('hex')}`;
   try {
-    const wt = createWorktree({ repo, baseDir: path.join(worktreesDir(), path.basename(repo)), id, branchPrefix: 'mai/wt-' });
+    const wt = await createWorktree({ repo, baseDir: path.join(worktreesDir(), path.basename(repo)), id, branchPrefix: 'mai/wt-' });
     // Копия доверенного репозитория — того же доверия: код в ней тот же.
     if (isTrusted(repo)) setTrust(dataDir(), wt.dir, 'trusted');
     const dir = path.join(wt.dir, path.relative(repo, realPath(source)));
@@ -59,13 +59,13 @@ handle('worktree:open', (_e, dir) => {
 });
 
 /** Убрать копию: несохранённое коммитится в её ветку, ветка остаётся. Основную папку — нельзя. */
-handle('worktree:remove', (_e, payload = {}) => {
-  const repo = repoRoot(String(payload.repo || ''));
+handle('worktree:remove', async (_e, payload = {}) => {
+  const repo = await repoRoot(String(payload.repo || ''));
   const dir = realPath(String(payload.dir || ''));
-  const item = repo ? listWorktrees(repo).find((w) => w.dir === dir) : null;
+  const item = repo ? (await listWorktrees(repo)).find((w) => w.dir === dir) : null;
   if (!item || item.main) return { ok: false, error: 'Это не рабочая копия этого репозитория' };
   try {
-    removeWorktree({ repo, dir, branch: item.branch }, { keepBranch: true });
+    await removeWorktree({ repo, dir, branch: item.branch }, { keepBranch: true });
     removeTrust(dataDir(), dir);
     if (realPath(loadSettings().projectDir || '') === dir) saveSettings({ projectDir: repo, activeProject: null });
     return { ok: true, branch: item.branch };

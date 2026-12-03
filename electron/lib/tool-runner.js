@@ -57,12 +57,37 @@ export function normalizeAnswer(answer) {
 export const MAX_TOOL_OUTPUT = 30_000;
 const KEEP_DAYS = 7;
 
+const WRITE_CHUNK = 256 * 1024;
+
+/**
+ * Записать текст частями и посчитать строки: между частями main-процесс обрабатывает события.
+ * Граница части не режет суррогатную пару — иначе в файл попал бы U+FFFD.
+ */
+async function writeInChunks(file, content) {
+  const handle = await fs.promises.open(file, 'w');
+  let lines = 1;
+  try {
+    for (let pos = 0; pos < content.length; ) {
+      let end = Math.min(pos + WRITE_CHUNK, content.length);
+      const code = content.charCodeAt(end - 1);
+      if (end < content.length && code >= 0xd800 && code <= 0xdbff) end -= 1;
+      const part = content.slice(pos, end);
+      for (let i = part.indexOf('\n'); i !== -1; i = part.indexOf('\n', i + 1)) lines += 1;
+      await handle.write(part, null, 'utf8');
+      pos = end;
+    }
+  } finally {
+    await handle.close();
+  }
+  return lines;
+}
+
 /**
  * Длинный результат любого инструмента (встроенного, MCP, плагина) — целиком в
  * файл `<данные>/tool-output/…`, модели — начало, конец и путь `@вывод/…`.
- * Без папки вывода — просто обрезка.
+ * Без папки вывода — просто обрезка. Запись и уборка старых файлов — асинхронно (R5.3).
  */
-export function spillOutput(ctx, tool, content) {
+export async function spillOutput(ctx, tool, content) {
   if (content.length <= MAX_TOOL_OUTPUT) return content;
   // Границы — по символам, а не по кодовым единицам: разрезанная суррогатная
   // пара даёт одиночный surrogate и 400 от шлюза (ADR 0107).
@@ -70,19 +95,18 @@ export function spillOutput(ctx, tool, content) {
   const tail = safeTail(content, Math.floor(MAX_TOOL_OUTPUT * 0.2));
   if (!ctx?.outputDir) return `${head}\n\n… обрезано ${content.length - head.length - tail.length} символов …\n\n${tail}`;
   try {
-    fs.mkdirSync(ctx.outputDir, { recursive: true });
+    await fs.promises.mkdir(ctx.outputDir, { recursive: true });
     const now = Date.now();
-    for (const name of fs.readdirSync(ctx.outputDir)) {
+    for (const name of await fs.promises.readdir(ctx.outputDir)) {
       const full = path.join(ctx.outputDir, name);
       try {
-        if (now - fs.statSync(full).mtimeMs > KEEP_DAYS * 86_400_000) fs.rmSync(full, { force: true });
+        if (now - (await fs.promises.stat(full)).mtimeMs > KEEP_DAYS * 86_400_000) await fs.promises.rm(full, { force: true });
       } catch {
         /* файл занят — удалится в следующий раз */
       }
     }
     const name = `${new Date(now).toISOString().replace(/[:.]/g, '-')}-${String(tool).replace(/[^\w-]/g, '_').slice(0, 40)}-${crypto.randomBytes(3).toString('hex')}.txt`;
-    fs.writeFileSync(path.join(ctx.outputDir, name), content, 'utf8');
-    const lines = content.split('\n').length;
+    const lines = await writeInChunks(path.join(ctx.outputDir, name), content);
     return `${head}\n\n… вывод длиннее ${MAX_TOOL_OUTPUT} символов (${content.length} символов, ${lines} строк). Полностью — @вывод/${name}: read_file с offset/limit или grep по этому пути …\n\n${tail}`;
   } catch {
     return `${head}\n\n… обрезано …\n\n${tail}`;
@@ -232,7 +256,7 @@ async function executeAllowed({ entry, args, ctx, hooks, decision, hookNote, dif
     const result = await entry.run(runContext(ctx, builtin), args);
     // Встроенный инструмент может вернуть { content, images } — картинки для модели (CW2.5).
     const images = builtin && result && typeof result === 'object' && Array.isArray(result.images) ? result.images : null;
-    let content = spillOutput(ctx, entry.name, String(images ? result.content : result));
+    let content = await spillOutput(ctx, entry.name, String(images ? result.content : result));
     if (hookNote) content = `${content}\n\n[Хук PreToolUse]\n${hookNote}`;
     content = await applyPostToolHook(content, { entry, args, hooks });
     return { ok: true, content, decision, approved: true, diff: shortDiffOf(diff), ...(images ? { images } : {}) };

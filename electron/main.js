@@ -257,7 +257,7 @@ async function refreshTeamProfile() {
     applyTeamProfile();
     return { ok: true, configured: false };
   }
-  const fetched = refreshProfile(source, dataDir());
+  const fetched = await refreshProfile(source, dataDir());
   const state = applyTeamProfile();
   if (state.profile.ok) {
     await syncMcp(loadSettings().projectDir);
