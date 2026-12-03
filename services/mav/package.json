@@ -9,10 +9,10 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/unit.mjs",
+    "test": "node test/unit.mjs && node test/routes.mjs",
     "test:live": "node test/live.mjs",
     "test:server": "node test/server.mjs",
-    "test:all": "node test/unit.mjs && node test/live.mjs && node test/server.mjs",
+    "test:all": "node test/unit.mjs && node test/routes.mjs && node test/live.mjs && node test/server.mjs",
     "measure:voices": "node test/measure-voices.mjs"
   },
   "keywords": ["tts", "speech", "mai", "silero", "dubbing"],

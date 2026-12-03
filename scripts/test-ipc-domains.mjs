@@ -61,6 +61,23 @@ for (const file of files) {
   check(path.relative(root, file).split(path.sep).join('/'), missing.length === 0, missing.join(', '));
 }
 
+// Имя импортировано и объявлено ещё раз на верхнем уровне — SyntaxError, модуль не загрузится
+// (окно пустое, Electron — модальное окно). Ловится здесь, без запуска.
+console.log(`\n[1б] импортированные имена не объявлены повторно (${files.length} файлов)`);
+for (const file of files) {
+  const source = fs.readFileSync(file, 'utf8');
+  const local = new Set();
+  for (const m of source.matchAll(/^import\s*\{([^}]+)\}\s*from\s*'[^']+';/gm)) {
+    for (const part of m[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/).pop();
+      if (name) local.add(name);
+    }
+  }
+  const twice = [...source.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]).filter((n) => local.has(n));
+  if (twice.length) check(`${path.relative(root, file).split(path.sep).join('/')}: повторно объявлены`, false, twice.join(', '));
+  else pass += 1;
+}
+
 console.log('\n[2] поля контекста: всё, что домен берёт из ctx, main.js передаёт в createAppContext');
 const mainSource = fs.readFileSync(path.join(root, 'electron', 'main.js'), 'utf8');
 const given = new Set((mainSource.match(/createAppContext\(\{([^}]+)\}\)/)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean));

@@ -2133,15 +2133,8 @@ export async function exportChat(button) {
   else if (result?.error) toast(result.error);
 }
 
-async function init() {
-  // Корпоративный режим (F21): без входа — только экран входа, до любых других вызовов.
-  const auth0 = await api.auth.status().catch(() => null);
-  if (auth0?.required && !auth0.loggedIn) {
-    showLoginOnly(auth0);
-    watchSession();
-    return;
-  }
-  if (auth0?.required) watchSession();
+/** Настройки, рантаймы, режимы разрешений и роль — в state. */
+async function loadInitialState() {
   state.settings = await api.settings.get();
   state.projectDir = state.settings.projectDir || '';
   state.model = state.settings.activeModel || '';
@@ -2154,28 +2147,11 @@ async function init() {
     state.permissionMode = 'manual';
     state.permissionModes = MODE_FALLBACK;
   }
-  try {
-    state.auth = await api.auth.status();
-  } catch {
-    state.auth = null;
-  }
-  updateChrome();
-  applyRoleGuard();
-  renderModels();
-  renderRuntimes();
-  renderModeSelect();
-  await refreshTrust();
-  await loadModels();
-  await refreshSessions();
-  renderAll();
-  refreshBranch();
-  // Первый запуск (CW6.2): ещё нет чатов, мастер не пройден — предложить роль.
-  if ((!state.auth || state.auth.role === 'admin') && !state.settings.onboarding?.done && !(state.sessions || []).length) {
-    openOnboarding().catch(() => {});
-  }
+  state.auth = await api.auth.status().catch(() => null);
+}
 
-  api.chat.onEvent(handleEvent);
-
+/** Боковая панель чатов: новый чат, свои/все, поиск с задержкой. */
+function bindSidebar() {
   $('#new-chat').addEventListener('click', newChat);
   $('#sessions-scope')?.addEventListener('click', () => {
     state.sessionsAll = !state.sessionsAll;
@@ -2189,10 +2165,12 @@ async function init() {
       refreshSessions();
     }, 200);
   });
+  // Экспорт всего диалога: меню форматов открывается по клику.
+  $('#export-chat').addEventListener('click', (event) => exportChat(event.currentTarget));
+}
 
-// Экспорт всего диалога: меню форматов открывается по клику.
-$('#export-chat').addEventListener('click', (event) => exportChat(event.currentTarget));
-
+/** Шапка: проект, настройки, вид чата, режим, чип хода (N9). */
+function bindHeader() {
   // Кнопка проекта (N9) открывает меню; смена папки — его первый пункт.
   $('#project-pick')?.addEventListener('click', pickProject);
   $('#project-trust-item')?.addEventListener('click', () => openSettings('Безопасность'));
@@ -2200,9 +2178,7 @@ $('#export-chat').addEventListener('click', (event) => exportChat(event.currentT
   $('#projects-btn')?.addEventListener('click', openProjects);
   // Точка на ⚙ (N9): сразу вкладка «Обслуживание», где написано, что требует внимания.
   $('#settings-btn').addEventListener('click', () => openSettings($('#settings-dot')?.hidden === false ? 'Обслуживание' : ''));
-  for (const button of document.querySelectorAll('#kind-toggle .kind-btn')) {
-    button.addEventListener('click', () => setKind(button.dataset.kind));
-  }
+  for (const button of document.querySelectorAll('#kind-toggle .kind-btn')) button.addEventListener('click', () => setKind(button.dataset.kind));
   syncKind(true);
   // Точка на ⚙ (N9): чуть позже, чтобы не тормозить запуск.
   setTimeout(() => refreshAttention().catch(() => {}), 1500);
@@ -2216,51 +2192,60 @@ $('#export-chat').addEventListener('click', (event) => exportChat(event.currentT
     if (!event.target.closest?.('.turn-wrap')) toggleTurnPop(false);
   });
   $('#turn-pop')?.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      toggleTurnPop(false);
-      $('#turn-chip')?.focus();
-    }
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    toggleTurnPop(false);
+    $('#turn-chip')?.focus();
   });
+}
+
+/** Кнопки отправки, голоса, остановки и выбор модели и рантайма. */
+function bindRunControls() {
   $('#send').addEventListener('click', send);
   $('#mic').addEventListener('click', toggleVoice);
   $('#stop').addEventListener('click', stopRun);
-
   $('#model-select').addEventListener('change', async (event) => {
     state.model = event.target.value;
     state.settings = await api.settings.save({ activeModel: state.model });
     updateChrome();
   });
-
   $('#runtime-select').addEventListener('change', (event) => {
     state.runtime = event.target.value;
     renderRunnerChip();
   });
-  bindMenus();
+}
 
+/** Панели по data-panel. */
+const PANELS = {
+  boards: () => api.boards.open('delivery', ''),
+  storage: () => api.boards.open('storage', ''),
+  agents: () => openAgents(),
+  memory: () => openMemory(),
+  skills: () => openSkills(),
+  providers: () => openProviders(),
+  'local-models': () => openProviders(),
+  connectors: () => openConnectors(),
+  runtimes: () => openRuntimes(),
+  mcp: () => openMcp(),
+  plugins: () => openPlugins(),
+  docs: () => openDocs(),
+  multica: () => openMultica(),
+  sandbox: () => openSandboxes(),
+  auth: () => openAuth(),
+};
+
+function bindPanels() {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.addEventListener('click', () => {
       const panel = button.dataset.panel;
-      if (panel === 'boards') api.boards.open('delivery', '');
-      if (panel === 'storage') api.boards.open('storage', '');
-      if (panel === 'agents') openAgents();
-      if (panel === 'memory') openMemory();
-      if (panel === 'skills') openSkills();
-      if (panel === 'providers' || panel === 'local-models') openProviders();
-      if (panel === 'connectors') openConnectors();
-      if (panel === 'runtimes') openRuntimes();
-      if (panel === 'mcp') openMcp();
-      if (panel === 'plugins') openPlugins();
-      if (panel === 'docs') openDocs();
-      if (panel === 'multica') openMultica();
-      if (panel === 'sandbox') openSandboxes();
-      if (panel === 'auth') openAuth();
+      if (Object.hasOwn(PANELS, panel)) PANELS[panel]();
     });
   }
+}
 
-  const input = $('#input');
+/** Поле ввода: высота, подсказки раньше Enter → отправить (стрелки, Tab и Enter выбирают из списка). */
+function bindInput(input) {
   input.addEventListener('input', autosize);
-  // Подсказки раньше Enter → отправить: стрелки, Tab и Enter выбирают из списка.
   input.addEventListener('keydown', onSuggestKey);
   input.addEventListener('input', updateSuggest);
   input.addEventListener('blur', () => setTimeout(closeSuggest, 150));
@@ -2270,7 +2255,17 @@ $('#export-chat').addEventListener('click', (event) => exportChat(event.currentT
       send();
     }
   });
+  input.addEventListener('paste', async (event) => {
+    const items = Array.from(event.clipboardData?.items || []);
+    const images = items.filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
+    if (!images.length) return;
+    event.preventDefault();
+    await addBlobs(images.map((item) => item.getAsFile()).filter(Boolean));
+  });
+}
 
+/** Вложения: кнопка и перетаскивание файлов в поле ввода. */
+function bindAttachments() {
   $('#attach').addEventListener('click', () => pickAttachments());
   const composer = $('#composer');
   composer.addEventListener('dragover', (event) => {
@@ -2288,22 +2283,16 @@ $('#export-chat').addEventListener('click', (event) => exportChat(event.currentT
     if (paths.length) await addPaths(paths);
     else await addBlobs(event.dataTransfer?.files);
   });
-  $('#input').addEventListener('paste', async (event) => {
-    const items = Array.from(event.clipboardData?.items || []);
-    const images = items.filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
-    if (!images.length) return;
-    event.preventDefault();
-    await addBlobs(images.map((item) => item.getAsFile()).filter(Boolean));
-  });
   renderAttachments();
+}
 
+/** Лента: «Копировать» у блока кода, ссылки — во внешнем браузере. */
+function bindMessages() {
   $('#messages').addEventListener('click', (event) => {
     const copy = event.target.closest('.copy-code');
     if (copy) {
       const code = copy.closest('pre')?.querySelector('code')?.textContent || '';
-      const write = api.clipboard?.writeText
-        ? Promise.resolve(api.clipboard.writeText(code))
-        : navigator.clipboard.writeText(code);
+      const write = api.clipboard?.writeText ? Promise.resolve(api.clipboard.writeText(code)) : navigator.clipboard.writeText(code);
       write.then(() => {
         copy.textContent = 'Скопировано';
         setTimeout(() => (copy.textContent = 'Копировать'), 1500);
@@ -2316,7 +2305,43 @@ $('#export-chat').addEventListener('click', (event) => exportChat(event.currentT
       api.openExternal(link.getAttribute('href'));
     }
   });
+}
 
+async function init() {
+  // Корпоративный режим (F21): без входа — только экран входа, до любых других вызовов.
+  const auth0 = await api.auth.status().catch(() => null);
+  if (auth0?.required && !auth0.loggedIn) {
+    showLoginOnly(auth0);
+    watchSession();
+    return;
+  }
+  if (auth0?.required) watchSession();
+  await loadInitialState();
+  updateChrome();
+  applyRoleGuard();
+  renderModels();
+  renderRuntimes();
+  renderModeSelect();
+  await refreshTrust();
+  await loadModels();
+  await refreshSessions();
+  renderAll();
+  refreshBranch();
+  // Первый запуск (CW6.2): ещё нет чатов, мастер не пройден — предложить роль.
+  if ((!state.auth || state.auth.role === 'admin') && !state.settings.onboarding?.done && !(state.sessions || []).length) {
+    openOnboarding().catch(() => {});
+  }
+
+  api.chat.onEvent(handleEvent);
+  bindSidebar();
+  bindHeader();
+  bindRunControls();
+  bindMenus();
+  bindPanels();
+  const input = $('#input');
+  bindInput(input);
+  bindAttachments();
+  bindMessages();
   input.focus();
 }
 

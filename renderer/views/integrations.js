@@ -551,99 +551,105 @@ export async function openDocs(start = 'README.md') {
 
 /* ---------- MCP ---------- */
 
+// Область каждого сервера (CC9.5): глобальный, пакет, проект (git), только у меня.
+const MCP_SCOPE_LABEL = { global: 'глобальный', package: 'из пакета', project: 'проект (git)', local: 'проект (только у меня)' };
+const MCP_BADGE_TONE = { ready: 'ok', error: 'err', needs_auth: 'warn' };
+
+/** Значок состояния сервера: из статуса подключения или из конфигурации. */
+function mcpBadge(info, server) {
+  const text = info?.status === 'needs_auth' ? 'нужен вход' : info?.status || (server?.disabled ? 'выключен' : 'не подключён');
+  return el('span', { class: `badge ${MCP_BADGE_TONE[info?.status] || ''}`, text });
+}
+
+/** Вход и выход OAuth (ADR 0041) — только для HTTP-серверов. */
+function mcpLoginButton(name, info, server, reopen) {
+  if (!server?.url || server.oauth === false) return null;
+  return el('button', {
+    class: `btn ${info?.status === 'needs_auth' ? 'primary' : 'ghost'} mcp-login`,
+    type: 'button',
+    text: info?.loggedIn ? 'Выйти' : 'Войти',
+    onclick: async (e) => {
+      const button = e.currentTarget;
+      if (info?.loggedIn) {
+        await api.mcp.logout(name);
+        toast(`Выход из ${name}`, 'ok');
+      } else {
+        button.disabled = true;
+        button.textContent = 'Ждём браузер…';
+        const res = await api.mcp.login(name, state.projectDir);
+        if (!res.ok) toast(res.error, 'err');
+        else toast(`Вход выполнен: ${name}`, 'ok');
+      }
+      reopen();
+    },
+  });
+}
+
+/** Строка сервера в списке: имя, значок, область, инструменты и действия. */
+function mcpServerRow(name, info, server, scope, reopen) {
+  const action = (text, run) => el('button', { class: 'btn ghost', type: 'button', text, onclick: async () => { await run(); reopen(); } });
+  return el('div', { class: 'list-item' }, [
+    el('div', {}, [
+      el('div', { class: 'title' }, [name, ' ', mcpBadge(info, server), scope ? el('span', { class: 'hint-text mcp-scope', text: ` · ${MCP_SCOPE_LABEL[scope] || scope}` }) : null]),
+      el('div', { class: 'sub', text: info?.tools?.length ? `инструменты: ${info.tools.join(', ')}` : server?.url || server?.command || '' }),
+    ]),
+    el('div', { class: 'actions' }, [
+      mcpLoginButton(name, info, server, reopen),
+      action('Подключить', async () => {
+        const res = await api.mcp.connect(name, state.projectDir);
+        if (!res.ok) toast(res.error, 'err');
+        else toast(`Подключено: ${name}`, 'ok');
+      }),
+      action('Удалить', async () => {
+        await api.mcp.remove(name, state.projectDir);
+        state.settings = await api.settings.get();
+      }),
+    ]),
+  ]);
+}
+
+/** Добавить сервер из формы: в mcp.local.json проекта или в глобальные настройки. */
+async function mcpAddServer({ name, command, args, url, scope }, reopen) {
+  const key = name.value.trim();
+  if (!key) return toast('Нужно имя сервера', 'err');
+  const config = url.value.trim() ? { url: url.value.trim() } : { command: command.value.trim(), args: args.value.trim().split(/\s+/).filter(Boolean) };
+  if (!config.url && !config.command) return toast('Нужна команда или URL', 'err');
+  if (scope.value === 'local') {
+    const r = await api.mcp.saveLocal({ projectDir: state.projectDir, name: key, config });
+    if (r?.ok === false) return toast(r.error, 'err');
+    return reopen();
+  }
+  state.settings = await api.settings.save({ mcpServers: { ...(state.settings.mcpServers || {}), [key]: config } });
+  await api.mcp.sync(state.projectDir);
+  reopen();
+}
+
 export async function openMcp() {
   const status = await api.mcp.status();
   const servers = (await api.mcp.configs(state.projectDir)) || {};
-  // Область каждого сервера (CC9.5): глобальный, пакет, проект (git), только у меня.
-  let scopes = {};
-  try {
-    scopes = (await api.mcp.scopes(state.projectDir)) || {};
-  } catch {
-    scopes = {};
-  }
-  const SCOPE_LABEL = { global: 'глобальный', package: 'из пакета', project: 'проект (git)', local: 'проект (только у меня)' };
+  const scopes = (await Promise.resolve().then(() => api.mcp.scopes(state.projectDir)).catch(() => null)) || {};
+  let modal = null;
+  const reopen = () => {
+    modal.close();
+    openMcp();
+  };
   const list = el('div', { class: 'list' });
   const names = new Set([...Object.keys(servers), ...status.map((s) => s.name)]);
   if (!names.size) list.append(el('p', { class: 'hint-text', text: 'MCP-серверы не настроены.' }));
-  for (const name of names) {
-    const info = status.find((s) => s.name === name);
-    const badge = el('span', {
-      class: `badge ${info?.status === 'ready' ? 'ok' : info?.status === 'error' ? 'err' : info?.status === 'needs_auth' ? 'warn' : ''}`,
-      text: info?.status === 'needs_auth' ? 'нужен вход' : info?.status || (servers[name]?.disabled ? 'выключен' : 'не подключён'),
-    });
-    // OAuth (ADR 0041): вход в браузере для HTTP-серверов.
-    const remote = Boolean(servers[name]?.url) && servers[name]?.oauth !== false;
-    const loginButton = remote
-      ? el('button', {
-          class: `btn ${info?.status === 'needs_auth' ? 'primary' : 'ghost'} mcp-login`,
-          type: 'button',
-          text: info?.loggedIn ? 'Выйти' : 'Войти',
-          onclick: async (e) => {
-            const button = e.currentTarget;
-            if (info?.loggedIn) {
-              await api.mcp.logout(name);
-              toast(`Выход из ${name}`, 'ok');
-            } else {
-              button.disabled = true;
-              button.textContent = 'Ждём браузер…';
-              const res = await api.mcp.login(name, state.projectDir);
-              if (!res.ok) toast(res.error, 'err');
-              else toast(`Вход выполнен: ${name}`, 'ok');
-            }
-            modal.close();
-            openMcp();
-          },
-        })
-      : null;
-    list.append(
-      el('div', { class: 'list-item' }, [
-        el('div', {}, [
-          el('div', { class: 'title' }, [name, ' ', badge, scopes[name] ? el('span', { class: 'hint-text mcp-scope', text: ` · ${SCOPE_LABEL[scopes[name]] || scopes[name]}` }) : null]),
-          el('div', {
-            class: 'sub',
-            text: info?.tools?.length ? `инструменты: ${info.tools.join(', ')}` : servers[name]?.url || servers[name]?.command || '',
-          }),
-        ]),
-        el('div', { class: 'actions' }, [
-          loginButton,
-          el('button', {
-            class: 'btn ghost',
-            type: 'button',
-            text: 'Подключить',
-            onclick: async () => {
-              const res = await api.mcp.connect(name, state.projectDir);
-              if (!res.ok) toast(res.error, 'err');
-              else toast(`Подключено: ${name}`, 'ok');
-              modal.close();
-              openMcp();
-            },
-          }),
-          el('button', {
-            class: 'btn ghost',
-            type: 'button',
-            text: 'Удалить',
-            onclick: async () => {
-              await api.mcp.remove(name, state.projectDir);
-              state.settings = await api.settings.get();
-              modal.close();
-              openMcp();
-            },
-          }),
-        ]),
-      ]),
-    );
-  }
+  for (const name of names) list.append(mcpServerRow(name, status.find((s) => s.name === name), servers[name], scopes[name], reopen));
 
-  const name = el('input', { placeholder: 'filesystem' });
-  const command = el('input', { placeholder: 'npx' });
-  const args = el('input', { placeholder: '-y @modelcontextprotocol/server-filesystem C:\\project' });
-  const url = el('input', { placeholder: 'https://… (для HTTP-сервера)' });
-  const scope = el('select', { class: 'mcp-add-scope' }, [
-    el('option', { value: 'global', text: 'для всех проектов' }),
-    el('option', { value: 'local', text: 'в этом проекте (только у меня)' }),
-  ]);
+  const form = {
+    name: el('input', { placeholder: 'filesystem' }),
+    command: el('input', { placeholder: 'npx' }),
+    args: el('input', { placeholder: '-y @modelcontextprotocol/server-filesystem C:\\project' }),
+    url: el('input', { placeholder: 'https://… (для HTTP-сервера)' }),
+    scope: el('select', { class: 'mcp-add-scope' }, [
+      el('option', { value: 'global', text: 'для всех проектов' }),
+      el('option', { value: 'local', text: 'в этом проекте (только у меня)' }),
+    ]),
+  };
 
-  const modal = openModal({
+  modal = openModal({
     title: 'MCP-серверы',
     body: [
       el('button', {
@@ -657,41 +663,16 @@ export async function openMcp() {
       }),
       list,
       el('hr', { style: 'border:0;border-top:1px solid var(--border-soft)' }),
-      el('div', { class: 'row' }, [field('Имя', name), field('Команда', command)]),
-      field('Аргументы (через пробел)', args),
-      field('или URL', url),
-      field('Где', scope),
+      el('div', { class: 'row' }, [field('Имя', form.name), field('Команда', form.command)]),
+      field('Аргументы (через пробел)', form.args),
+      field('или URL', form.url),
+      field('Где', form.scope),
       el('p', {
         class: 'hint-text',
         text: 'Локальный сервер: команда + аргументы. Удалённый: URL (streamable HTTP). «Только у меня» — .mai-code/mcp.local.json, не попадает в git; общий для команды — .mai-code/mcp.json.',
       }),
     ],
-    footer: [
-      el('button', {
-        class: 'btn primary',
-        type: 'button',
-        text: 'Добавить',
-        onclick: async () => {
-          if (!name.value.trim()) return toast('Нужно имя сервера', 'err');
-          const config = url.value.trim()
-            ? { url: url.value.trim() }
-            : { command: command.value.trim(), args: args.value.trim().split(/\s+/).filter(Boolean) };
-          if (!config.url && !config.command) return toast('Нужна команда или URL', 'err');
-          if (scope.value === 'local') {
-            const r = await api.mcp.saveLocal({ projectDir: state.projectDir, name: name.value.trim(), config });
-            if (r?.ok === false) return toast(r.error, 'err');
-            modal.close();
-            openMcp();
-            return;
-          }
-          const serversNext = { ...(state.settings.mcpServers || {}), [name.value.trim()]: config };
-          state.settings = await api.settings.save({ mcpServers: serversNext });
-          await api.mcp.sync(state.projectDir);
-          modal.close();
-          openMcp();
-        },
-      }),
-    ],
+    footer: [el('button', { class: 'btn primary', type: 'button', text: 'Добавить', onclick: () => mcpAddServer(form, reopen) })],
   });
 }
 
