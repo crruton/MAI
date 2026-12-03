@@ -4,7 +4,8 @@
  * изменения поведения.
  */
 import { renderMarkdown } from '../markdown.js';
-import { $, RISK_LABEL, api, contextLabel, diffView, el, enabledRuntimes, exportChat, fmtDate, forkChat, loadSession, modelLabel, newChat, openRewind, providerOf, refreshSessions, renameChat, renderAll, send, shortPath, startEdit, state, toast } from '../app.js';
+import { $, api, contextLabel, el, enabledRuntimes, exportChat, fmtDate, forkChat, loadSession, modelLabel, newChat, openRewind, providerOf, refreshSessions, renameChat, renderAll, send, shortPath, startEdit, state, toast } from '../app.js';
+import { RISK_LABEL, diffView } from './events.js';
 import { fmtBytes, shipStatusNode } from './commands.js';
 
 /* ---------- вопросы агента и карточка плана (CC1.7, CC1.8) ---------- */
