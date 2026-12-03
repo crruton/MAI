@@ -5,18 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeSchedule, nextRunAt, previousRunAt, isDue, describeSchedule, createScheduleStore } from '../electron/lib/scheduler.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 // Местное время: 2026-11-20 — пятница.
 const at = (d, h, m = 0) => new Date(2026, 10, d, h, m, 0, 0);
 const weekdays = { type: 'daily', time: '09:00', days: [1, 2, 3, 4, 5] };

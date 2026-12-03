@@ -2,18 +2,7 @@
  * Границы данных (N2, ADR 0098): локальные адреса, уровни и чек-лист.
  */
 import { isLocalUrl, dataBoundaryReport } from '../electron/lib/data-boundary.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] локальные адреса');
 check('localhost, 127.x, ::1, частные сети, .local', ['http://localhost:11434', 'http://127.0.0.1:1234/v1', 'http://[::1]:8080', 'http://10.1.2.3', 'http://192.168.0.5:8000', 'http://172.20.0.2', 'http://gpu.local:8000'].every(isLocalUrl));

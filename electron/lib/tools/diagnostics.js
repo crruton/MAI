@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { resolveInside } from './fs.js';
 import { runDiagnostics, formatDiagnostics } from '../diagnostics.js';
+import { toolSchema } from './common.js';
 
 /**
  * Инструмент diagnostics (CC1.11, ADR 0079): ошибки компилятора и линтера
@@ -9,16 +10,13 @@ import { runDiagnostics, formatDiagnostics } from '../diagnostics.js';
  */
 export const diagnosticsTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'diagnostics',
-        description:
-          'Ошибки компилятора и линтера проекта (TypeScript, ESLint, Ruff/Pyright; без них — синтаксис JS и Python): файл:строка:колонка и сообщение. ' +
-          'path — один файл; без path — весь проект. Проверяй после правок, прежде чем сказать, что готово.',
-        parameters: { type: 'object', properties: { path: { type: 'string', description: 'Файл; пусто — весь проект' } } },
-      },
-    },
+    schema: toolSchema({
+      name: 'diagnostics',
+      description:
+        'Ошибки компилятора и линтера проекта (TypeScript, ESLint, Ruff/Pyright; без них — синтаксис JS и Python): файл:строка:колонка и сообщение. ' +
+        'path — один файл; без path — весь проект. Проверяй после правок, прежде чем сказать, что готово.',
+      properties: { path: { type: 'string', description: 'Файл; пусто — весь проект' } },
+    }),
     precheck(ctx) {
       if (ctx.trusted === false) return 'Диагностика запускает программы проекта — только в доверенной папке.';
       return null;

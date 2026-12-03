@@ -17,6 +17,7 @@ import { createHookRunner, normalizeHooks } from '../electron/lib/hooks.js';
 import { BUILTIN_AGENTS } from '../electron/lib/agent-defs.js';
 import { disposePluginHosts } from '../electron/lib/plugin-host.js';
 import { removeTree } from '../electron/lib/remove-tree.js';
+import { check, pass, fail } from './lib/check.mjs';
 // Необработанная ошибка в main Electron не завершает процесс — CI видел бы «завис» вместо причины.
 for (const ev of ['unhandledRejection', 'uncaughtException']) {
   process.on(ev, (err) => {
@@ -25,17 +26,6 @@ for (const ev of ['unhandledRejection', 'uncaughtException']) {
   });
 }
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-loop-'));
 const target = path.join(project, 'out.txt');

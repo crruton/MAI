@@ -6,18 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { validatePolicy, evaluate } from '../electron/lib/ship/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'catalog', 'ship-setup', 'skills', 'ship-setup', 'templates');
 const names = fs.readdirSync(dir).filter((f) => f.endsWith('.approval-policy.yaml')).sort();
 check('четыре шаблона политики', names.join() === 'docs.approval-policy.yaml,infra.approval-policy.yaml,library.approval-policy.yaml,service.approval-policy.yaml', names.join());

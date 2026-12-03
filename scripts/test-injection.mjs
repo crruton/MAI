@@ -2,18 +2,7 @@
  * Защита от prompt injection (CC2.10, ADR 0053).
  */
 import { detectInjection, isDataTool, wrapData } from '../electron/lib/injection.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] детектор');
 const hits = [

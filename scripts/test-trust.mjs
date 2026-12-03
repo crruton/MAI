@@ -5,18 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { trustState, setTrust, removeTrust, listTrust, inspectProject, folderKey } from '../electron/lib/trust.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-trust-data-'));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-trust-work-'));

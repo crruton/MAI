@@ -21,7 +21,7 @@ const worktreesDir = () => path.join(dataDir(), 'worktrees');
 const handlers = [];
 const handle = (channel, fn) => handlers.push([channel, fn]);
 // Контекст main-процесса (ADR 0142): задаётся в register() до регистрации каналов.
-let audit, mcp, mcpConfigs, isTrusted, projectTrust, projectStore;
+let audit, syncMcp, isTrusted, projectTrust, projectStore;
 
 handle('worktree:list', (_e, projectDir) => {
   const repo = repoRoot(String(projectDir || loadSettings().projectDir || ''));
@@ -90,7 +90,7 @@ handle('trust:set', async (_e, payload) => {
   if (state === 'trusted') requireAdmin();
   const result = setTrust(dataDir(), projectDir, state);
   // MCP проекта подключается или отключается сразу.
-  await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
+  await syncMcp(loadSettings().projectDir);
   return { ok: true, projectDir, ...result, found: inspectProject(projectDir) };
 });
 
@@ -99,7 +99,7 @@ handle('trust:list', () => listTrust(dataDir()));
 handle('trust:remove', async (_e, projectDir) => {
   requireAdmin();
   const result = removeTrust(dataDir(), projectDir);
-  await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
+  await syncMcp(loadSettings().projectDir);
   return { ok: true, projectDir, ...result };
 });
 
@@ -180,6 +180,6 @@ handle('results:show', (_e, payload = {}) => {
 
 /** @param {import('electron').IpcMain} ipc @param {import('../app-context.js').AppContext} ctx */
 export function register(ipc, ctx) {
-  ({ audit, mcp, mcpConfigs, isTrusted, projectTrust, projectStore } = ctx);
+  ({ audit, syncMcp, isTrusted, projectTrust, projectStore } = ctx);
   for (const [channel, fn] of handlers) ipc.handle(channel, fn);
 }

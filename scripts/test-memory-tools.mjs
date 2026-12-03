@@ -6,6 +6,7 @@ import path from 'node:path';
 import { memoryTools } from '../electron/lib/tools/memory.js';
 import { readMemoryState } from '../electron/lib/memory.js';
 import { evaluate, classifyTool } from '../electron/lib/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
 // Решение и классы — рабочий движок policy.js (R1.1); в «Плане» agent.js скрывает всё, что не чтение.
 const decide = ({ mode, tool }) => evaluate({ mode, tool, subject: 'note' });
@@ -21,18 +22,6 @@ const hiddenToolsForMode = (mode) => ({ has: (t) => mode === 'plan' && !isReadTo
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-mem-'));
 const project = path.join(tmp, 'project');
 fs.mkdirSync(path.join(project, '.mai-code'), { recursive: true });
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 
 const readTool = memoryTools.find((t) => t.schema.function.name === 'memory_read');
 const appendTool = memoryTools.find((t) => t.schema.function.name === 'memory_append');

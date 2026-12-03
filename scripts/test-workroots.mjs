@@ -10,18 +10,8 @@ import { shellTools, resolveCwd } from '../electron/lib/tools/shell.js';
 import { toolEntry, runToolCall } from '../electron/lib/tool-runner.js';
 import { dockerRunArgs } from '../electron/lib/shell-sandbox.js';
 import { subjectOf, evaluate } from '../electron/lib/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const err = (fn) => {
   try {
     fn();

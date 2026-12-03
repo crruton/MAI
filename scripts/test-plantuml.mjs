@@ -8,18 +8,7 @@ import { findJava, findJar, encodePlantuml, sanitizeSvg, createPlantuml } from '
 import { generateViews } from '../electron/lib/boards.js';
 import fs from 'node:fs';
 import os from 'node:os';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] поиск Java и jar');
 const has = (...files) => (f) => files.includes(f);

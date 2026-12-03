@@ -10,18 +10,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseRemote, mrTraceKey, mrTraceIds, ciTraceKey, apiTraceKey, localTraceKey, rootSpan, createBufferedTracer } from '../electron/lib/ship/trace.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] remote и ключ');
 const remotes = ['https://gitlab.example.com/Group/App.git', 'https://oauth2:tok@gitlab.example.com/group/app', 'git@gitlab.example.com:group/app.git', 'ssh://git@GitLab.example.com:2222/group/app.git', 'https://gitlab.example.com/group/app/'];

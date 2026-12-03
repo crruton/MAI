@@ -5,23 +5,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { check, pass, fail } from './lib/check.mjs';
 
 process.env.MAI_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'mai-roster-data-'));
 const { validateRoster, planRoster, normalizeMembers, normalizeSquadMembers, inviteArgs, projectCreateArgs, squadCreateArgs, squadMemberAddArgs, squadMemberRemoveArgs, hasRoster } = await import('../electron/lib/multica-roster.js');
 const { validateProfile } = await import('../electron/lib/team-profile.js');
 const { applyRoster } = await import('../electron/lib/multica.js');
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 
 const desired = {
   workspaceId: 'ws1',

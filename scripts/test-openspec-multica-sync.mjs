@@ -6,23 +6,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { check, pass, fail } from './lib/check.mjs';
 
 process.env.MAI_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'mai-os2way-data-'));
 const { listChanges, taskMarker, splitStatusNote, plannedState, applyTaskStates, taskStatesFromIssues, renderCommentsFile, markSent } = await import('../electron/lib/openspec.js');
 const { issueCommentListArgs, issueCommentAddArgs } = await import('../electron/lib/multica-target.js');
 const { pullStatuses, syncOpenSpec } = await import('../electron/lib/multica.js');
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-os2way-'));
 const tasksFile = path.join(dir, 'openspec', 'changes', 'auth', 'tasks.md');

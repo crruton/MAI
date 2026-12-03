@@ -95,12 +95,12 @@ repowise видит файлы, которые меняются вместе, н
 
 | Что | Где | Решение |
 |---|---|---|
-| `metricsSnapshot` | `electron/lib/telemetry.js` | не используется нигде — удалить |
-| `titleBarMetrics` | `electron/lib/window.js` | не используется нигде — удалить |
+| `metricsSnapshot` | `electron/lib/telemetry.js` | удалён (R1.2) |
+| `titleBarMetrics` | `electron/lib/window.js` | удалён (R1.2) |
 | `decide`, `hiddenToolsForMode`, `isWriteTool`, `isShellTool` | `permissions.js` | только тесты — убрать вместе с задачей таблицы классов |
 | 12 экспортов только для тестов | `attachments`, `commands`, `metrics`, `ocr`, `plugin-host`, `project-lock`, `signoff`, `todo` и др. | оставить: это крючки тестов, но пометить `@internal` |
 | 81 экспорт, который используется только внутри своего файла | `electron/lib/*` | снять `export` при ближайшей правке файла |
-| `fileName` | `scripts/make-offline.mjs` | удалить |
+| `fileName` | `scripts/make-offline.mjs` | удалён (R1.2) |
 
 Ложные срабатывания repowise: `electron/preload.cjs`, `electron/plugin-host/worker.mjs`,
 `.mai-code/plugins/project-stats.js` — точки входа (Electron, worker, плагин), их не импортируют.

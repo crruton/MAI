@@ -5,18 +5,7 @@
 import { appsFromDeployments, planExpiry, formatExpiry } from '../electron/lib/marketplace-expire.js';
 import { parseAllDocuments } from 'yaml';
 import { renderK8s } from '../electron/lib/marketplace-publish.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const dep = (name, annotations = {}, replicas = 1, part = 'mai-marketplace') => ({ metadata: { name, namespace: 'mai-apps', labels: { 'app.kubernetes.io/part-of': part }, annotations }, spec: { replicas } });
 const json = { items: [dep('old', { 'mai.dev/owner': 'a@x.io', 'mai.dev/expires': '2026-11-30' }), dep('soon', { 'mai.dev/owner': 'b@x.io', 'mai.dev/expires': '2026-12-10' }), dep('fine', { 'mai.dev/owner': 'gone@x.io', 'mai.dev/expires': '2027-05-01' }), dep('bypass'), dep('other', {}, 1, 'something-else')] };

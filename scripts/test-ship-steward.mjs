@@ -8,20 +8,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { runSteward, parseCommand, stewardRules, forbiddenMatchers, forbiddenTouched, createAgentRunner, ROUND_MARKER, RETRY_MARKER, classifyFailure } from '../electron/lib/ship/steward.js';
 import { LABELS } from '../electron/lib/ship/approve.js';
+import { check, pass, fail } from './lib/check.mjs';
 
 process.env.MAI_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'mai-steward-data-'));
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
 
 const SHIP_ON = 'version: 1\nproviders:\n  steward: agentrouter/claude-opus-5-5\nsteward:\n  enabled: true\n  max_rounds: 2\n  commands: ["node test.js"]\n';
 const POLICY = 'version: 1\nmode: observe\nrules:\n  - name: migrations\n    match: { any_path: ["**/migrations/**"] }\n    decision: require_human\n  - name: docs\n    match: { paths: ["**/*.md"] }\n    decision: approve\ndefault: require_human\n';

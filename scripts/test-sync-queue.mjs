@@ -3,18 +3,7 @@
  * (подписка на запись артефактов — в test-storage-safety, там Electron).
  */
 import { createSyncQueue } from '../electron/lib/sync-queue.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 /** Ручные таймеры: время двигаем сами. */
 function fakeTimers() {

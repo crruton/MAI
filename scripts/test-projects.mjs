@@ -5,18 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createProjectStore, checkDir, projectPrompt, connectorAllowed } from '../electron/lib/projects.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-projects-'));
 const main = path.join(tmp, 'Отчёты');
 const extra = path.join(tmp, 'Выгрузки');

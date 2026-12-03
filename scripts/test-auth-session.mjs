@@ -4,18 +4,8 @@
  */
 import { corporatePolicy, tokenState, stampTokens, refreshTokens, identityFromToken, sessionGate, LOGIN_CHANNELS, roleAtLeast, roleFromClaims } from '../electron/lib/auth-session.js';
 import { IPC_PERMISSIONS, guardIpc } from '../electron/lib/ipc-permissions.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const jwt = (payload) => `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.s`;
 
 console.log('[1] политика организации');

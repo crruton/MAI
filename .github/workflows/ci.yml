@@ -105,6 +105,9 @@ jobs:
 
       - name: Тесты
         run: npm test
+        env:
+          # Холодный раннер: первый PowerShell с WinRT в test-ocr бывает дольше 20 с.
+          MAI_OCR_PROBE_TIMEOUT_MS: '90000'
 
       - name: Проверки только для Windows
         run: node scripts/test-windows.mjs

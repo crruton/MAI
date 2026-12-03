@@ -13,22 +13,11 @@ import {
   removeSessionUploads,
   adoptDraftUploads,
 } from '../electron/lib/attachments.js';
+import { check, pass, fail } from './lib/check.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-att-'));
 const project = path.join(tmp, 'project');
 fs.mkdirSync(project, { recursive: true });
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 
 /* --- сборка ZIP вручную (store + deflate) --- */
 function buildZip(files) {

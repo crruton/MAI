@@ -8,18 +8,8 @@ import { PDFDocument, StandardFonts, PDFName } from 'pdf-lib';
 import { pdfTools, parsePages, defaultFilledName } from '../electron/lib/tools/pdf.js';
 import { toolEntry, runToolCall } from '../electron/lib/tool-runner.js';
 import { subjectOf, summarize, suggestRules, classifyTool } from '../electron/lib/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mai-pdft-')));
 const ctx = { projectDir: dir };
 const policy = { getMode: () => 'bypass', getRules: () => ({}) };

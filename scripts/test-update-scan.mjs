@@ -3,18 +3,7 @@
  * ls, навыки, CLI и приложение, полный скан, расписание, аргументы установки.
  */
 import { bumpKind, parseOutdated, parseAudit, parseLsProblems, skillUpdates, toolUpdates, scanUpdates, scanDue, installArgs } from '../electron/lib/update-scan.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] версии');
 check('major / minor / patch / same / unknown', bumpKind('1.2.3', '2.0.0') === 'major' && bumpKind('1.2.3', '1.3.0') === 'minor' && bumpKind('1.2.3', '1.2.4') === 'patch' && bumpKind('1.2.3', '1.2.3') === 'same' && bumpKind('', '1.0.0') === 'unknown' && bumpKind('v4.8.1', '4.10.0') === 'minor');

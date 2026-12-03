@@ -3,18 +3,7 @@
  * задача агенту, итог, сбой → blocked, гонка воркеров, dry-run. CLI Multica и `mai -p` подменены.
  */
 import { workerListArgs, normalizeIssues, workerPrompt, resultComment, runWorkerOnce, formatReport } from '../electron/lib/multica-worker.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] разбор и тексты');
 check('список: агент, статус todo, JSON, workspace и проект', workerListArgs('mai-dev', { limit: 5 }, { workspaceId: 'ws', projectId: 'p1' }).join(' ') === '--workspace-id ws issue list --output json --assignee mai-dev --status todo --limit 5 --project p1');

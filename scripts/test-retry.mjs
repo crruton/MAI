@@ -2,18 +2,8 @@
  * Классификация сбоев и паузы (CC13.2, CC13.3, ADR 0057).
  */
 import { isTransient, needsFallback, retryDelay, describeError, RETRY_DELAYS } from '../electron/lib/retry.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const e = (status, message = 'x', extra = {}) => Object.assign(new Error(message), status ? { status } : {}, extra);
 check('429, 500, 502, 503, 529 — временные', [429, 500, 502, 503, 529].every((s) => isTransient(e(s))));
 check('400, 401, 404 — нет', ![400, 401, 404].some((s) => isTransient(e(s))));

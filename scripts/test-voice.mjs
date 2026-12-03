@@ -2,18 +2,7 @@
  * Голосовой ввод (F18, ADR 0092): выбор движка, проверка провайдера, распознавание.
  */
 import { voiceConfig, providerVoiceStatus, providerTranscribe } from '../electron/lib/voice.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const providers = { openai: { name: 'OpenAI', baseURL: 'https://api.example/v1', apiKey: 'k' }, nokey: { name: 'Без ключа', baseURL: 'https://x/v1', apiKey: '' } };
 const resolve = (key) => {

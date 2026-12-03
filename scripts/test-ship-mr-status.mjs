@@ -4,18 +4,7 @@
 import { mrStatus, glabFetch, collectMrStatuses } from '../electron/lib/ship/mr-status.js';
 import { decisionMarker } from '../electron/lib/ship/report.js';
 import { costMarker } from '../electron/lib/ship/cost.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const decision = (sha, d = 'approve', at = '2026-11-27T10:00:00Z') => ({ body: decisionMarker({ v: 1, project: '1', iid: 7, sha, decision: d, action: d === 'approve' ? 'approve' : 'needs_human', rule: 'docs', mode: 'enforce', at }) });
 const finding = (resolved) => ({ notes: [{ body: 'находка <!-- mai-ship:finding:0123456789abcdef -->', resolved, resolvable: true }] });

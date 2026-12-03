@@ -3,18 +3,7 @@
  */
 import { createGitlab } from '../electron/lib/ship/gitlab.js';
 import { runReview, addedLines, parseFindings, fingerprint, mergeFindings, lensesFor, createReviewModel, BLOCKING_LABEL, FINDING_MARKER } from '../electron/lib/ship/review.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const DIFF = '@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = input;\n+eval(input);\n const c = 3;\n';
 function fakeGitlab({ ship = 'version: 1\nenabled: true\nreview:\n  level: standard\nproviders:\n  reviewer: agentrouter/claude-opus-5-5\n  approver: openai/gpt-5.1\n', labels = [], draft = false } = {}) {

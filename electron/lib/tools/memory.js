@@ -1,4 +1,5 @@
 import { MEMORY_SCOPES, readMemoryState, saveMemory } from '../memory.js';
+import { toolSchema } from './common.js';
 
 /**
  * Инструменты агента для памяти (бэклог №4).
@@ -21,25 +22,19 @@ function scopeOf(value) {
 
 export const memoryTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'memory_read',
-        description:
-          'Прочитать память проекта и глобальную память (memory.md) вместе со списком версий. ' +
-          'Память уже есть в системном промпте, но инструмент нужен, если она обрезана или нужна история.',
-        parameters: {
-          type: 'object',
-          properties: {
-            scope: {
-              type: 'string',
-              enum: MEMORY_SCOPES,
-              description: 'Какой уровень читать. Без значения — оба.',
-            },
-          },
+    schema: toolSchema({
+      name: 'memory_read',
+      description:
+        'Прочитать память проекта и глобальную память (memory.md) вместе со списком версий. ' +
+        'Память уже есть в системном промпте, но инструмент нужен, если она обрезана или нужна история.',
+      properties: {
+        scope: {
+          type: 'string',
+          enum: MEMORY_SCOPES,
+          description: 'Какой уровень читать. Без значения — оба.',
         },
       },
-    },
+    }),
     async run(ctx, args) {
       const state = readMemoryState(ctx.projectDir);
       const scope = args?.scope ? scopeOf(args.scope) : '';
@@ -63,28 +58,22 @@ export const memoryTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'memory_append',
-        description:
-          'Дописать блок в конец памяти (memory.md) и создать версию. Подтверждение зависит от режима разрешений. ' +
-          'Пиши коротко: решение, причина, границы применимости. Не дублируй то, что уже записано.',
-        parameters: {
-          type: 'object',
-          properties: {
-            text: { type: 'string', description: 'Что дописать. Markdown, обычно один пункт списка.' },
-            scope: {
-              type: 'string',
-              enum: MEMORY_SCOPES,
-              description: 'Уровень памяти. По умолчанию project.',
-            },
-            note: { type: 'string', description: 'Короткая пометка к версии для истории' },
-          },
-          required: ['text'],
+    schema: toolSchema({
+      name: 'memory_append',
+      description:
+        'Дописать блок в конец памяти (memory.md) и создать версию. Подтверждение зависит от режима разрешений. ' +
+        'Пиши коротко: решение, причина, границы применимости. Не дублируй то, что уже записано.',
+      properties: {
+        text: { type: 'string', description: 'Что дописать. Markdown, обычно один пункт списка.' },
+        scope: {
+          type: 'string',
+          enum: MEMORY_SCOPES,
+          description: 'Уровень памяти. По умолчанию project.',
         },
+        note: { type: 'string', description: 'Короткая пометка к версии для истории' },
       },
-    },
+      required: ['text'],
+    }),
     async run(ctx, args) {
       const scope = scopeOf(args?.scope);
       const addition = String(args?.text ?? '').trim();

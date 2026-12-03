@@ -21,18 +21,7 @@ import { DATA_TOOLS } from '../electron/lib/injection.js';
 import { PERMISSION_MODES, MODE_INFO, normalizeMode } from '../electron/lib/permissions.js';
 import { permissionPlan, RUNTIME_PRESETS } from '../electron/lib/runtimes.js';
 import { DEFAULT_GUARDRAILS } from '../electron/lib/guardrails.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const ev = (tool, subject, mode, rules = {}, extra = {}) =>
   evaluate({ tool, subject, mode, rules, guardrails: DEFAULT_GUARDRAILS, ...extra });

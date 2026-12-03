@@ -2,18 +2,8 @@
  * MAI Ship: журнал решений и согласие approver ↔ человек (E3.F6, E3.G2, ADR 0121).
  */
 import { decisionRecord, decisionMarker, parseDecision, humanOutcome, agrees, agreementReport, formatReport, collectDecisions, flowMetrics, formatFlow, ENFORCE_MIN_DECIDED } from '../electron/lib/ship/report.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const dec = (decision, rule, sha = 'S1') => ({ v: 1, decision, rule, sha, mode: 'observe', at: '2026-11-26T10:00:00Z' });
 const mr = (iid, state, sha = 'S1') => ({ iid, state, sha });
 

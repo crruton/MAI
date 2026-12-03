@@ -8,18 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { listRoles, installRole } from '../electron/lib/roles.js';
 import { listPackages, packageDirs } from '../electron/lib/packages.js';
 import { listCustomCommands } from '../electron/lib/commands.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rolesDir = path.join(here, '..', 'roles');
 // На Windows git отдаёт файлы с CRLF — сверяем содержимое без учёта перевода строк.

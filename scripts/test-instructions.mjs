@@ -6,18 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { expandImports, projectInstructions, nestedInstructions, cursorRules } from '../electron/lib/instructions.js';
 import { memoryForPrompt, MEMORY_LIMITS } from '../electron/lib/memory-limits.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-instr-'));
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-instr-out-'));
 const write = (rel, text, base = root) => {

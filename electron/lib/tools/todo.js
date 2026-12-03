@@ -6,6 +6,8 @@
  * последнего вызова), отдельного хранилища нет. Класс `read`: файлы не меняются.
  */
 
+import { toolSchema } from './common.js';
+
 const STATUSES = ['pending', 'in_progress', 'completed'];
 const MAX_TODOS = 30;
 
@@ -44,34 +46,28 @@ export function lastTodos(messages) {
 
 export const todoTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'todo_write',
-        description:
-          'Вести список задач для многошаговой работы (3 шага и больше). Каждый вызов заменяет список целиком. ' +
-          'Ровно одна задача in_progress; отмечай completed сразу после выполнения, не пачкой в конце.',
-        parameters: {
-          type: 'object',
-          properties: {
-            todos: {
-              type: 'array',
-              maxItems: MAX_TODOS,
-              items: {
-                type: 'object',
-                properties: {
-                  content: { type: 'string', description: 'Что сделать, повелительно: «Добавить тест»' },
-                  activeForm: { type: 'string', description: 'Как показать в работе: «Добавляю тест»' },
-                  status: { type: 'string', enum: STATUSES },
-                },
-                required: ['content', 'status'],
-              },
+    schema: toolSchema({
+      name: 'todo_write',
+      description:
+        'Вести список задач для многошаговой работы (3 шага и больше). Каждый вызов заменяет список целиком. ' +
+        'Ровно одна задача in_progress; отмечай completed сразу после выполнения, не пачкой в конце.',
+      properties: {
+        todos: {
+          type: 'array',
+          maxItems: MAX_TODOS,
+          items: {
+            type: 'object',
+            properties: {
+              content: { type: 'string', description: 'Что сделать, повелительно: «Добавить тест»' },
+              activeForm: { type: 'string', description: 'Как показать в работе: «Добавляю тест»' },
+              status: { type: 'string', enum: STATUSES },
             },
+            required: ['content', 'status'],
           },
-          required: ['todos'],
         },
       },
-    },
+      required: ['todos'],
+    }),
     precheck(_ctx, args) {
       try {
         normalizeTodos(args);

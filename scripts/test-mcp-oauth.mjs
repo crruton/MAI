@@ -11,18 +11,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpManager } from '../electron/lib/mcp.js';
 import { createOAuthStore, createOAuthProvider, startCallbackServer, clientMetadata } from '../electron/lib/mcp-oauth.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-oauth-'));
 // Поддельный шифр: проверяем, что на диск не попадает открытый токен.

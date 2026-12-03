@@ -29,7 +29,7 @@ export function ownMarketplaces() {
 const handlers = [];
 const handle = (channel, fn) => handlers.push([channel, fn]);
 // Контекст main-процесса (ADR 0142): задаётся в register() до регистрации каналов.
-let audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces;
+let audit, isTrusted, packagesFor, syncMcp, marketplaces;
 
 /**
  * Каталоги команды для навыков роли (E1.7, ADR 0115): подключённые в /packages, у которых
@@ -76,7 +76,7 @@ handle('packages:install', async (_e, payload = {}) => {
   try {
     const pkg = installPackage({ from: payload.from, dataDir: dataDir(), replace: payload.replace === true });
     retirePluginHosts();
-    await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
+    await syncMcp(loadSettings().projectDir);
     audit({ at: new Date().toISOString(), tool: 'package:install', source: 'user', cls: 'external', subject: `${pkg.name} ← ${String(payload.from).slice(0, 300)}`, decision: 'allow' });
     return { ok: true, package: pkg, warnings: packageSkillWarnings(pkg.name) };
   } catch (err) {
@@ -88,7 +88,7 @@ handle('packages:uninstall', async (_e, name) => {
   try {
     uninstallPackage({ name, dataDir: dataDir() });
     retirePluginHosts();
-    await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
+    await syncMcp(loadSettings().projectDir);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err?.message || String(err) };
@@ -101,7 +101,7 @@ handle('packages:toggle', async (_e, payload = {}) => {
   packages[String(payload.name)] = { ...(packages[payload.name] || {}), enabled: payload.enabled === true };
   saveSettings({ packages });
   retirePluginHosts();
-  await mcp.sync(mcpConfigs(settings.projectDir)).catch(() => {});
+  await syncMcp(settings.projectDir);
   return { ok: true };
 });
 
@@ -185,7 +185,7 @@ handle('marketplace:install', async (_e, payload = {}) => {
     packages[pkg.name] = { ...(packages[pkg.name] || {}), origin };
     saveSettings({ packages });
     retirePluginHosts();
-    await mcp.sync(mcpConfigs(settings.projectDir)).catch(() => {});
+    await syncMcp(settings.projectDir);
     audit({ at: new Date().toISOString(), tool: 'package:install', source: 'user', cls: 'external', subject: `${pkg.name} ${pkg.version} ← каталог ${market.name}`, decision: 'allow' });
     return { ok: true, package: pkg, warnings: packageSkillWarnings(pkg.name), ...marketplaceView() };
   } catch (err) {
@@ -195,6 +195,6 @@ handle('marketplace:install', async (_e, payload = {}) => {
 
 /** @param {import('electron').IpcMain} ipc @param {import('../app-context.js').AppContext} ctx */
 export function register(ipc, ctx) {
-  ({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces } = ctx);
+  ({ audit, isTrusted, packagesFor, syncMcp, marketplaces } = ctx);
   for (const [channel, fn] of handlers) ipc.handle(channel, fn);
 }

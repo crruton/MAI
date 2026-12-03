@@ -9,18 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { checkCatalog, scanText, frontmatter, skillRefs, loadPolicy } from '../electron/lib/catalog-check.js';
 import { readCatalog, installFromMarketplace } from '../electron/lib/marketplace.js';
 import { listPackages } from '../electron/lib/packages.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 console.log('[1] каталог репозитория');

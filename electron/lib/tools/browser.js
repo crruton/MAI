@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isPaymentAction } from '../browser-agent.js';
+import { toolSchema } from './common.js';
 
 /**
  * Инструменты браузера агента (CW4.1, CW4.2, ADR 0069). Сам браузер —
@@ -15,10 +16,8 @@ function need(ctx) {
   return ctx.browser;
 }
 
-const tool = (name, description, properties = {}, required = []) => ({
-  type: 'function',
-  function: { name, description, parameters: { type: 'object', properties, required } },
-});
+// У браузера required всегда есть, пусть и пустой.
+const tool = (name, description, properties = {}, required = []) => toolSchema({ name, description, properties, required });
 
 export const browserTools = [
   {

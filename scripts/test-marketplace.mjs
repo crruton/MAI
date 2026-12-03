@@ -7,18 +7,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { compareVersions, readCatalog, listMarketplaces, refreshMarketplace, installFromMarketplace, normalizeMarketplace, isGitSource } from '../electron/lib/marketplace.js';
 import { listPackages } from '../electron/lib/packages.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const err = (fn) => {
   try {
     fn();

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { PDFDocument, PDFName, PDFBool, PDFHexString, PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
 import { resolveInside, assertNotSecret } from './fs.js';
 import { defaultFilledName } from './pdf-names.js';
+import { toolSchema } from './common.js';
 
 export { defaultFilledName };
 
@@ -116,26 +117,20 @@ function fillForm(doc, values) {
 
 export const pdfTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'pdf_merge',
-        description:
-          'Собрать PDF из нескольких файлов и/или выбрать страницы: inputs — по порядку, у каждого pages вроде "1-3,5" (пусто — все). ' +
-          'Так же вырезаются страницы из одного файла. Исходные файлы не меняются.',
-        parameters: {
-          type: 'object',
-          properties: {
-            inputs: {
-              type: 'array',
-              items: { type: 'object', properties: { path: { type: 'string' }, pages: { type: 'string' } }, required: ['path'] },
-            },
-            output: { type: 'string', description: 'Итоговый .pdf' },
-          },
-          required: ['inputs', 'output'],
+    schema: toolSchema({
+      name: 'pdf_merge',
+      description:
+        'Собрать PDF из нескольких файлов и/или выбрать страницы: inputs — по порядку, у каждого pages вроде "1-3,5" (пусто — все). ' +
+        'Так же вырезаются страницы из одного файла. Исходные файлы не меняются.',
+      properties: {
+        inputs: {
+          type: 'array',
+          items: { type: 'object', properties: { path: { type: 'string' }, pages: { type: 'string' } }, required: ['path'] },
         },
+        output: { type: 'string', description: 'Итоговый .pdf' },
       },
-    },
+      required: ['inputs', 'output'],
+    }),
     precheck(ctx, args) {
       if (!Array.isArray(args.inputs) || !args.inputs.length) return 'Нужен хотя бы один входной PDF';
       try {
@@ -169,14 +164,12 @@ export const pdfTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'pdf_fields',
-        description: 'Поля формы PDF (AcroForm): имя, тип, текущее значение, варианты. Заполнить — pdf_form.',
-        parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
-      },
-    },
+    schema: toolSchema({
+      name: 'pdf_fields',
+      description: 'Поля формы PDF (AcroForm): имя, тип, текущее значение, варианты. Заполнить — pdf_form.',
+      properties: { path: { type: 'string' } },
+      required: ['path'],
+    }),
     async run(ctx, args) {
       const { file, doc } = await loadPdf(ctx, args.path);
       const fields = doc.getForm().getFields().map(describeField);
@@ -185,25 +178,19 @@ export const pdfTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'pdf_form',
-        description:
-          'Заполнить форму PDF: values {имя поля: значение} (имена — из pdf_fields), сохранить в output ' +
-          '(по умолчанию «<имя> (заполнено).pdf», исходник не меняется). Флажки — true/false, списки — один из вариантов. flatten: true — поля станут обычным текстом.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            values: { type: 'object', additionalProperties: true },
-            output: { type: 'string' },
-            flatten: { type: 'boolean' },
-          },
-          required: ['path', 'values'],
-        },
+    schema: toolSchema({
+      name: 'pdf_form',
+      description:
+        'Заполнить форму PDF: values {имя поля: значение} (имена — из pdf_fields), сохранить в output ' +
+        '(по умолчанию «<имя> (заполнено).pdf», исходник не меняется). Флажки — true/false, списки — один из вариантов. flatten: true — поля станут обычным текстом.',
+      properties: {
+        path: { type: 'string' },
+        values: { type: 'object', additionalProperties: true },
+        output: { type: 'string' },
+        flatten: { type: 'boolean' },
       },
-    },
+      required: ['path', 'values'],
+    }),
     precheck(ctx, args) {
       if (!args.values || typeof args.values !== 'object' || !Object.keys(args.values).length) return 'Нужны values {имя поля: значение}; список полей — pdf_fields';
       return null;

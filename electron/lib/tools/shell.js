@@ -4,7 +4,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { checkCommand } from '../guardrails.js';
 import { createOutputDecoder, withUtf8Console } from '../encoding.js';
 import { sandboxPlan, dockerRunArgs } from '../shell-sandbox.js';
-import { normalizeRoots, resolveIn } from '../workroots.js';
+import { resolveIn } from '../workroots.js';
+import { toolSchema, workRoots } from './common.js';
 import { killTree as killProcessTree, spawnShell, shellLabel } from '../proc.js';
 
 const MAX_OUTPUT = 200_000; // дальше — единый лимит runToolCall: остальное в файл (CC1.13)
@@ -47,9 +48,8 @@ export function effectiveCommand(ctx, args) {
 /** Рабочая папка команды: всегда внутри проекта, если не включён доступ вне проекта. */
 export function resolveCwd(ctx, cwd) {
   // Рабочая папка — в проекте или в добавленной папке чата (`@имя/…`, ADR 0045).
-  const roots = ctx?.roots || normalizeRoots(ctx?.projectDir || process.cwd());
   try {
-    return resolveIn(roots, cwd || '.', { allowOutside: Boolean(ctx?.allowOutsideProject) });
+    return resolveIn(workRoots(ctx), cwd || '.', { allowOutside: Boolean(ctx?.allowOutsideProject) });
   } catch (err) {
     throw new Error(`Рабочая папка: ${err.message}`);
   }
@@ -57,23 +57,17 @@ export function resolveCwd(ctx, cwd) {
 
 export const shellTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'run_shell',
-        description:
-          'Выполнить команду в папке проекта в оболочке из настроек (по умолчанию cmd.exe на Windows, bash/zsh/sh на macOS и Linux). Подтверждение зависит от режима разрешений. Возвращает stdout, stderr и код возврата.',
-        parameters: {
-          type: 'object',
-          properties: {
-            command: { type: 'string', description: 'Команда целиком' },
-            cwd: { type: 'string', description: 'Рабочая папка относительно проекта' },
-            background: { type: 'boolean', description: 'Запустить в фоне (сервер, долгая сборка) и сразу вернуть id; вывод — shell_output, остановка — shell_kill' },
-          },
-          required: ['command'],
-        },
+    schema: toolSchema({
+      name: 'run_shell',
+      description:
+        'Выполнить команду в папке проекта в оболочке из настроек (по умолчанию cmd.exe на Windows, bash/zsh/sh на macOS и Linux). Подтверждение зависит от режима разрешений. Возвращает stdout, stderr и код возврата.',
+      properties: {
+        command: { type: 'string', description: 'Команда целиком' },
+        cwd: { type: 'string', description: 'Рабочая папка относительно проекта' },
+        background: { type: 'boolean', description: 'Запустить в фоне (сервер, долгая сборка) и сразу вернуть id; вывод — shell_output, остановка — shell_kill' },
       },
-    },
+      required: ['command'],
+    }),
     async run(ctx, args) {
       // Разрешение уже получено в цикле агента (PolicyEngine). Guardrails
       // проверяются ещё раз — защита в глубину для прямых вызовов.
@@ -203,14 +197,11 @@ export function disposeBackground() {
 
 export const backgroundTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'shell_output',
-        description: 'Новый вывод фоновой команды (run_shell с background: true) и её состояние. Без id — список фоновых команд.',
-        parameters: { type: 'object', properties: { id: { type: 'string' }, all: { type: 'boolean', description: 'Весь буфер, а не только новое' } } },
-      },
-    },
+    schema: toolSchema({
+      name: 'shell_output',
+      description: 'Новый вывод фоновой команды (run_shell с background: true) и её состояние. Без id — список фоновых команд.',
+      properties: { id: { type: 'string' }, all: { type: 'boolean', description: 'Весь буфер, а не только новое' } },
+    }),
     async run(ctx, args) {
       if (!args?.id) {
         const list = listBackground();
@@ -226,14 +217,12 @@ export const backgroundTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'shell_kill',
-        description: 'Остановить фоновую команду вместе с дочерними процессами.',
-        parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-      },
-    },
+    schema: toolSchema({
+      name: 'shell_kill',
+      description: 'Остановить фоновую команду вместе с дочерними процессами.',
+      properties: { id: { type: 'string' } },
+      required: ['id'],
+    }),
     async run(ctx, args) {
       const entry = background.get(String(args.id));
       if (!entry) return `Нет фоновой команды ${args.id}`;

@@ -6,18 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRecorder, touchedFiles } from '../electron/lib/checkpoints.js';
 import { sessionResults, resultFile, previewResult, canOpen } from '../electron/lib/results.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-results-'));
 const data = path.join(tmp, 'data');
 const project = path.join(tmp, 'proj');

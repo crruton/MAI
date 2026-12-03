@@ -4,18 +4,7 @@
  */
 import { buildContext, contextHash, parseReport, diffReports, renderMarkdown, calibrate, MAX_CONTEXT } from '../electron/lib/calibrator.js';
 import { BUILTIN_AGENTS } from '../electron/lib/agent-defs.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const parts = {
   prd: '# PRD\nПользователи входят через SSO.',

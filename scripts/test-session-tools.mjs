@@ -6,18 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createSessionStore } from '../electron/lib/session-store.js';
 import { cleanTitle } from '../electron/lib/titles.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-sess-'));
 const store = createSessionStore(tmp);
 

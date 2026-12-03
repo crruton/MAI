@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { readDirCached, readMarkdown } from './catalog-files.js';
 
 /**
  * Встроенные команды — одно описание для main и окна (R4.2): имя, описание, подсказка аргументов,
@@ -59,18 +60,6 @@ export const BUILTIN_COMMANDS = [
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
-function parseFrontmatter(raw) {
-  const text = String(raw || '').replace(/^﻿/, '');
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!match) return { meta: {}, body: text };
-  const meta = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    const m = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line.trim());
-    if (m) meta[m[1]] = m[2].replace(/^["']|["']$/g, '');
-  }
-  return { meta, body: text.slice(match[0].length) };
-}
-
 /** Порядок: проект → пакеты (ADR 0037) → глобальные; первая команда с именем побеждает. */
 function commandDirs(projectDir, dataDir, { includeProject = true, extraDirs = [] } = {}) {
   const dirs = [];
@@ -86,7 +75,7 @@ export function listCustomCommands(projectDir, dataDir, options = {}) {
   for (const { source, dir } of commandDirs(projectDir, dataDir, options)) {
     let entries = [];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = readDirCached(dir);
     } catch {
       continue;
     }
@@ -97,7 +86,7 @@ export function listCustomCommands(projectDir, dataDir, options = {}) {
       if (BUILTIN_COMMANDS.some((c) => c.name === name.toLowerCase() && !c.overridable)) continue; // встроенные не переопределяются (кроме overridable)
       const file = path.join(dir, entry.name);
       try {
-        const { meta, body } = parseFrontmatter(fs.readFileSync(file, 'utf8'));
+        const { meta, body } = readMarkdown(file);
         seen.set(name.toLowerCase(), {
           name,
           description: meta.description || body.split(/\r?\n/).find((l) => l.trim())?.slice(0, 120) || '',

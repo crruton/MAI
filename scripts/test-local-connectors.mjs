@@ -2,18 +2,8 @@
  * Локальные коннекторы (CW3.3, ADR 0072): карточки из проверок сервисов.
  */
 import { localConnectors } from '../electron/lib/local-connectors.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const byId = (cards) => Object.fromEntries(cards.map((c) => [c.id, c]));
 
 console.log('[1] ничего не настроено');

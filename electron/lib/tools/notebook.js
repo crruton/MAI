@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { resolveInside, assertNotSecret, markRead, readGuard } from './fs.js';
+import { toolSchema } from './common.js';
 
 /**
  * Ноутбуки Jupyter (CC1.10, ADR 0079): `read_file` показывает .ipynb по ячейкам,
@@ -126,27 +127,21 @@ function planNotebookEdit(ctx, args) {
 
 export const notebookTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'notebook_edit',
-        description:
-          'Изменить ноутбук Jupyter (.ipynb): заменить текст ячейки, вставить новую или удалить. Сначала прочитай ноутбук read_file — он покажет ячейки с номерами. ' +
-          'У изменённой ячейки кода старый вывод сбрасывается.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            cell: { type: 'number', description: 'Номер ячейки с 0 (для insert — куда вставить; по умолчанию в конец)' },
-            cell_id: { type: 'string', description: 'id ячейки вместо номера' },
-            new_source: { type: 'string', description: 'Новый текст ячейки' },
-            cell_type: { type: 'string', enum: ['code', 'markdown'] },
-            edit_mode: { type: 'string', enum: ['replace', 'insert', 'delete'], description: 'По умолчанию replace' },
-          },
-          required: ['path'],
-        },
+    schema: toolSchema({
+      name: 'notebook_edit',
+      description:
+        'Изменить ноутбук Jupyter (.ipynb): заменить текст ячейки, вставить новую или удалить. Сначала прочитай ноутбук read_file — он покажет ячейки с номерами. ' +
+        'У изменённой ячейки кода старый вывод сбрасывается.',
+      properties: {
+        path: { type: 'string' },
+        cell: { type: 'number', description: 'Номер ячейки с 0 (для insert — куда вставить; по умолчанию в конец)' },
+        cell_id: { type: 'string', description: 'id ячейки вместо номера' },
+        new_source: { type: 'string', description: 'Новый текст ячейки' },
+        cell_type: { type: 'string', enum: ['code', 'markdown'] },
+        edit_mode: { type: 'string', enum: ['replace', 'insert', 'delete'], description: 'По умолчанию replace' },
       },
-    },
+      required: ['path'],
+    }),
     precheck(ctx, args) {
       const plan = planNotebookEdit(ctx, args);
       return typeof plan === 'string' ? plan : null;

@@ -5,18 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { listChanges, taskMarker, parseTaskMarker, statusUpdatesFromIssues, applyTaskStatuses } from '../electron/lib/openspec.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-openspec-'));
 const write = (name, text) => {

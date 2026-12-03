@@ -6,18 +6,7 @@ import {
   DEFAULT_PERMISSION_MODE,
   MODE_INFO,
 } from '../electron/lib/permissions.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 // Решение — рабочий движок policy.evaluate (ADR 0027), классы — его таблица. Раньше тест проверял
 // упрощённый decide() из permissions.js, которым приложение не пользовалось (R1.1).

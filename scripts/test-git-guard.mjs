@@ -8,18 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { pushViolation, currentBranch } from '../electron/lib/git-guard.js';
 import { shellTools } from '../electron/lib/tools/shell.js';
 import { toolEntry, runToolCall } from '../electron/lib/tool-runner.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const v = (cmd, branch = 'dev', list) => pushViolation(cmd, { branchOf: () => branch, ...(list ? { protectedBranches: list } : {}) });
 console.log('[1] разбор');
 check('git push origin main — запрет', /main/.test(v('git push origin main')));

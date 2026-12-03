@@ -1,5 +1,6 @@
 import { listSkills, skillFiles, readSkillFile } from '../skills.js';
 import { parseRule } from '../policy.js';
+import { toolSchema } from './common.js';
 
 /**
  * Правила из `allowed-tools` навыка, которые можно выдать на прогон (CC10.4).
@@ -18,23 +19,17 @@ function grantableRules(list = []) {
 
 export const skillTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'load_skill',
-        description:
-          'Загрузить навык по имени: текст SKILL.md и список его файлов. С параметром file — прочитать файл навыка ' +
-          '(справка, шаблон, скрипт). Список навыков и их описания есть в системном промпте.',
-        parameters: {
-          type: 'object',
-          properties: {
-            name: { type: 'string' },
-            file: { type: 'string', description: 'Файл внутри навыка, путь из списка файлов' },
-          },
-          required: ['name'],
-        },
+    schema: toolSchema({
+      name: 'load_skill',
+      description:
+        'Загрузить навык по имени: текст SKILL.md и список его файлов. С параметром file — прочитать файл навыка ' +
+        '(справка, шаблон, скрипт). Список навыков и их описания есть в системном промпте.',
+      properties: {
+        name: { type: 'string' },
+        file: { type: 'string', description: 'Файл внутри навыка, путь из списка файлов' },
       },
-    },
+      required: ['name'],
+    }),
     async run(ctx, args) {
       const skills = listSkills(ctx.projectDir, { includeProject: ctx.trusted !== false, extraDirs: ctx.skillDirs || [] });
       const found =

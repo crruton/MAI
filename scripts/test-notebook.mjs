@@ -7,18 +7,8 @@ import path from 'node:path';
 import { fsTools } from '../electron/lib/tools/fs.js';
 import { notebookTools, renderNotebook } from '../electron/lib/tools/notebook.js';
 import { toolEntry, runToolCall } from '../electron/lib/tool-runner.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-nb-'));
 const nbFile = path.join(dir, 'анализ.ipynb');
 const nb = {

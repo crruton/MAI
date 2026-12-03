@@ -3,18 +3,7 @@
  * и вызванные, но не найденные навыки.
  */
 import { sessionUsage, skillUsage } from '../electron/lib/skill-usage.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const load = (id, name, extra = {}) => ({ id, type: 'function', function: { name: 'load_skill', arguments: JSON.stringify({ name, ...extra }) } });
 const now = Date.parse('2026-12-01T12:00:00Z');

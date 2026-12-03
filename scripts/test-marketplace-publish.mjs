@@ -5,18 +5,7 @@
  */
 import { parseAllDocuments } from 'yaml';
 import { renderK8s, publishToAuthentik, appHost } from '../electron/lib/marketplace-publish.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const m = { version: 1, name: 'report-builder', title: 'Отчёты', description: 'Сводки', owner: { email: 'anna@example.com', name: 'Анна' }, image: 'harbor.example.com/apps/report-builder:1.4.2', dataClass: 'internal', access: { groups: ['finance', 'guest'] }, expires: '2027-06-30', health: { path: '/healthz', port: 8080 }, resources: { memory: '512Mi', cpu: '200m' } };
 

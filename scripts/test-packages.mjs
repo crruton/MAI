@@ -9,18 +9,8 @@ import { readPackage, listPackages, packageDirs, packageHooks, packageMcpServers
 import { listCustomCommands } from '../electron/lib/commands.js';
 import { listAgentDefs } from '../electron/lib/agent-defs.js';
 import { collectHooks } from '../electron/lib/hooks.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const err = (fn) => {
   try {
     fn();
