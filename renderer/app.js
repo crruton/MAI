@@ -2201,7 +2201,8 @@ function bindHeader() {
 
 /** Кнопки отправки, голоса, остановки и выбор модели и рантайма. */
 function bindRunControls() {
-  $('#send').addEventListener('click', send);
+  // Без обёртки send получил бы событие клика как override и молча вышел бы: кнопка не отправляла.
+  $('#send').addEventListener('click', () => send());
   $('#mic').addEventListener('click', toggleVoice);
   $('#stop').addEventListener('click', stopRun);
   $('#model-select').addEventListener('change', async (event) => {
