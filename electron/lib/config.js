@@ -330,89 +330,87 @@ export function loadSettings() {
   return settings;
 }
 
+/** «***» из окна — значит «оставить прежнее значение». */
+const MASK = '***';
+const keepMasked = (value, previous) => (value === MASK ? previous : value);
+
+/** Провайдеры: пустой ключ или маска — прежний ключ того же провайдера. */
+function mergeProviders(patchProviders, current) {
+  const providers = {};
+  for (const [id, provider] of Object.entries(patchProviders)) {
+    const previous = current.providers?.[id] || {};
+    const merged = { ...provider };
+    if (!merged.apiKey || merged.apiKey === MASK) merged.apiKey = previous.apiKey || '';
+    providers[id] = cleanProvider(id, merged);
+  }
+  return providers;
+}
+
+/** Каналы уведомлений: «***» из окна — прежний токен/адрес того же канала (по id). */
+function mergeChannels(channels, previous) {
+  const old = new Map((previous.channels || []).map((c) => [c.id, c]));
+  return channels.map((c) => {
+    const was = old.get(c.id) || {};
+    // Старый одиночный webhook переехал в канал «legacy».
+    const oldUrl = c.id === 'legacy' && !was.url ? previous.webhookUrl : was.url;
+    return { ...c, ...(c.token === MASK ? { token: was.token || '' } : {}), ...(c.url === MASK ? { url: oldUrl || '' } : {}) };
+  });
+}
+
+/** Уведомления (CW5.4): окно видит «***» — такое значение не затирает настоящее. */
+function mergeNotifications(patchNotify, current) {
+  const previous = current.notifications || {};
+  const next = { ...previous, ...patchNotify };
+  if (patchNotify.webhookUrl === MASK) next.webhookUrl = previous.webhookUrl || '';
+  if (Array.isArray(patchNotify.channels)) next.channels = mergeChannels(patchNotify.channels, previous);
+  return next;
+}
+
+/** Секрет в объекте настроек: пусто или маска — прежнее значение. */
+function withSecret(previous, patchValue, field) {
+  const next = { ...previous, ...patchValue };
+  if (!next[field] || next[field] === MASK) next[field] = previous[field] || '';
+  return next;
+}
+
+/** MCP: окно видит заголовки и env как «***» — такие значения не затирают настоящие. */
+function mergeMcpServers(patchServers, current) {
+  return Object.fromEntries(
+    Object.entries(patchServers).map(([name, server]) => {
+      const old = current.mcpServers?.[name] || {};
+      const restore = (field) =>
+        server?.[field] ? { [field]: Object.fromEntries(Object.entries(server[field]).map(([k, v]) => [k, keepMasked(v, old[field]?.[k])]).filter(([, v]) => v !== undefined)) } : {};
+      return [name, { ...server, ...restore('headers'), ...restore('env') }];
+    }),
+  );
+}
+
+function mergeWebSearch(patchWeb, current) {
+  const provider = ['duckduckgo', 'searxng', 'brave'].includes(patchWeb.provider) ? patchWeb.provider : current.webSearch?.provider || 'duckduckgo';
+  const apiKey = patchWeb.apiKey === MASK || patchWeb.apiKey === undefined ? current.webSearch?.apiKey || '' : String(patchWeb.apiKey);
+  return { provider, url: String(patchWeb.url ?? current.webSearch?.url ?? ''), apiKey, allowPrivate: patchWeb.allowPrivate === true };
+}
+
+/** Разделы настроек, которые сливаются с текущими, а не заменяются целиком (R5.1: таблица). */
+const SECTION_MERGERS = {
+  providers: mergeProviders,
+  notifications: mergeNotifications,
+  infra: (value, current) => withSecret(current.infra || {}, value, 'vaultToken'),
+  mcpServers: mergeMcpServers,
+  webSearch: mergeWebSearch,
+  repowise: (value, current) => ({ ...(current.repowise || {}), ...value }),
+  shellSandbox: (value, current) => normalizeShellSandbox({ ...(current.shellSandbox || {}), ...value }),
+  guardrails: (value, current) => ({ ...(current.guardrails || DEFAULT_GUARDRAILS), ...value }),
+  telemetry: (value, current) => ({ ...(current.telemetry || DEFAULTS.telemetry), ...value }),
+  ocr: (value, current) => ({ ...(current.ocr || DEFAULTS.ocr), ...value }),
+  mas: (value, current) => withSecret(current.mas || DEFAULTS.mas, value, 'token'),
+};
+
 export function saveSettings(patch) {
   const current = loadSettings();
   const next = { ...current, ...patch };
-
-  if (patch.providers) {
-    const providers = {};
-    for (const [id, provider] of Object.entries(patch.providers)) {
-      const previous = current.providers?.[id] || {};
-      const merged = { ...provider };
-      if (!merged.apiKey || merged.apiKey === '***') merged.apiKey = previous.apiKey || '';
-      providers[id] = cleanProvider(id, merged);
-    }
-    next.providers = providers;
-  }
-
-  // Webhook уведомлений (CW5.4): окно видит «***» — такое значение не затирает настоящее.
-  if (patch.notifications) {
-    const previous = current.notifications || {};
-    next.notifications = { ...previous, ...patch.notifications };
-    if (patch.notifications.webhookUrl === '***') next.notifications.webhookUrl = previous.webhookUrl || '';
-    // Каналы: «***» из окна — прежний токен/адрес того же канала (по id).
-    if (Array.isArray(patch.notifications.channels)) {
-      const old = new Map((previous.channels || []).map((c) => [c.id, c]));
-      next.notifications.channels = patch.notifications.channels.map((c) => {
-        const was = old.get(c.id) || {};
-        // Старый одиночный webhook переехал в канал «legacy».
-        const oldUrl = c.id === 'legacy' && !was.url ? previous.webhookUrl : was.url;
-        return { ...c, ...(c.token === '***' ? { token: was.token || '' } : {}), ...(c.url === '***' ? { url: oldUrl || '' } : {}) };
-      });
-    }
-  }
-
-  if (patch.infra) {
-    const previous = current.infra || {};
-    next.infra = { ...previous, ...patch.infra };
-    if (!next.infra.vaultToken || next.infra.vaultToken === '***') {
-      next.infra.vaultToken = previous.vaultToken || '';
-    }
-  }
-
-  // Окно видит заголовки и env MCP как «***»: при сохранении такие значения не затирают настоящие.
-  if (patch.mcpServers) {
-    const keep = (value, previous) => (value === '***' ? previous : value);
-    next.mcpServers = Object.fromEntries(
-      Object.entries(patch.mcpServers).map(([name, server]) => {
-        const old = current.mcpServers?.[name] || {};
-        const restore = (field) =>
-          server?.[field] ? { [field]: Object.fromEntries(Object.entries(server[field]).map(([k, v]) => [k, keep(v, old[field]?.[k])]).filter(([, v]) => v !== undefined)) } : {};
-        return [name, { ...server, ...restore('headers'), ...restore('env') }];
-      }),
-    );
-  }
-
-  if (patch.webSearch) {
-    const provider = ['duckduckgo', 'searxng', 'brave'].includes(patch.webSearch.provider) ? patch.webSearch.provider : current.webSearch?.provider || 'duckduckgo';
-    const apiKey = patch.webSearch.apiKey === '***' || patch.webSearch.apiKey === undefined ? current.webSearch?.apiKey || '' : String(patch.webSearch.apiKey);
-    next.webSearch = { provider, url: String(patch.webSearch.url ?? current.webSearch?.url ?? ''), apiKey, allowPrivate: patch.webSearch.allowPrivate === true };
-  }
-
-  if (patch.repowise) {
-    next.repowise = { ...(current.repowise || {}), ...patch.repowise };
-  }
-
-  if (patch.shellSandbox) {
-    next.shellSandbox = normalizeShellSandbox({ ...(current.shellSandbox || {}), ...patch.shellSandbox });
-  }
-
-  if (patch.guardrails) {
-    next.guardrails = { ...(current.guardrails || DEFAULT_GUARDRAILS), ...patch.guardrails };
-  }
-
-  if (patch.telemetry) {
-    next.telemetry = { ...(current.telemetry || DEFAULTS.telemetry), ...patch.telemetry };
-  }
-
-  if (patch.ocr) {
-    next.ocr = { ...(current.ocr || DEFAULTS.ocr), ...patch.ocr };
-  }
-
-  if (patch.mas) {
-    const previous = current.mas || DEFAULTS.mas;
-    next.mas = { ...previous, ...patch.mas };
-    if (!next.mas.token || next.mas.token === '***') next.mas.token = previous.token || '';
+  for (const [key, merge] of Object.entries(SECTION_MERGERS)) {
+    if (patch[key]) next[key] = merge(patch[key], current);
   }
 
   // После миграции на реестр провайдеров старые поля не нужны (и не должны лежать открытым ключом).

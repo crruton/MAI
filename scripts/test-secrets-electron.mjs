@@ -2,6 +2,7 @@
  * Шифрование ключей настоящим safeStorage (ADR 0031).
  * Запуск: npx electron scripts/test-secrets-electron.mjs
  */
+import { finishCoverage } from './lib/electron-test-coverage.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -77,6 +78,30 @@ app.whenReady().then(async () => {
     // Окно сохраняет список серверов целиком, со звёздочками и новым сервером.
     saveSettings({ mcpServers: { ...pub2.mcpServers, extra: { url: 'https://extra.example/mcp' } } });
     check('*** из окна не затирает токены MCP', loadSettings().mcpServers.github.headers.Authorization === 'Bearer ghp_TOKEN123' && loadSettings().mcpServers.local.env.API_TOKEN === 'env-secret-1' && loadSettings().mcpServers.extra.url === 'https://extra.example/mcp');
+
+    console.log('\n[5] Маски «***» в остальных разделах (R5.1: слияние по таблице)');
+    saveSettings({
+      notifications: { webhookUrl: 'https://hook.example/1', channels: [{ id: 'c1', type: 'telegram', token: 'tg-secret', chatId: '1' }] },
+      infra: { vaultUrl: 'https://vault.example', vaultToken: 'vault-secret' },
+      mas: { url: 'http://127.0.0.1:8765', token: 'mas-secret' },
+      webSearch: { provider: 'brave', apiKey: 'brave-secret', allowPrivate: true },
+    });
+    saveSettings({
+      notifications: { webhookUrl: '***', channels: [{ id: 'c1', type: 'telegram', token: '***', chatId: '2' }, { id: 'legacy', type: 'webhook', url: '***' }] },
+      infra: { vaultUrl: 'https://vault2.example', vaultToken: '***' },
+      mas: { model: 'm2', token: '' },
+      webSearch: { provider: 'неизвестный', apiKey: '***' },
+    });
+    const merged = loadSettings();
+    check('webhook: *** — прежний адрес', merged.notifications.webhookUrl === 'https://hook.example/1');
+    check('канал: *** — прежний токен того же id, поля обновлены', merged.notifications.channels[0].token === 'tg-secret' && merged.notifications.channels[0].chatId === '2');
+    check('канал legacy: *** — адрес старого webhook', merged.notifications.channels[1].url === 'https://hook.example/1');
+    check('infra: *** — прежний токен, адрес обновлён', merged.infra.vaultToken === 'vault-secret' && merged.infra.vaultUrl === 'https://vault2.example');
+    check('MAS: пустой токен — прежний, модель обновлена, адрес сохранён', merged.mas.token === 'mas-secret' && merged.mas.model === 'm2' && merged.mas.url === 'http://127.0.0.1:8765');
+    check('поиск: неизвестный поисковик — прежний, *** — прежний ключ, allowPrivate только явно', merged.webSearch.provider === 'brave' && merged.webSearch.apiKey === 'brave-secret' && merged.webSearch.allowPrivate === false);
+    saveSettings({ guardrails: { maxCommandLength: 999 }, telemetry: { enabled: true }, ocr: { engine: 'tesseract' }, repowise: { enabled: true }, shellSandbox: { mode: 'docker' } });
+    const sections = loadSettings();
+    check('guardrails, telemetry, ocr, repowise, песочница — слияние с текущими', sections.guardrails.maxCommandLength === 999 && 'blockDangerous' in sections.guardrails && sections.telemetry.enabled === true && sections.ocr.engine === 'tesseract' && sections.repowise.enabled === true && sections.shellSandbox.mode === 'docker');
   } catch (err) {
     fail += 1;
     console.log(`  FAIL исключение: ${err?.stack || err}`);
@@ -87,5 +112,6 @@ app.whenReady().then(async () => {
     /* кеш Electron */
   }
   console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
+  await finishCoverage();
   app.exit(fail ? 1 : 0);
 });

@@ -52,5 +52,24 @@ for (const need of ['electron/lib/', 'bin/', 'scripts/mai-ship.mjs', 'package-lo
 const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'ship-image.yml'), 'utf8');
 check('публикация в GHCR — только из main', /if: github\.ref == 'refs\/heads\/main'[\s\S]*docker push/.test(wf) && (wf.match(/if: github\.ref == 'refs\/heads\/main'/g) || []).length === 2);
 
+// Контракт CLI ↔ шаблон CI (R5.1): роли и флаги, которые зовёт ci/mai-ship.gitlab-ci.yml,
+// CLI знает; флаги из справки CLI разбирает. Иначе джоба упадёт только в чужом GitLab.
+console.log('\n[контракт] mai-ship.mjs ↔ ci/mai-ship.gitlab-ci.yml');
+const cli = fs.readFileSync(path.join(root, 'scripts', 'mai-ship.mjs'), 'utf8');
+const ciTemplate = fs.readFileSync(path.join(root, 'ci', 'mai-ship.gitlab-ci.yml'), 'utf8');
+const cliRoles = JSON.parse((cli.match(/if \(!(\[[^\]]+\])\.includes\(role\)\)/)?.[1] || '[]').replace(/'/g, '"'));
+const handledFlags = new Set([...cli.matchAll(/(?:option|args\.includes)\('(--[a-z-]+)'\)/g)].map((m) => m[1]));
+const helpFlags = [...(cli.match(/console\.log\('mai ship [^\n]*/)?.[0] || '').matchAll(/(--[a-z-]+)/g)].map((m) => m[1]);
+const calls = [...ciTemplate.matchAll(/^\s*-?\s*node \S*mai-ship\.mjs (\S+)([^\n]*)$/gm)].filter((m) => !m[0].trimStart().startsWith('#'));
+check('роли CLI найдены', cliRoles.length >= 5, cliRoles.join(', '));
+check('шаблон CI вызывает CLI', calls.length >= 4, String(calls.length));
+for (const [, ciRole, rest] of calls) {
+  const flags = [...rest.matchAll(/(--[a-z-]+)/g)].map((m) => m[1]);
+  const unknown = flags.filter((f) => !handledFlags.has(f));
+  check(`CI: роль «${ciRole}» есть в CLI${flags.length ? `, флаги ${flags.join(' ')} разбираются` : ''}`, cliRoles.includes(ciRole) && unknown.length === 0, unknown.join(', '));
+}
+const undocumented = helpFlags.filter((f) => !handledFlags.has(f) && !['-h', '--help'].includes(f));
+check('флаги из справки CLI разбираются', helpFlags.length >= 6 && undocumented.length === 0, undocumented.join(', '));
+
 console.log(`\nship-cli: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
