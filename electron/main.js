@@ -182,6 +182,14 @@ function mcpConfigs(projectDir) {
   return Object.fromEntries(mcpSources(dir).map(({ name, config }) => [name, config]));
 }
 
+/**
+ * Синхронизация MCP-серверов папки в фоне: сбой одного сервера не ломает вызывающего
+ * (смену проекта, установку пакета), но пишется в журнал ошибок — раньше он пропадал молча.
+ */
+function syncMcp(projectDir) {
+  return mcp.sync(mcpConfigs(projectDir)).catch((err) => logError({ source: 'mcp', message: `Синхронизация MCP: ${err?.message || err}` }));
+}
+
 /** MCP-серверы с областью: global | package | project | local. Позднее сильнее. */
 function mcpSources(projectDir) {
   const settings = loadSettings();
@@ -252,7 +260,7 @@ async function refreshTeamProfile() {
   const fetched = refreshProfile(source, dataDir());
   const state = applyTeamProfile();
   if (state.profile.ok) {
-    await mcp.sync(mcpConfigs(loadSettings().projectDir)).catch(() => {});
+    await syncMcp(loadSettings().projectDir);
     audit({ at: new Date().toISOString(), tool: 'team:apply', source: 'system', cls: 'external', subject: `${state.profile.name} ← ${source.url.slice(0, 200)}`, decision: 'allow' });
   }
   return { ok: state.profile.ok, configured: true, fetched: fetched.ok, fetchError: fetched.error || '', ...teamStatus() };
@@ -552,7 +560,7 @@ app.whenReady().then(async () => {
   maintenance.versionHistory();
   const settings = loadSettings();
   emitLog('MAI Code запущен', { attributes: { platform: process.platform, version: app.getVersion() } });
-  mcp.sync(mcpConfigs(settings.projectDir)).catch(() => {});
+  syncMcp(settings.projectDir);
   // Прогоны, прерванные закрытием приложения (CW5.2), — отметить, чтобы их можно было продолжить.
   try {
     const interrupted = markInterrupted();
@@ -1285,7 +1293,7 @@ async function runCli(opts) {
   process.once('SIGTERM', stop);
   try {
     const plugins = trusted ? await loadPluginsFor(projectDir) : { tools: [], transforms: [] };
-    if (trusted) await mcp.sync(mcpConfigs(projectDir)).catch(() => {});
+    if (trusted) await syncMcp(projectDir);
     const history = await runAgent(cliAgentOptions({ opts, settings, resolved, projectDir, session, mode, trusted, plugins, controller, denied, out }));
     session.messages = history;
     saveSession(session);
@@ -1315,7 +1323,7 @@ function startScheduler() {
   const tick = () => {
     const now = new Date();
     for (const task of scheduleStore().list()) {
-      if (isDue(task, now) && !scheduledRunning.has(task.id)) runScheduled(task).catch(() => {});
+      if (isDue(task, now) && !scheduledRunning.has(task.id)) runScheduled(task).catch((err) => logError({ source: 'schedule', task: task.id, message: err?.message || String(err) }));
     }
   };
   // Пропущенные запуски (приложение было закрыто) — через минуту после старта.
@@ -1487,7 +1495,7 @@ function multicaTarget(projectDir) {
 // Обработчики IPC по доменам (ADR 0142): права и схемы — через guardIpc, как у каналов выше.
 /** Главное окно меняется при пересоздании — домены получают его функцией. */
 const getMainWindow = () => mainWindow;
-const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, marketplaces, managedHooks, loadPluginsFor, projectTrust, projectStore, scheduleStore, scheduledRunning, runScheduled, notify, projectOf, managed, mcpSources, needTrust, projectMcpConfig, teamProfile, multicaTarget, applyTheme, refreshTeamProfile, runState, getMainWindow, policyFor, rulesFor, bypassBlocked, runtimeMode, logError, send, activeProjectFor, agentSettings, agentTracer, attributionFor, denyApprovals, fallbackFor, makeApprover, makeAsker, openBoardWindow, removeSessionFully, createWindow });
+const ipcContext = createAppContext({ audit, isTrusted, packagesFor, mcp, mcpConfigs, syncMcp, marketplaces, managedHooks, loadPluginsFor, projectTrust, projectStore, scheduleStore, scheduledRunning, runScheduled, notify, projectOf, managed, mcpSources, needTrust, projectMcpConfig, teamProfile, multicaTarget, applyTheme, refreshTeamProfile, runState, getMainWindow, policyFor, rulesFor, bypassBlocked, runtimeMode, logError, send, activeProjectFor, agentSettings, agentTracer, attributionFor, denyApprovals, fallbackFor, makeApprover, makeAsker, openBoardWindow, removeSessionFully, createWindow });
 for (const register of [registerDocs, registerOcr, registerTrash, registerPackages, registerProviders, registerExtensions, registerProjects, registerSchedule, registerIntegrations, registerDevops, registerSettings, registerKnowledge, registerWorkspaceChat, registerPermissions, registerBoards, registerSessions, registerAppShell, registerChatControl]) register(ipcMain, ipcContext);
 // Службы обслуживания запускаются при старте (app.whenReady): к этому моменту main.js выполнен.
 const maintenance = registerMaintenance(ipcMain, ipcContext);

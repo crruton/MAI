@@ -64,3 +64,10 @@ TypeScript-декларации, тесты и документацию паке
 - `renderer/board.html`, `renderer/board.js`
 - `electron/main.js`
 - `docs/ARCHITECTURE.md`
+
+## Дополнение 03.12.2026
+
+Mermaid на досках заменён на PlantUML ([ADR 0127](0127-plantuml-vmesto-mermaid.md)). Функций
+`ensureMermaid()` и `renderMermaidInto()` больше нет, пакет `mermaid` из сборки убран. Пункты 1 и 3
+решения (исключения в `electron-builder.yml`, `spellcheck` и `backgroundThrottling`) действуют;
+пункт 2 о ленивой загрузке mermaid потерял предмет. Код доски теперь в `renderer/board/` (R4.3).
