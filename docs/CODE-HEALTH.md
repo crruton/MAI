@@ -193,5 +193,11 @@ repowise считает, что тесты достают 9 из 343 файло�
 R4.3–R5.4 скрипт поймал две регрессии (`worktree.js` 7.57 → 7.01, `metrics.js` 7.52 → 6.99), обе
 исправлены до слияния.
 
+**Расхождения документации (R1.6):** `npm run docs:drift` — `repowise doc-drift --check` с базой
+`docs/doc-drift-baseline.json`: 40 разобранных находок, ни одна не дефект — пути в проектах
+пользователя (`.mai-code/settings.json`), шаблоны (`NNNN-…`), примеры в руководстве, история ADR
+(не переписывается), вендорный `skills/impeccable`, файлы вне репозитория (`docs/API.md` MAS,
+`.env`). Новая находка — FAIL.
+
 **Как перепроверить:** `repowise update` после слияния, затем `repowise health --format md` и
 `repowise dead-code`; индекс лежит в `.repowise/` (вне git).

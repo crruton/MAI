@@ -75,7 +75,8 @@
     "test:app": "node scripts/test-app-ipc.mjs",
     "test:e2e": "node scripts/test-e2e.mjs",
     "bench:main-io": "node scripts/bench-main-io.mjs",
-    "health:changed": "node scripts/health-changed.mjs"
+    "health:changed": "node scripts/health-changed.mjs",
+    "docs:drift": "repowise doc-drift --check --baseline docs/doc-drift-baseline.json"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",

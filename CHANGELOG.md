@@ -10,6 +10,7 @@
 
 ### Added
 
+- `npm run docs:drift` (R1.6): `repowise doc-drift --check` с базой разобранных находок `docs/doc-drift-baseline.json` — падает только на новом расхождении документации и кода. В design OpenSpec `mai-ship-gitlab` журнал решений указан там, где он есть (`mai-ship approve --journal`), а не несозданным модулем.
 - `npm run health:changed` (R0.2): оценка repowise изменённых JS-файлов против `origin/main`, падение больше 0.5 — FAIL. Поймал две регрессии этого PR (`worktree.js`, `metrics.js`) — исправлены.
 - E2E-тест `npm run test:e2e` (`scripts/test-e2e.mjs`): настоящее приложение в чистом профиле и поддельный OpenAI-совместимый провайдер; онбординг, ввод в поле и кнопка «Отправить», вызов инструмента со стримом, карточка разрешения «Да» (файл записан) и «Нет» (файл цел), перезапуск — чаты и история на месте. В CI на Linux и Windows; `test-app-ipc` теперь тоже в CI Windows.
 - TTFT и длительность шага модели: спан `agent.step` несёт `gen_ai.server.time_to_first_token` (от начала шага с повторами до первого чанка) и `agent.step.duration_ms`; метрики `mai_model_ttft_seconds`, `mai_model_ttft_steps`, `mai_model_step_seconds`, `mai_model_steps`; панель «Модель: TTFT и длительность шага» на дашборде Grafana.

@@ -1,0 +1,246 @@
+{
+  "version": 1,
+  "basis": "Documentation drift accepted as known. A listed finding does not fail the gate; it is keyed on document, kind and target, not line.",
+  "entries": [
+    {
+      "fingerprint": "f868082c0f44dad587fbeb0bd96f7619",
+      "file_path": "AGENTS.md",
+      "kind": "path",
+      "target": "docs/adr/NNNN-kratkoe-imya.md"
+    },
+    {
+      "fingerprint": "1ff2f40520cd3a0286425c375fbe05c6",
+      "file_path": "README.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "6eb3d24e4610bcfbb17e696a76c2cb2a",
+      "file_path": "README.md",
+      "kind": "path",
+      "target": ".mai-code/settings.local.json"
+    },
+    {
+      "fingerprint": "9b6803851ddaf800253d69f438dd1af1",
+      "file_path": "catalog/flux-kustomization/skills/flux-kustomization/references/layout.md",
+      "kind": "path",
+      "target": "infra/new-component/hr-release.yaml"
+    },
+    {
+      "fingerprint": "db4fa8a9299f7cd23777b2683c26693b",
+      "file_path": "catalog/flux-kustomization/skills/flux-kustomization/references/layout.md",
+      "kind": "path",
+      "target": "infra/new-component/kustomizeconfig.yaml"
+    },
+    {
+      "fingerprint": "c2a092749d7994e8107d14758c444ed1",
+      "file_path": "catalog/openspec/skills/openspec/SKILL.md",
+      "kind": "path",
+      "target": "openspec/config.yaml"
+    },
+    {
+      "fingerprint": "c259dceb880776700c3dd803282caf02",
+      "file_path": "catalog/pbc/skills/pbc/SKILL.md",
+      "kind": "path",
+      "target": "docs/pbc/_TEMPLATE.md"
+    },
+    {
+      "fingerprint": "ecae56cd39db4f310ae790d1de885eef",
+      "file_path": "catalog/product-discovery/skills/product-discovery/SKILL.md",
+      "kind": "path",
+      "target": "docs/prd/01-vision-positioning.md"
+    },
+    {
+      "fingerprint": "cbca0e2721c2ac83cea4fd923e73fa93",
+      "file_path": "docs/BACKLOG-NEXT.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "e6fdbb2520ba8e5bd9f080a8c4209925",
+      "file_path": "docs/BOARDS.md",
+      "kind": "path",
+      "target": "docs/PRD.md"
+    },
+    {
+      "fingerprint": "ab42bf63c0b74e935be940de379e46d6",
+      "file_path": "docs/CODE-HEALTH.md",
+      "kind": "path",
+      "target": "docs/pbc/_TEMPLATE.md"
+    },
+    {
+      "fingerprint": "304a2670a31f4b5de702b2312e2b71b9",
+      "file_path": "docs/CODE-HEALTH.md",
+      "kind": "path",
+      "target": "docs/prd/01-vision-positioning.md"
+    },
+    {
+      "fingerprint": "6c34454dd674e2ad57b55b25ba0e2923",
+      "file_path": "docs/CODE-HEALTH.md",
+      "kind": "path",
+      "target": "openspec/config.yaml"
+    },
+    {
+      "fingerprint": "f71591756ba9b0da35aca86ec66ab079",
+      "file_path": "docs/MAS.md",
+      "kind": "path",
+      "target": "docs/API.md"
+    },
+    {
+      "fingerprint": "c1c7fa1726fe8ea5214be76f3993ff6d",
+      "file_path": "docs/MULTICA.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "0412813201dd1dee21a8885856ba62a0",
+      "file_path": "docs/MULTICA.md",
+      "kind": "path",
+      "target": ".mai-code/settings.local.json"
+    },
+    {
+      "fingerprint": "6a4c261609c95e0ff6245eba4bcbd301",
+      "file_path": "docs/USER-GUIDE.md",
+      "kind": "command",
+      "target": "npm:build"
+    },
+    {
+      "fingerprint": "7cccfacd4d11d164c0e6fe7fcef278be",
+      "file_path": "docs/USER-GUIDE.md",
+      "kind": "path",
+      "target": ".github/copilot-instructions.md"
+    },
+    {
+      "fingerprint": "2143c93917edb1d1e07256a42135707b",
+      "file_path": "docs/USER-GUIDE.md",
+      "kind": "path",
+      "target": ".mai-code/agents/reviewer.md"
+    },
+    {
+      "fingerprint": "05bbc44b9f72afc480ad82d6a35ac251",
+      "file_path": "docs/USER-GUIDE.md",
+      "kind": "path",
+      "target": ".mai-code/commands/review.md"
+    },
+    {
+      "fingerprint": "01371674115a9b757e3dff873bcd63a0",
+      "file_path": "docs/USER-GUIDE.md",
+      "kind": "path",
+      "target": ".mai-code/mcp.local.json"
+    },
+    {
+      "fingerprint": "ad583c8123ec902a339af62a5f36d1c1",
+      "file_path": "docs/adr/0021-golosovoj-vvod-cherez-mas.md",
+      "kind": "path",
+      "target": "docs/API.md"
+    },
+    {
+      "fingerprint": "bb0a6505aa28f0277fd682c0990416c7",
+      "file_path": "docs/adr/0027-policy-engine.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "99dfc63d1dff62bed746c888a9327e73",
+      "file_path": "docs/adr/0028-doverie-k-papke-i-matrica-ipc.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "9ec73162fe82a962cf0b762729a92dd4",
+      "file_path": "docs/adr/0038-urovni-nastroek.md",
+      "kind": "command",
+      "target": "npm:lint"
+    },
+    {
+      "fingerprint": "68ea81dc676a459b6d5c1bacebccec20",
+      "file_path": "docs/adr/0038-urovni-nastroek.md",
+      "kind": "path",
+      "target": ".mai-code/mcp.local.json"
+    },
+    {
+      "fingerprint": "440ce28cb3076c57d5204097c3be61c7",
+      "file_path": "docs/adr/0038-urovni-nastroek.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "96215c7bb044210cac098f80163c789e",
+      "file_path": "docs/adr/0039-rezhim-avto.md",
+      "kind": "command",
+      "target": "npm:build"
+    },
+    {
+      "fingerprint": "7b72ddf82e2e55ce8087d0f9830be0f5",
+      "file_path": "docs/adr/0065-proekty.md",
+      "kind": "path",
+      "target": ".mai-code/project.json"
+    },
+    {
+      "fingerprint": "b62c40e9da351c1afdb0481063b8cb4b",
+      "file_path": "docs/adr/0076-pr-security-review-worktree.md",
+      "kind": "path",
+      "target": ".github/pull_request_template.md"
+    },
+    {
+      "fingerprint": "f14821b5404f9000e9ee33a6d3da6953",
+      "file_path": "docs/adr/0080-pamyat-sovmestimost-kesh-dubli-navykov.md",
+      "kind": "path",
+      "target": ".github/copilot-instructions.md"
+    },
+    {
+      "fingerprint": "0b5afee73eb4ca91aaaafa18c27b66f2",
+      "file_path": "docs/adr/0090-kalibrator-arhitektury.md",
+      "kind": "path",
+      "target": "docs/PRD.md"
+    },
+    {
+      "fingerprint": "8669a2f9d6fbfe6f206a4f50e8dbb6cc",
+      "file_path": "docs/adr/0112-multica-workspace-i-proekt-v-nastroykah-proekta.md",
+      "kind": "path",
+      "target": ".mai-code/multica.json"
+    },
+    {
+      "fingerprint": "c89fa054748f3f556e152e42d85cf18e",
+      "file_path": "docs/adr/0112-multica-workspace-i-proekt-v-nastroykah-proekta.md",
+      "kind": "path",
+      "target": ".mai-code/settings.json"
+    },
+    {
+      "fingerprint": "ec13410e9c2441721aa94d8a4aceed82",
+      "file_path": "docs/adr/0112-multica-workspace-i-proekt-v-nastroykah-proekta.md",
+      "kind": "path",
+      "target": ".mai-code/settings.local.json"
+    },
+    {
+      "fingerprint": "698ec74c1f3f6e150c296ed81aaeb3d5",
+      "file_path": "docs/adr/0115-nabory-navykov-po-rolyam.md",
+      "kind": "path",
+      "target": "catalog/roles.json"
+    },
+    {
+      "fingerprint": "c5c5be450548ddd1ad2cf5a1bf4c2227",
+      "file_path": "services/mav/README.md",
+      "kind": "path",
+      "target": "services/mav/.env"
+    },
+    {
+      "fingerprint": "36bdc75fee853d0ef0ab82f04aca1388",
+      "file_path": "skills/adr-changelog/SKILL.md",
+      "kind": "path",
+      "target": "docs/adr/NNNN-kratkoe-imya.md"
+    },
+    {
+      "fingerprint": "171306f8af1896d943d46811fefc872a",
+      "file_path": "skills/impeccable/reference/foundations.md",
+      "kind": "path",
+      "target": ".github/dependabot.yml"
+    },
+    {
+      "fingerprint": "708cc0c176429d2f4d72653854d0798e",
+      "file_path": "skills/impeccable/reference/hooks.md",
+      "kind": "path",
+      "target": ".github/hooks/impeccable.json"
+    }
+  ]
+}
