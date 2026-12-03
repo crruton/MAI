@@ -44,8 +44,8 @@ function indentOf(raw) {
   return m ? m[1] : 1;
 }
 
-/** План правки: { file, raw, before, after, summary } или текст ошибки. */
-function planNotebookEdit(ctx, args) {
+/** Прочитать ноутбук для правки: { file, raw, nb } или текст ошибки. */
+function readNotebook(ctx, args) {
   const file = resolveInside(ctx, args.path);
   assertNotSecret(ctx, file, 'изменение');
   if (!/\.ipynb$/i.test(file)) return 'notebook_edit — только для .ipynb; остальное — edit_file';
@@ -60,8 +60,11 @@ function planNotebookEdit(ctx, args) {
     return `Ноутбук не разобран как JSON: ${err.message}`;
   }
   if (!Array.isArray(nb.cells)) return 'В файле нет ячеек (cells) — это не ноутбук Jupyter';
-  const mode = args.edit_mode || 'replace';
-  if (!['replace', 'insert', 'delete'].includes(mode)) return 'edit_mode: replace, insert или delete';
+  return { file, raw, nb };
+}
+
+/** Номер ячейки для правки (по cell_id или cell) или текст ошибки. */
+function cellIndex(nb, args, mode) {
   let index = Number.isInteger(args.cell) ? args.cell : -1;
   if (args.cell_id) index = nb.cells.findIndex((c) => c.id === args.cell_id);
   const count = nb.cells.length;
@@ -71,21 +74,25 @@ function planNotebookEdit(ctx, args) {
   } else if (index < 0 || index >= count) {
     return `Нет ячейки ${args.cell_id ? `id ${args.cell_id}` : index}: ячеек ${count} (номера от 0)`;
   }
-  if (mode !== 'delete' && typeof args.new_source !== 'string') return 'Нужен new_source — новый текст ячейки';
-  const before = index < count ? srcText(nb.cells[index].source) : '';
-  let summary;
-  if (mode === 'delete') {
+  return index;
+}
+
+/** Правки ячеек: режим → (nb, index, args) => summary; nb меняется на месте. */
+const NOTEBOOK_EDITS = {
+  delete(nb, index) {
     nb.cells.splice(index, 1);
-    summary = `удалена ячейка ${index}`;
-  } else if (mode === 'insert') {
+    return `удалена ячейка ${index}`;
+  },
+  insert(nb, index, args) {
     const type = args.cell_type === 'markdown' ? 'markdown' : 'code';
     const cell = { cell_type: type, metadata: {}, source: toSource(args.new_source) };
     if (type === 'code') Object.assign(cell, { execution_count: null, outputs: [] });
     // nbformat 4.5+: у ячеек есть id.
     if (nb.nbformat > 4 || (nb.nbformat === 4 && (nb.nbformat_minor ?? 0) >= 5)) cell.id = Math.random().toString(16).slice(2, 10);
     nb.cells.splice(index, 0, cell);
-    summary = `вставлена ячейка ${index} (${type})`;
-  } else {
+    return `вставлена ячейка ${index} (${type})`;
+  },
+  replace(nb, index, args) {
     const cell = nb.cells[index];
     cell.source = toSource(args.new_source);
     if (args.cell_type && args.cell_type !== cell.cell_type) {
@@ -97,8 +104,22 @@ function planNotebookEdit(ctx, args) {
     }
     // Старый вывод больше не соответствует коду.
     if (cell.cell_type === 'code') Object.assign(cell, { outputs: [], execution_count: null });
-    summary = `изменена ячейка ${index}`;
-  }
+    return `изменена ячейка ${index}`;
+  },
+};
+
+/** План правки: { file, raw, before, after, summary } или текст ошибки. */
+function planNotebookEdit(ctx, args) {
+  const read = readNotebook(ctx, args);
+  if (typeof read === 'string') return read;
+  const { file, raw, nb } = read;
+  const mode = args.edit_mode || 'replace';
+  if (!Object.hasOwn(NOTEBOOK_EDITS, mode)) return 'edit_mode: replace, insert или delete';
+  const index = cellIndex(nb, args, mode);
+  if (typeof index === 'string') return index;
+  if (mode !== 'delete' && typeof args.new_source !== 'string') return 'Нужен new_source — новый текст ячейки';
+  const before = index < nb.cells.length ? srcText(nb.cells[index].source) : '';
+  const summary = NOTEBOOK_EDITS[mode](nb, index, args);
   const after = `${JSON.stringify(nb, null, indentOf(raw))}\n`;
   return { file, raw, before, newText: mode === 'delete' ? '' : args.new_source, after, summary };
 }

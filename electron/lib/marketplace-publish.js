@@ -114,27 +114,27 @@ function client({ url, token, fetch: f = globalThis.fetch }) {
 
 const first = (r) => (r?.results || [])[0] || null;
 
-/**
- * Публикация в Authentik. Возвращает { steps, application, provider, groups }.
- * dryRun — только план (чтение, без записи).
- */
-export async function publishToAuthentik(m, { url, token, domain, fetch, dryRun = false } = {}) {
-  if (!url || !token) throw new Error('нужны адрес и токен API Authentik');
-  const api = client({ url, token, fetch });
-  const steps = [];
+/** Стандартные потоки авторизации и выхода — без них провайдер не создать. */
+async function standardFlows(api) {
   const flow = async (slug) => first(await api('GET', `/flows/instances/?slug=${slug}`))?.pk;
   const authz = await flow('default-provider-authorization-implicit-consent');
   const invalidation = await flow('default-provider-invalidation-flow');
   if (!authz || !invalidation) throw new Error('нет стандартных потоков авторизации и выхода в Authentik');
-  const external = `https://${appHost(m, domain)}`;
+  return { authz, invalidation };
+}
 
-  const providerName = `${PROVIDER_PREFIX}${m.name}`;
-  const providerBody = { name: providerName, authorization_flow: authz, invalidation_flow: invalidation, external_host: external, mode: 'forward_single' };
-  let provider = first(await api('GET', `/providers/proxy/?name=${encodeURIComponent(providerName)}`));
-  steps.push(provider ? `обновить провайдер ${providerName}` : `создать провайдер ${providerName}`);
-  if (!dryRun) provider = provider ? await api('PATCH', `/providers/proxy/${provider.pk}/`, providerBody) : await api('POST', '/providers/proxy/', providerBody);
+/** Proxy-provider (forward auth) приложения: найти по имени, создать или обновить. */
+async function upsertProvider(api, { name, flows, external, steps, dryRun }) {
+  const body = { name, authorization_flow: flows.authz, invalidation_flow: flows.invalidation, external_host: external, mode: 'forward_single' };
+  const found = first(await api('GET', `/providers/proxy/?name=${encodeURIComponent(name)}`));
+  steps.push(found ? `обновить провайдер ${name}` : `создать провайдер ${name}`);
+  if (dryRun) return found;
+  return found ? api('PATCH', `/providers/proxy/${found.pk}/`, body) : api('POST', '/providers/proxy/', body);
+}
 
-  const appBody = {
+/** Приложение Authentik (slug = name): найти, создать или обновить. */
+async function upsertApplication(api, m, { provider, external, steps, dryRun }) {
+  const body = {
     name: m.title,
     slug: m.name,
     group: 'Приложения MAI',
@@ -155,12 +155,18 @@ export async function publishToAuthentik(m, { url, token, domain, fetch, dryRun 
     if (!/: 404 /.test(err.message)) throw err;
   }
   steps.push(app ? `обновить приложение ${m.name}` : `создать приложение ${m.name}`);
-  if (!dryRun) app = app ? await api('PATCH', `/core/applications/${m.name}/`, appBody) : await api('POST', '/core/applications/', appBody);
+  if (dryRun) return app;
+  return app ? api('PATCH', `/core/applications/${m.name}/`, body) : api('POST', '/core/applications/', body);
+}
 
+/** Все привязки приложения; фильтр group= API привязок не применяет — сверка в коде. */
+const appBindings = async (api, app) => (await api('GET', `/policies/bindings/?target=${app.pk}&page_size=200`))?.results || [];
+
+/** Открыть приложение группам манифеста; недостающие группы создаются. Возвращает имена групп. */
+async function bindGroups(api, names, { app, steps, dryRun }) {
   const groups = [];
-  // Все привязки приложения — и сверка в коде: фильтр group= API привязок не применяет.
-  const existing = !dryRun && app?.pk ? (await api('GET', `/policies/bindings/?target=${app.pk}&page_size=200`))?.results || [] : [];
-  for (const name of m.access.groups) {
+  const existing = !dryRun && app?.pk ? await appBindings(api, app) : [];
+  for (const name of names) {
     let g = first(await api('GET', `/core/groups/?name=${encodeURIComponent(name)}`));
     if (!g) {
       steps.push(`создать группу ${name} (свяжется с группой Keycloak при входе, name_link)`);
@@ -175,15 +181,33 @@ export async function publishToAuthentik(m, { url, token, domain, fetch, dryRun 
       if (!dryRun) await api('POST', '/policies/bindings/', { target: app.pk, group: g.pk, order: 0, enabled: true, negate: false, timeout: 30 });
     }
   }
-  // Группы, убранные из манифеста, закрываются: привязки только из манифеста.
-  if (!dryRun && app?.pk) {
-    const all = (await api('GET', `/policies/bindings/?target=${app.pk}&page_size=200`))?.results || [];
-    for (const b of all) {
-      if (b.group && !groups.includes(b.group_obj?.name)) {
-        steps.push(`закрыть приложение группе ${b.group_obj?.name || b.group}`);
-        await api('DELETE', `/policies/bindings/${b.pk}/`);
-      }
+  return groups;
+}
+
+/** Группы, убранные из манифеста, закрываются: привязки только из манифеста. */
+async function unbindRemovedGroups(api, groups, { app, steps }) {
+  for (const b of await appBindings(api, app)) {
+    if (b.group && !groups.includes(b.group_obj?.name)) {
+      steps.push(`закрыть приложение группе ${b.group_obj?.name || b.group}`);
+      await api('DELETE', `/policies/bindings/${b.pk}/`);
     }
   }
+}
+
+/**
+ * Публикация в Authentik. Возвращает { steps, application, provider, groups }.
+ * dryRun — только план (чтение, без записи).
+ */
+export async function publishToAuthentik(m, { url, token, domain, fetch, dryRun = false } = {}) {
+  if (!url || !token) throw new Error('нужны адрес и токен API Authentik');
+  const api = client({ url, token, fetch });
+  const steps = [];
+  const flows = await standardFlows(api);
+  const external = `https://${appHost(m, domain)}`;
+  const providerName = `${PROVIDER_PREFIX}${m.name}`;
+  const provider = await upsertProvider(api, { name: providerName, flows, external, steps, dryRun });
+  const app = await upsertApplication(api, m, { provider, external, steps, dryRun });
+  const groups = await bindGroups(api, m.access.groups, { app, steps, dryRun });
+  if (!dryRun && app?.pk) await unbindRemovedGroups(api, groups, { app, steps });
   return { steps, application: m.name, provider: providerName, groups, url: external };
 }
