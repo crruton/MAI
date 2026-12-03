@@ -6,6 +6,7 @@ import { resolveInside, assertNotSecret } from './fs.js';
 import { markdownToHtml, slidesToHtml } from '../export/html.js';
 import { buildDocx, buildXlsx, buildPptx, docxToMarkdown, pptxToMarkdown, readXlsx, sheetsToText } from '../documents.js';
 import { removeTree } from '../remove-tree.js';
+import { toolSchema } from './common.js';
 
 /**
  * Документы (CW2.1, CW2.2, ADR 0049): агент создаёт DOCX и XLSX и читает
@@ -106,52 +107,46 @@ function pdfPages(file, dir, maxPages) {
 
 export const documentTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'create_document',
-        description:
-          'Создать документ: .docx или .pdf (из markdown: заголовки #, абзацы, списки, таблицы; PDF — A4), .pptx (из slides: [{ title, subtitle?, bullets }] ' +
-          'или markdown: «## » — новый слайд, «- » — пункты, отступ — уровень), .xlsx (из sheets: листы со строками; ' +
-          'числа — числами, строки с = — формулами, например "=SUM(B2:B10)"; первая строка — заголовок), .csv, .md или .txt. ' +
-          'Существующий файл перезаписывается — для правки сначала прочитай его read_document; чтобы не потерять исходник, сохраняй под новым именем.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'Путь с расширением: отчёт.docx, данные.xlsx, @Документы/итог.docx' },
-            title: { type: 'string', description: 'Заголовок документа (для docx и md)' },
-            markdown: { type: 'string', description: 'Содержимое для docx/md/txt' },
-            slides: {
-              type: 'array',
-              description: 'Слайды для pptx; первый без bullets — титульный',
-              items: {
-                type: 'object',
-                properties: {
-                  title: { type: 'string' },
-                  subtitle: { type: 'string' },
-                  bullets: { type: 'array', items: {} },
-                },
-                required: ['title'],
-              },
+    schema: toolSchema({
+      name: 'create_document',
+      description:
+        'Создать документ: .docx или .pdf (из markdown: заголовки #, абзацы, списки, таблицы; PDF — A4), .pptx (из slides: [{ title, subtitle?, bullets }] ' +
+        'или markdown: «## » — новый слайд, «- » — пункты, отступ — уровень), .xlsx (из sheets: листы со строками; ' +
+        'числа — числами, строки с = — формулами, например "=SUM(B2:B10)"; первая строка — заголовок), .csv, .md или .txt. ' +
+        'Существующий файл перезаписывается — для правки сначала прочитай его read_document; чтобы не потерять исходник, сохраняй под новым именем.',
+      properties: {
+        path: { type: 'string', description: 'Путь с расширением: отчёт.docx, данные.xlsx, @Документы/итог.docx' },
+        title: { type: 'string', description: 'Заголовок документа (для docx и md)' },
+        markdown: { type: 'string', description: 'Содержимое для docx/md/txt' },
+        slides: {
+          type: 'array',
+          description: 'Слайды для pptx; первый без bullets — титульный',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              subtitle: { type: 'string' },
+              bullets: { type: 'array', items: {} },
             },
-            sheets: {
-              type: 'array',
-              description: 'Листы для xlsx/csv',
-              items: {
-                type: 'object',
-                properties: {
-                  name: { type: 'string' },
-                  rows: { type: 'array', items: { type: 'array', items: {} } },
-                  widths: { type: 'array', items: { type: 'number' } },
-                },
-                required: ['rows'],
-              },
-            },
+            required: ['title'],
           },
-          required: ['path'],
+        },
+        sheets: {
+          type: 'array',
+          description: 'Листы для xlsx/csv',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              rows: { type: 'array', items: { type: 'array', items: {} } },
+              widths: { type: 'array', items: { type: 'number' } },
+            },
+            required: ['rows'],
+          },
         },
       },
-    },
+      required: ['path'],
+    }),
     precheck(ctx, args) {
       const file = resolveInside(ctx, args.path);
       assertNotSecret(ctx, file, 'запись');
@@ -190,21 +185,15 @@ export const documentTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'read_document',
-        description: 'Прочитать документ: .docx — текстом в Markdown (заголовки, списки, таблицы), .pptx — по слайдам, .xlsx — листы по строкам (формулы как =…). Для обычных текстовых файлов — read_file.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            max_rows: { type: 'number', description: 'Сколько строк листа xlsx показать (по умолчанию 500)' },
-          },
-          required: ['path'],
-        },
+    schema: toolSchema({
+      name: 'read_document',
+      description: 'Прочитать документ: .docx — текстом в Markdown (заголовки, списки, таблицы), .pptx — по слайдам, .xlsx — листы по строкам (формулы как =…). Для обычных текстовых файлов — read_file.',
+      properties: {
+        path: { type: 'string' },
+        max_rows: { type: 'number', description: 'Сколько строк листа xlsx показать (по умолчанию 500)' },
       },
-    },
+      required: ['path'],
+    }),
     async run(ctx, args) {
       const file = resolveInside(ctx, args.path);
       assertNotSecret(ctx, file);
@@ -223,23 +212,17 @@ export const documentTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'preview_document',
-        description:
-          'Посмотреть, как выглядит документ (.docx, .pptx, .xlsx, .csv, .md, .txt; .pdf — если установлен pdftoppm): страницы рендерятся в картинки и показываются тебе. ' +
-          'Используй для самопроверки перед сдачей: вёрстка, пустые места, обрезанные таблицы, опечатки в заголовках. Нужна модель со зрением.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            pages: { type: 'number', description: 'Сколько первых страниц показать (1–4, по умолчанию 2)' },
-          },
-          required: ['path'],
-        },
+    schema: toolSchema({
+      name: 'preview_document',
+      description:
+        'Посмотреть, как выглядит документ (.docx, .pptx, .xlsx, .csv, .md, .txt; .pdf — если установлен pdftoppm): страницы рендерятся в картинки и показываются тебе. ' +
+        'Используй для самопроверки перед сдачей: вёрстка, пустые места, обрезанные таблицы, опечатки в заголовках. Нужна модель со зрением.',
+      properties: {
+        path: { type: 'string' },
+        pages: { type: 'number', description: 'Сколько первых страниц показать (1–4, по умолчанию 2)' },
       },
-    },
+      required: ['path'],
+    }),
     precheck(ctx, args) {
       const file = resolveInside(ctx, args.path);
       assertNotSecret(ctx, file);

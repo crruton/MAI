@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { resolveInside, assertNotSecret } from './fs.js';
 import { removeTree } from '../remove-tree.js';
+import { toolSchema } from './common.js';
 
 /**
  * Инструмент ocr (F19, ADR 0084): текст со скана или картинки — тем же OCR,
@@ -28,20 +29,14 @@ function pdfToImages(file, maxPages) {
 
 export const ocrTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'ocr',
-        description:
-          'Распознать текст на картинке или скане PDF (если read_file не нашёл в PDF текста). Возвращает текст; для PDF — по страницам (до 10, pages — сколько первых). ' +
-          'language — например ru или en (по умолчанию из настроек OCR).',
-        parameters: {
-          type: 'object',
-          properties: { path: { type: 'string' }, language: { type: 'string' }, pages: { type: 'number' } },
-          required: ['path'],
-        },
-      },
-    },
+    schema: toolSchema({
+      name: 'ocr',
+      description:
+        'Распознать текст на картинке или скане PDF (если read_file не нашёл в PDF текста). Возвращает текст; для PDF — по страницам (до 10, pages — сколько первых). ' +
+        'language — например ru или en (по умолчанию из настроек OCR).',
+      properties: { path: { type: 'string' }, language: { type: 'string' }, pages: { type: 'number' } },
+      required: ['path'],
+    }),
     precheck(ctx, args) {
       if (typeof ctx.ocr !== 'function') return 'OCR недоступен вне приложения';
       const file = resolveInside(ctx, args.path);

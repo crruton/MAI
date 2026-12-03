@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isSecretPath } from '../guardrails.js';
 import { moveToTrash } from '../trash.js';
-import { normalizeRoots, resolveIn } from '../workroots.js';
+import { resolveIn } from '../workroots.js';
+import { toolSchema, workRoots } from './common.js';
 import { IMAGE_LIMITS } from '../vision.js';
 import { renderNotebook } from './notebook.js';
 import { extractPdf } from '../attachments.js';
@@ -27,13 +28,11 @@ const PREVIEW_BYTES = 1024 * 1024;
 
 /** Путь внутри рабочих папок чата (ADR 0045): папка проекта и добавленные `@имя`. */
 export function resolveInside(ctx, target) {
-  const roots = ctx.roots || normalizeRoots(ctx.projectDir || process.cwd());
-  return resolveIn(roots, target || '.', { allowOutside: Boolean(ctx.allowOutsideProject) });
+  return resolveIn(workRoots(ctx), target || '.', { allowOutside: Boolean(ctx.allowOutsideProject) });
 }
 
 function isRootDir(ctx, file) {
-  const roots = ctx.roots || normalizeRoots(ctx.projectDir || process.cwd());
-  return roots.some((r) => path.resolve(r.dir) === path.resolve(file));
+  return workRoots(ctx).some((r) => path.resolve(r.dir) === path.resolve(file));
 }
 
 /* ---------- чтение перед правкой и план правок (CC1.2) ---------- */
@@ -131,23 +130,17 @@ function truncate(text) {
 
 export const fsTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'read_file',
-        description:
-          'Прочитать текстовый файл. Возвращает содержимое с номерами строк. Используй offset/limit для больших файлов.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'Путь относительно корня проекта или абсолютный' },
-            offset: { type: 'integer', description: 'С какой строки начать (1-based)' },
-            limit: { type: 'integer', description: 'Сколько строк прочитать' },
-          },
-          required: ['path'],
-        },
+    schema: toolSchema({
+      name: 'read_file',
+      description:
+        'Прочитать текстовый файл. Возвращает содержимое с номерами строк. Используй offset/limit для больших файлов.',
+      properties: {
+        path: { type: 'string', description: 'Путь относительно корня проекта или абсолютный' },
+        offset: { type: 'integer', description: 'С какой строки начать (1-based)' },
+        limit: { type: 'integer', description: 'Сколько строк прочитать' },
       },
-    },
+      required: ['path'],
+    }),
     async run(ctx, args) {
       const file = resolveInside(ctx, args.path);
       assertNotSecret(ctx, file, 'чтение');
@@ -193,20 +186,14 @@ export const fsTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'list_files',
-        description: 'Показать дерево файлов и папок в проекте. Пропускает node_modules, .git, dist.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'Папка относительно корня проекта' },
-            depth: { type: 'integer', description: 'Глубина, по умолчанию 2' },
-          },
-        },
+    schema: toolSchema({
+      name: 'list_files',
+      description: 'Показать дерево файлов и папок в проекте. Пропускает node_modules, .git, dist.',
+      properties: {
+        path: { type: 'string', description: 'Папка относительно корня проекта' },
+        depth: { type: 'integer', description: 'Глубина, по умолчанию 2' },
       },
-    },
+    }),
     async run(ctx, args) {
       const root = resolveInside(ctx, args.path || '.');
       const maxDepth = Math.min(args.depth || 2, 5);
@@ -234,21 +221,15 @@ export const fsTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'glob',
-        description: 'Найти файлы по маске: "**/*.ts", "src/**/*.{js,jsx}", "@Документы/**/*.docx". Новые — первыми. Пропускает node_modules и .git.',
-        parameters: {
-          type: 'object',
-          properties: {
-            pattern: { type: 'string', description: 'Маска относительно path' },
-            path: { type: 'string', description: 'Где искать, по умолчанию корень проекта' },
-          },
-          required: ['pattern'],
-        },
+    schema: toolSchema({
+      name: 'glob',
+      description: 'Найти файлы по маске: "**/*.ts", "src/**/*.{js,jsx}", "@Документы/**/*.docx". Новые — первыми. Пропускает node_modules и .git.',
+      properties: {
+        pattern: { type: 'string', description: 'Маска относительно path' },
+        path: { type: 'string', description: 'Где искать, по умолчанию корень проекта' },
       },
-    },
+      required: ['pattern'],
+    }),
     async run(ctx, args) {
       const root = resolveInside(ctx, args.path || '.');
       const re = globToRegExp(String(args.pattern || '**/*'));
@@ -291,22 +272,16 @@ export const fsTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'grep',
-        description: 'Найти строки по регулярному выражению в файлах проекта.',
-        parameters: {
-          type: 'object',
-          properties: {
-            pattern: { type: 'string', description: 'Регулярное выражение (JavaScript)' },
-            path: { type: 'string', description: 'Где искать, по умолчанию корень проекта' },
-            include: { type: 'string', description: 'Фильтр файлов, например .js или .tsx' },
-          },
-          required: ['pattern'],
-        },
+    schema: toolSchema({
+      name: 'grep',
+      description: 'Найти строки по регулярному выражению в файлах проекта.',
+      properties: {
+        pattern: { type: 'string', description: 'Регулярное выражение (JavaScript)' },
+        path: { type: 'string', description: 'Где искать, по умолчанию корень проекта' },
+        include: { type: 'string', description: 'Фильтр файлов, например .js или .tsx' },
       },
-    },
+      required: ['pattern'],
+    }),
     async run(ctx, args) {
       const root = resolveInside(ctx, args.path || '.');
       const re = new RegExp(args.pattern, 'i');
@@ -359,21 +334,15 @@ export const fsTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'write_file',
-        description: 'Создать или полностью перезаписать файл. Подтверждение зависит от режима разрешений.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            content: { type: 'string' },
-          },
-          required: ['path', 'content'],
-        },
+    schema: toolSchema({
+      name: 'write_file',
+      description: 'Создать или полностью перезаписать файл. Подтверждение зависит от режима разрешений.',
+      properties: {
+        path: { type: 'string' },
+        content: { type: 'string' },
       },
-    },
+      required: ['path', 'content'],
+    }),
     precheck(ctx, args) {
       const file = resolveInside(ctx, args.path);
       assertNotSecret(ctx, file, 'запись');
@@ -398,35 +367,29 @@ export const fsTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'edit_file',
-        description:
-          'Заменить точный фрагмент текста в файле. Файл нужно сначала прочитать read_file. old_string должен встречаться ровно один раз ' +
-          '(или replace_all: true — заменить все). Несколько правок одного файла — массивом edits, применяются по порядку и атомарно. ' +
-          'Переводы строк Windows (CRLF) учитываются сами.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            old_string: { type: 'string', description: 'Что заменить' },
-            new_string: { type: 'string', description: 'На что заменить' },
-            replace_all: { type: 'boolean', description: 'Заменить все вхождения' },
-            edits: {
-              type: 'array',
-              description: 'Несколько правок по порядку (вместо old_string/new_string)',
-              items: {
-                type: 'object',
-                properties: { old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' } },
-                required: ['old_string', 'new_string'],
-              },
-            },
+    schema: toolSchema({
+      name: 'edit_file',
+      description:
+        'Заменить точный фрагмент текста в файле. Файл нужно сначала прочитать read_file. old_string должен встречаться ровно один раз ' +
+        '(или replace_all: true — заменить все). Несколько правок одного файла — массивом edits, применяются по порядку и атомарно. ' +
+        'Переводы строк Windows (CRLF) учитываются сами.',
+      properties: {
+        path: { type: 'string' },
+        old_string: { type: 'string', description: 'Что заменить' },
+        new_string: { type: 'string', description: 'На что заменить' },
+        replace_all: { type: 'boolean', description: 'Заменить все вхождения' },
+        edits: {
+          type: 'array',
+          description: 'Несколько правок по порядку (вместо old_string/new_string)',
+          items: {
+            type: 'object',
+            properties: { old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' } },
+            required: ['old_string', 'new_string'],
           },
-          required: ['path'],
         },
       },
-    },
+      required: ['path'],
+    }),
     /** До запроса разрешения: если правку не применить, пользователя не спрашивают зря. */
     precheck(ctx, args) {
       const plan = planEdits(ctx, args);
@@ -448,20 +411,14 @@ export const fsTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'delete_file',
-        description:
-          'Удалить файл или папку: переносится в корзину приложения, пользователь может восстановить. ' +
-          'Подтверждение спрашивается всегда, кроме режима «Без вопросов». Не удаляй через run_shell (rm, del) — используй этот инструмент.',
-        parameters: {
-          type: 'object',
-          properties: { path: { type: 'string' } },
-          required: ['path'],
-        },
-      },
-    },
+    schema: toolSchema({
+      name: 'delete_file',
+      description:
+        'Удалить файл или папку: переносится в корзину приложения, пользователь может восстановить. ' +
+        'Подтверждение спрашивается всегда, кроме режима «Без вопросов». Не удаляй через run_shell (rm, del) — используй этот инструмент.',
+      properties: { path: { type: 'string' } },
+      required: ['path'],
+    }),
     precheck(ctx, args) {
       const file = resolveInside(ctx, args.path);
       assertNotSecret(ctx, file, 'удаление');

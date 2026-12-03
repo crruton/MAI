@@ -10,6 +10,8 @@
  * пользователя приходит через ctx.ask и возвращается агенту результатом.
  */
 
+import { toolSchema } from './common.js';
+
 const MAX_QUESTIONS = 4;
 const MAX_OPTIONS = 4;
 
@@ -73,49 +75,43 @@ function formatAnswers(questions, answer) {
 
 export const interactiveTools = [
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'ask_user',
-        description:
-          'Задать пользователю 1–4 вопроса с вариантами, когда решение за ним и его нельзя вывести из кода или контекста. ' +
-          'Отметь один вариант recommended: true — он будет показан первым и подсвечен. Вариант «Другое» добавляется сам.',
-        parameters: {
-          type: 'object',
-          properties: {
-            questions: {
-              type: 'array',
-              minItems: 1,
-              maxItems: MAX_QUESTIONS,
-              items: {
-                type: 'object',
-                properties: {
-                  question: { type: 'string', description: 'Полный вопрос, понятный без контекста' },
-                  header: { type: 'string', description: 'Короткая метка до 24 символов' },
-                  multiSelect: { type: 'boolean' },
-                  options: {
-                    type: 'array',
-                    minItems: 2,
-                    maxItems: MAX_OPTIONS,
-                    items: {
-                      type: 'object',
-                      properties: {
-                        label: { type: 'string' },
-                        description: { type: 'string', description: 'Последствия выбора' },
-                        recommended: { type: 'boolean' },
-                      },
-                      required: ['label'],
-                    },
+    schema: toolSchema({
+      name: 'ask_user',
+      description:
+        'Задать пользователю 1–4 вопроса с вариантами, когда решение за ним и его нельзя вывести из кода или контекста. ' +
+        'Отметь один вариант recommended: true — он будет показан первым и подсвечен. Вариант «Другое» добавляется сам.',
+      properties: {
+        questions: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_QUESTIONS,
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: 'Полный вопрос, понятный без контекста' },
+              header: { type: 'string', description: 'Короткая метка до 24 символов' },
+              multiSelect: { type: 'boolean' },
+              options: {
+                type: 'array',
+                minItems: 2,
+                maxItems: MAX_OPTIONS,
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: { type: 'string' },
+                    description: { type: 'string', description: 'Последствия выбора' },
+                    recommended: { type: 'boolean' },
                   },
+                  required: ['label'],
                 },
-                required: ['question', 'options'],
               },
             },
+            required: ['question', 'options'],
           },
-          required: ['questions'],
         },
       },
-    },
+      required: ['questions'],
+    }),
     precheck(_ctx, args) {
       try {
         normalizeQuestions(args);
@@ -133,38 +129,32 @@ export const interactiveTools = [
     },
   },
   {
-    schema: {
-      type: 'function',
-      function: {
-        name: 'exit_plan',
-        description:
-          'Только в режиме «План»: сдать готовый план пользователю. Пользователь выберет альтернативу и режим выполнения ' +
-          'или попросит доработать. Не проси переключить режим текстом — вызывай этот инструмент.',
-        parameters: {
-          type: 'object',
-          properties: {
-            plan: { type: 'string', description: 'План в Markdown: цель, шаги, файлы, проверка' },
-            alternatives: {
-              type: 'array',
-              maxItems: 4,
-              items: {
-                type: 'object',
-                properties: {
-                  title: { type: 'string' },
-                  summary: { type: 'string' },
-                  pros: { type: 'string' },
-                  cons: { type: 'string' },
-                  risk: { type: 'string', enum: ['low', 'medium', 'high'] },
-                },
-                required: ['title'],
-              },
+    schema: toolSchema({
+      name: 'exit_plan',
+      description:
+        'Только в режиме «План»: сдать готовый план пользователю. Пользователь выберет альтернативу и режим выполнения ' +
+        'или попросит доработать. Не проси переключить режим текстом — вызывай этот инструмент.',
+      properties: {
+        plan: { type: 'string', description: 'План в Markdown: цель, шаги, файлы, проверка' },
+        alternatives: {
+          type: 'array',
+          maxItems: 4,
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              summary: { type: 'string' },
+              pros: { type: 'string' },
+              cons: { type: 'string' },
+              risk: { type: 'string', enum: ['low', 'medium', 'high'] },
             },
-            recommended: { type: 'integer', description: 'Номер рекомендованной альтернативы с нуля' },
+            required: ['title'],
           },
-          required: ['plan'],
         },
+        recommended: { type: 'integer', description: 'Номер рекомендованной альтернативы с нуля' },
       },
-    },
+      required: ['plan'],
+    }),
     precheck(_ctx, args) {
       try {
         normalizePlan(args);
