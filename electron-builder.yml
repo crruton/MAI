@@ -68,5 +68,5 @@ mac:
 publish:
   provider: github
   owner: crruton
-  repo: mai-code
+  repo: MAI
   releaseType: draft

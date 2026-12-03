@@ -5,6 +5,10 @@
 
 ![Скриншот MAI Code](docs/screenshot.png)
 
+**Установка:** скачайте установщик из [последнего релиза](https://github.com/crruton/MAI/releases/latest)
+и следуйте [docs/INSTALL.md](docs/INSTALL.md) — от скачивания до первой задачи за 5 минут.
+При первом запуске мастер спросит ключ модели и роль.
+
 ## Где что в окне
 
 | Где | Что там |
@@ -188,11 +192,12 @@
 
 ## Быстрый старт
 
-Требования: Windows 10/11, Node.js 20+.
+Готовый установщик и первый запуск — [docs/INSTALL.md](docs/INSTALL.md). Из исходников
+(для разработчиков) нужны Windows 10/11 и Node.js 20+:
 
 ```powershell
-git clone https://github.com/crruton/mai-code.git
-cd mai-code
+git clone https://github.com/crruton/MAI.git
+cd MAI
 npm.cmd install
 npm.cmd start
 ```

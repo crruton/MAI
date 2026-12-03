@@ -33,6 +33,13 @@ async function fakeProvider() {
     let raw = '';
     req.on('data', (d) => (raw += d));
     req.on('end', () => {
+      // Список моделей — только с верным ключом: так онбординг проверяет ключ (шаг «Ключ модели»).
+      if (req.method === 'GET' && req.url.endsWith('/models')) {
+        const ok = req.headers.authorization === 'Bearer test-key';
+        res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(ok ? { object: 'list', data: [{ id: 'm1', object: 'model' }] } : { error: { message: 'неверный ключ' } }));
+        return;
+      }
       const body = raw ? JSON.parse(raw) : {};
       const messages = body.messages || [];
       requests.push({ stream: Boolean(body.stream), last: messages.at(-1)?.role });
@@ -105,15 +112,24 @@ async function main() {
   fs.writeFileSync(path.join(project, 'readme.md'), '# проект e2e\n');
   let app = await launchApp({ dataDir });
   try {
-    console.log('[0] профиль: провайдер, модель, папка проекта, доверие');
-    await app.evaluate(`window.mai.settings.save(${JSON.stringify({ providers: { fake: { name: 'Fake', baseURL: provider.url, apiKey: 'test-key', models: [{ id: 'm1' }] } }, activeModel: 'fake/m1', projectDir: project, permissionMode: 'manual' })})`);
+    console.log('[0] профиль: шлюз без ключа, модель, папка проекта, доверие');
+    await app.evaluate(`window.mai.settings.save(${JSON.stringify({ providers: { fake: { name: 'Fake', baseURL: provider.url, apiKey: '', models: [{ id: 'm1' }] } }, activeModel: 'fake/m1', projectDir: project, permissionMode: 'manual' })})`);
     await app.evaluate(`window.mai.trust.set(${JSON.stringify(project)}, 'trusted')`);
     await app.evaluate('location.reload()').catch(() => {});
     check('окно загрузилось с настройками', Boolean(await waitFor(app, `document.querySelector('#input') && document.querySelector('#send')`)));
-    // Первый запуск: онбординг выбора роли. Человек может закрыть его крестиком и работать дальше.
-    const onboarding = await waitFor(app, `[...document.querySelectorAll('.modal')].find((m) => m.innerText.includes('Добро пожаловать'))?.innerText`, 10_000);
-    check('первый запуск показывает онбординг', Boolean(onboarding));
-    await app.evaluate(`[...document.querySelectorAll('.modal')].find((m) => m.innerText.includes('Добро пожаловать'))?.querySelector('button.x')?.click()`);
+
+    console.log('\n[0a] первый запуск без ключа: онбординг начинается с ключа');
+    const keyStep = await waitFor(app, `document.querySelector('.modal .onboarding-key') && document.querySelector('.modal').innerText`, 10_000);
+    check('онбординг: шаг 1 из 4 — ключ модели, с адресом шлюза', /Шаг 1 из 4 · Ключ модели/i.test(keyStep || '') && String(keyStep).includes(provider.url), String(keyStep).slice(0, 300));
+    const typeKey = (key) => app.evaluate(`(() => { const i = document.querySelector('.onboarding-key'); i.value = ${JSON.stringify(key)}; document.querySelector('.onboarding-key-save').click(); })()`);
+    await typeKey('wrong-key');
+    check('неверный ключ: понятная ошибка, шаг не пройден', Boolean(await waitFor(app, `/Не получилось/.test(document.querySelector('.onboarding-key-status')?.textContent || '') && document.querySelector('.onboarding-key')`, 10_000)));
+    await typeKey('test-key');
+    const roleStep = await waitFor(app, `/Шаг 2 из 4 · Чем вы занимаетесь/i.test(document.querySelector('.modal')?.innerText || '')`, 10_000);
+    check('верный ключ: проверен на шлюзе, дальше — выбор роли', Boolean(roleStep));
+    check('ключ сохранён: у провайдера есть ключ', (await app.evaluate(`window.mai.settings.get().then((s) => s.providers.fake.apiKeySet)`)) === true);
+    // Человек может закрыть онбординг крестиком и работать дальше.
+    await app.evaluate(`document.querySelector('.modal button.x')?.click()`);
     check('онбординг закрыт крестиком', Boolean(await waitFor(app, `!document.querySelector('.modal')`, 5000)));
 
     console.log('\n[1] вопрос из поля ввода → list_files → ответ в ленте');
