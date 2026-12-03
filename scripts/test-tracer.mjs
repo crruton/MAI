@@ -2,18 +2,8 @@
  * Трассировщик прогона (F22, ADR 0063).
  */
 import { createTracer, NO_TRACER } from '../electron/lib/tracer.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const spans = [];
 const tracer = createTracer((name, s) => spans.push({ name, ...s }));
 const run = tracer.start('agent.run', { a: 1 });

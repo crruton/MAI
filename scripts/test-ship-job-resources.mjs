@@ -3,18 +3,7 @@
  * (runners/resources.py, ADR-0003), числа идут атрибутами спана роли (E3.G3).
  */
 import { vmstat, jobResources } from '../electron/lib/ship/job-resources.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 // Регулярки — копия PATTERNS из agentic-runners/runners/resources.py: формат принадлежит ему.
 const PATTERNS = {

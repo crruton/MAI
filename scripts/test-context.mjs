@@ -2,18 +2,8 @@
  * Контекст и компакция (CC5.1–CC5.3).
  */
 import { estimateTokens, activeHistory, lastKnownTokens, contextBreakdown, compactionCut, compactionPrompt, needsCompaction, activeChars, trimLimitFor } from '../electron/lib/context.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const big = (n) => 'x'.repeat(n);
 const turn = (i, size = 3000) => [
   { role: 'user', content: `задача ${i} ${big(size)}` },

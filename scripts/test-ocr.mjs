@@ -4,6 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { ocrStatus, ocrImage, ocrConfig, ocrPlatformSupported } from '../electron/lib/ocr.js';
 import { recognizeAttachment } from '../electron/lib/attachments.js';
+import { check, pass, fail } from './lib/check.mjs';
 
 /**
  * Тесты OCR без сети и без внешних сервисов.
@@ -12,18 +13,6 @@ import { recognizeAttachment } from '../electron/lib/attachments.js';
  * движков, понятные ошибки, запись `.txt` рядом с вложением. Реальное
  * распознавание проверяется отдельно и только если движок есть в системе.
  */
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-ocr-'));
 const project = path.join(tmp, 'project');

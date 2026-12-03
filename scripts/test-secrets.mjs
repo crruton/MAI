@@ -2,18 +2,7 @@
  * Шифрование секретов в settings.json (ADR 0031), без Electron: фейковый шифр.
  */
 import { createSecretBox, sealSettings, openSettings, keepUnreadable, plaintextSecrets, isSealed } from '../electron/lib/secrets.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 // Обратимый «шифр» для теста: переворот байтов.
 const fake = (ok = true) => ({

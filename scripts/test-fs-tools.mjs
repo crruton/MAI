@@ -8,18 +8,8 @@ import zlib from 'node:zlib';
 import { fsTools, globToRegExp } from '../electron/lib/tools/fs.js';
 import { toolEntry, runToolCall, spillOutput, MAX_TOOL_OUTPUT } from '../electron/lib/tool-runner.js';
 import { normalizeRoots } from '../electron/lib/workroots.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-fstools-'));
 const project = path.join(tmp, 'proj');
 const write = (rel, text, mtime) => {

@@ -8,18 +8,8 @@ import { moveToTrash, listTrash, restoreFromTrash, purgeTrash } from '../electro
 import { fsTools } from '../electron/lib/tools/fs.js';
 import { toolEntry, runToolCall } from '../electron/lib/tool-runner.js';
 import { evaluate, classifyTool, suggestRules } from '../electron/lib/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-trash-'));
 const project = path.join(tmp, 'proj');
 const trash = path.join(tmp, 'trash');

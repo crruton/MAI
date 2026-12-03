@@ -2,18 +2,7 @@
  * Разбор флагов и вывод безголового режима (CC12.1, CC12.2, ADR 0077).
  */
 import { isCliInvocation, parseCliArgs, resultObject, streamLine } from '../electron/lib/cli.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] это CLI?');
 check('-p, --print, --cli — да; обычный запуск — нет', isCliInvocation(['x', '-p', 'a']) && isCliInvocation(['x', '--cli']) && isCliInvocation(['x', '--print=a']) && !isCliInvocation(['x', '.']));

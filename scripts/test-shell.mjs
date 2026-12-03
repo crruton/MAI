@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { check, pass, fail } from './lib/check.mjs';
 
 // Q8.2: тест проверяет случай «repowise не установлен» — убираем его из PATH до загрузки модуля
 // (проверка наличия кэшируется при первом вызове). Иначе на машине с repowise тест краснел.
@@ -17,18 +18,6 @@ process.env[PATH_KEY] = String(process.env[PATH_KEY] || '')
 
 const { shellTools, execute } = await import('../electron/lib/tools/shell.js');
 const { DEFAULT_GUARDRAILS } = await import('../electron/lib/guardrails.js');
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 
 const ctx = {
   projectDir: process.cwd(),

@@ -6,18 +6,8 @@ import { isPrivateAddress, htmlToText, fetchPage, parseDuckDuckGo, webSearch, MA
 import { webTools } from '../electron/lib/tools/web.js';
 import { evaluate, classifyTool, subjectOf, suggestRules } from '../electron/lib/policy.js';
 import { isDataTool } from '../electron/lib/injection.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const err = async (p) => {
   try {
     await p;

@@ -7,18 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { addedLines } from '../electron/lib/ship/review.js';
 import { validateCases, scoreCase, runEval, summarize, formatEval } from '../electron/lib/ship/review-eval.js';
 import { removedLines, gitlabDiff } from './ship-review-eval-mine.mjs';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] набор');
 const data = JSON.parse(fs.readFileSync(new URL('../evals/ship-review/cases.json', import.meta.url), 'utf8'));

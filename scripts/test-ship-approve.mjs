@@ -7,18 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { createGitlab, diffFacts, NOTE_MARKER } from '../electron/lib/ship/gitlab.js';
 import { parseDecision } from '../electron/lib/ship/report.js';
 import { runApprove, createClassifier, parseClassifierAnswer, gateExitCode, pipelineStatusFromJobs, LABELS } from '../electron/lib/ship/approve.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const SHIP = `version: 1

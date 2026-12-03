@@ -14,23 +14,12 @@ import { execute, shellTools } from '../electron/lib/tools/shell.js';
 import { createHookRunner, normalizeHooks } from '../electron/lib/hooks.js';
 import { DEFAULT_GUARDRAILS, checkCommand } from '../electron/lib/guardrails.js';
 import { runStage } from '../electron/lib/deploy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
 if (process.platform !== 'win32') {
   console.log('Пропущено: не Windows.');
   console.log('\nИтог: 0 OK, 0 FAIL');
   process.exit(0);
-}
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-win-'));

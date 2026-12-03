@@ -3,18 +3,8 @@
  * подстановка, режимы, сообщения API.
  */
 import { findSecrets, createSecretFilter, maskMessages, filterNotice } from '../electron/lib/secret-filter.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 400)}`);
-  }
-}
 const types = (t) => findSecrets(t).map((h) => h.type);
 
 console.log('[1] что находится');

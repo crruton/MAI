@@ -2,18 +2,7 @@
  * Вывод консоли Windows: UTF-8, cp866 (OEM), cp1251 (ANSI).
  */
 import { createOutputDecoder, withUtf8Console } from '../electron/lib/encoding.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 // «живой текст» в разных кодировках.
 const cp866 = Buffer.from([0xa6, 0xa8, 0xa2, 0xae, 0xa9, 0x20, 0xe2, 0xa5, 0xaa, 0xe1, 0xe2]);

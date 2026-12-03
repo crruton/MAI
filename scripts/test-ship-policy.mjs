@@ -4,18 +4,8 @@
  */
 import { evaluate, validatePolicy, ruleMatches, actionFor, SELF_PROTECTED } from '../electron/lib/ship/policy.js';
 import { familyOf, agentModelsFromCommits, checkIndependence } from '../electron/lib/model-families.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 // То же, что openspec/changes/mai-ship-gitlab/examples/approval-policy.yaml.

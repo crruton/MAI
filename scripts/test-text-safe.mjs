@@ -5,18 +5,7 @@
 import { safeSlice, safeTail, sanitizeText, hasLoneSurrogate, sanitizeMessages } from '../electron/lib/text-safe.js';
 import { spillOutput, MAX_TOOL_OUTPUT } from '../electron/lib/tool-runner.js';
 import { withTextSafety } from '../electron/lib/safe-client.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const EMOJI = '🍀'; // U+1F340: две кодовые единицы
 const lone = (s) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);

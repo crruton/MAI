@@ -2,18 +2,7 @@
  * MAI Ship: эскалация к человеку (E3.F4, ADR 0123) — CODEOWNERS, ревьюеры, уведомления, без повторов.
  */
 import { parseCodeowners, ownersFor, ownerPatternRe, shipChannel, escalate } from '../electron/lib/ship/escalate.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const CODEOWNERS = `# Владельцы
 *                @lead

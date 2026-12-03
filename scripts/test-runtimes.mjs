@@ -16,18 +16,7 @@ import {
   exportRuntimes,
   importRuntimes,
 } from '../electron/lib/runtimes.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const preset = (id, extra = {}) => ({ ...RUNTIME_PRESETS[id], args: [...RUNTIME_PRESETS[id].args], ...extra });
 const vars = { prompt: 'сделай', model: 'm', projectDir: '/p', target: '' };

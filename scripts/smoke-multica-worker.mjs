@@ -12,18 +12,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { runWorkerOnce } from '../electron/lib/multica-worker.js';
 import { runMai } from './multica-worker.mjs';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 600)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 process.env.ELECTRON_DISABLE_SANDBOX = '1';
 process.env.MAI_NO_SANDBOX = '1';

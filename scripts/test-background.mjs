@@ -4,18 +4,8 @@
 import { shellTools, backgroundTools, listBackground, disposeBackground, MAX_BACKGROUND } from '../electron/lib/tools/shell.js';
 import { classifyTool, summarize } from '../electron/lib/policy.js';
 import os from 'node:os';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const run = shellTools[0].run;
 const output = backgroundTools.find((t) => t.schema.function.name === 'shell_output').run;
 const kill = backgroundTools.find((t) => t.schema.function.name === 'shell_kill').run;

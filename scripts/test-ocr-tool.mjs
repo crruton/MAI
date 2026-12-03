@@ -9,18 +9,8 @@ import { PDFDocument } from 'pdf-lib';
 import { ocrTools } from '../electron/lib/tools/ocr.js';
 import { toolEntry, runToolCall } from '../electron/lib/tool-runner.js';
 import { classifyTool } from '../electron/lib/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mai-ocrt-')));
 const t = ocrTools[0];
 const entry = toolEntry(t.schema, { source: 'builtin', run: t.run, precheck: t.precheck });

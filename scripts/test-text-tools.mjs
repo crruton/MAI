@@ -2,18 +2,7 @@
  * Текстовый протокол инструментов (CC13.4, ADR 0078).
  */
 import { isToolsUnsupported, textToolsPrompt, parseTextToolCalls, toTextProtocol } from '../electron/lib/text-tools.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] отказ шлюза');
 for (const msg of ['400 this model does not support tools', 'tool use is not supported for this model', 'Tools are not supported', 'function calling is not enabled for model x', '"tool_choice" is not supported']) {

@@ -6,18 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { listAgentDefs, isReadOnlyDef, agentToolSchema, BUILTIN_AGENTS, NEVER_FOR_SUBAGENT } from '../electron/lib/agent-defs.js';
 import { classifyTool } from '../electron/lib/policy.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-agents-p-'));
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-agents-d-'));
 const write = (file, text) => {

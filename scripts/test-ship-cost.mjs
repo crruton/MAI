@@ -5,18 +5,7 @@ import { createMeter, costMarker, parseCosts, mergeCosts, mrCost, monthCost, bud
 import { upsertNote } from '../electron/lib/ship/gitlab.js';
 import { runReview } from '../electron/lib/ship/review.js';
 import { costSummary, formatFlow, flowMetrics } from '../electron/lib/ship/report.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const PRICING = { 'gpt-5.1': { input: 2, output: 8 } };
 

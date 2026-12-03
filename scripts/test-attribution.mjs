@@ -9,18 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { attributeCommit, cleanTrailerValue, userLine, parseGitVersion, gitSupportsTrailer, localGitVersion } from '../electron/lib/attribution.js';
 import { effectiveCommand } from '../electron/lib/tools/shell.js';
 import { agentModelsFromCommits } from '../electron/lib/model-families.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const NEW = { gitVersion: [2, 45] };
 const att = { model: 'agentrouter/claude-opus-5-5', user: 'Анна Петрова <anna@example.com>' };
 

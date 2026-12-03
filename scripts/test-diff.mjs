@@ -2,18 +2,8 @@
  * Unified diff для запроса разрешения и карточки правки (CC7.3).
  */
 import { unifiedDiff } from '../electron/lib/diff.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const types = (d) => d.lines.map((l) => l.type + l.text).join('|');
 
 console.log('\n[1] Простые правки');

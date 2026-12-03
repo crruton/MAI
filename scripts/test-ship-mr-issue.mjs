@@ -4,18 +4,7 @@
 import { issueKeyFromMr, statusForMr, planIssueSync } from '../electron/lib/ship/mr-issue.js';
 import { issueStatusArgs } from '../electron/lib/multica-target.js';
 import { collectRecentMrs } from '../electron/lib/ship/mr-status.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] ключ задачи');
 check('[MAI-42] в заголовке (как пишет /ship)', issueKeyFromMr({ title: '[MAI-42] Добавить вход' }) === 'MAI-42');

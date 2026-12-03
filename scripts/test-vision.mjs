@@ -5,18 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { supportsVision, imagePart, attachImages, isImageRejected, isImageFile } from '../electron/lib/vision.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-vision-'));
 const uploads = path.join(project, '.mai-code', 'uploads', 's1');

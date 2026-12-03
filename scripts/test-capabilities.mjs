@@ -4,18 +4,8 @@
 import { modelCapabilities, requestOptions, EFFORTS, withCacheControl } from '../electron/lib/capabilities.js';
 import { normalizeUsage } from '../electron/lib/usage.js';
 import { uniqueSkills, skillConflicts } from '../electron/lib/skill-conflicts.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
 const caps = (id, provider) => modelCapabilities(id, provider);
 check('gpt-5: глубина, без temperature, зрение', caps('gpt-5').effort.join() === EFFORTS.join() && caps('gpt-5').temperature === false && caps('gpt-5').vision);
 check('o3-mini: глубина, без temperature', caps('o3-mini').effort.length === 3 && !caps('o3-mini').temperature);

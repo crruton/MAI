@@ -6,23 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { check, pass, fail } from './lib/check.mjs';
 
 process.env.MAI_DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'mai-memmerge-data-'));
 const { resolveConflicts, dedupeEntries, hasConflict, ensureMergeRule, cleanMemory, MERGE_RULE } = await import('../electron/lib/memory-merge.js');
 const { readMemory } = await import('../electron/lib/skills.js');
 const { saveMemory } = await import('../electron/lib/memory.js');
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 
 console.log('[1] разбор маркеров');
 const conflict = ['# Память', '- общая', '<<<<<<< HEAD', '- запись A', '- общая поздняя', '=======', '- запись B', '- общая поздняя', '>>>>>>> feature', '- хвост'].join('\n');

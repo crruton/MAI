@@ -4,18 +4,7 @@
  */
 import { cleanTrace, pickMr, collectRedCi, localStewardPrompt } from '../electron/lib/ship/local-steward.js';
 import { blockingFindings } from '../electron/lib/ship/steward.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('[1] лог и выбор MR');
 const raw = 'section_start:1700000000:step_script\r\x1b[0K\x1b[32;1m$ npm test\x1b[0;m\nFAIL test/a.test.js\nsection_end:1700000001:step_script\r\x1b[0K';

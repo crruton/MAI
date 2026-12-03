@@ -11,19 +11,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { check, pass, fail } from './lib/check.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 600)}`);
-  }
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-smoke-eval-'));
 const data = path.join(tmp, 'data');

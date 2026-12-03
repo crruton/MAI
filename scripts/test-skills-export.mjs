@@ -8,18 +8,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { exportSkills, targetDir, MARKER } from '../electron/lib/skills-export.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOTAL = JSON.parse(fs.readFileSync(path.join(repo, 'mai-marketplace.json'), 'utf8')).packages.length;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mai-export-home-'));

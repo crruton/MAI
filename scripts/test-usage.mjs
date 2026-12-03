@@ -2,18 +2,7 @@
  * Учёт токенов (бэклог A3.8).
  */
 import { normalizeUsage, addUsage, sessionUsage, isStreamOptionsRejected } from '../electron/lib/usage.js';
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${extra}`);
-  }
-}
+import { check, pass, fail } from './lib/check.mjs';
 
 console.log('\n[1] Форматы провайдеров');
 const chat = normalizeUsage({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 64 } });

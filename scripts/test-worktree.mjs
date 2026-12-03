@@ -6,18 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { repoRoot, createWorktree, worktreeChanges, applyChanges, removeWorktree, listWorktrees, worktreeId } from '../electron/lib/worktree.js';
+import { check, pass, fail } from './lib/check.mjs';
 
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra = '') {
-  if (cond) {
-    pass += 1;
-    console.log(`  OK   ${name}`);
-  } else {
-    fail += 1;
-    console.log(`  FAIL ${name} ${String(extra).slice(0, 300)}`);
-  }
-}
 const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mai-wt-')));
 const repo = path.join(tmp, 'repo');
