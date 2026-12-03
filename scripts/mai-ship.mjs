@@ -169,96 +169,130 @@ async function traceRole(project, iidArg) {
   return 0;
 }
 
-async function runRole({ gitlab, project, iid, trace }) {
-  const modelId = (value) => (String(value || '').includes('/') ? String(value).slice(String(value).indexOf('/') + 1) : String(value || ''));
-  if (role === 'steward') {
-    const stewardToken = env.MAI_SHIP_STEWARD_TOKEN || env.GITLAB_TOKEN;
-    const stewardGitlab = createGitlab({ url: env.GITLAB_URL || env.CI_SERVER_URL, token: stewardToken });
-    const cwd = env.CI_PROJECT_DIR || process.cwd();
-    const git = (gitArgs) => execFileSync('git', gitArgs, { cwd, encoding: 'utf8' });
-    const push = (branch) => {
-      const server = new URL(env.CI_SERVER_URL || env.GITLAB_URL);
-      const repoPath = env.CI_MERGE_REQUEST_SOURCE_PROJECT_PATH || env.CI_PROJECT_PATH;
-      if (!repoPath) throw new Error('не известен путь проекта (CI_PROJECT_PATH)');
-      // Токен — через credential helper из переменной окружения: в аргументах git и в тексте
-      // ошибки его нет, поэтому он не попадёт в лог CI.
-      const remote = `${server.protocol}//${server.host}/${repoPath}.git`;
-      const helper = '!f() { echo username=oauth2; echo "password=$MAI_SHIP_PUSH_TOKEN"; }; f';
-      try {
-        execFileSync('git', ['-c', 'credential.helper=', '-c', `credential.helper=${helper}`, 'push', remote, `HEAD:refs/heads/${branch}`], {
-          cwd,
-          stdio: ['ignore', 'ignore', 'pipe'],
-          env: { ...process.env, MAI_SHIP_PUSH_TOKEN: stewardToken, GIT_TERMINAL_PROMPT: '0' },
-        });
-      } catch (err) {
-        throw new Error(`git push в ${branch} не удался: ${String(err.stderr || '').trim().slice(0, 300)}`);
-      }
-    };
-    const runAgentTask = async (task, { rules }) => {
-      const { runAgent } = await import('../electron/lib/agent.js');
-      const mr = await stewardGitlab.getMr(project, iid);
-      const shipCfg = (await import('yaml')).parse((await stewardGitlab.getFile(project, '.mai-code/ship.yaml', mr.target_branch)) || '') || {};
-      const model = modelId(shipCfg.providers?.steward || shipCfg.providers?.executor);
-      if (!env.SHIP_STEWARD_BASE_URL || !env.SHIP_STEWARD_API_KEY || !model) throw new Error('модель steward не настроена: providers.steward, SHIP_STEWARD_BASE_URL, SHIP_STEWARD_API_KEY');
-      const runner = createAgentRunner({
-        runAgent,
-        provider: { baseURL: env.SHIP_STEWARD_BASE_URL, apiKey: env.SHIP_STEWARD_API_KEY, name: 'steward' },
-        model,
-        projectDir: cwd,
-        maxIterations: Number(shipCfg.steward?.max_iterations || 30),
-        // Агент steward — внутри спана роли в trace MR (E3.G3).
-        tracer: trace ? createTracer(telemetry.emitSpan, { traceId: trace.ids.traceId }) : undefined,
-        parentSpan: trace ? { id: trace.spanId } : null,
-        log: (name) => console.log(`  · ${name}`),
+/** «провайдер/модель» → «модель». */
+const modelId = (value) => (String(value || '').includes('/') ? String(value).slice(String(value).indexOf('/') + 1) : String(value || ''));
+const dryRunFlag = () => args.includes('--dry-run');
+
+/** Настройки Ship из target-ветки MR. */
+async function shipConfigOf(gitlab, project, iid) {
+  const mr = await gitlab.getMr(project, iid);
+  return (await import('yaml')).parse((await gitlab.getFile(project, '.mai-code/ship.yaml', mr.target_branch)) || '') || {};
+}
+
+/**
+ * push ветки MR от имени steward. Токен — через credential helper из переменной окружения:
+ * в аргументах git и в тексте ошибки его нет, поэтому он не попадёт в лог CI.
+ */
+function stewardPush({ cwd, token }) {
+  return (branch) => {
+    const server = new URL(env.CI_SERVER_URL || env.GITLAB_URL);
+    const repoPath = env.CI_MERGE_REQUEST_SOURCE_PROJECT_PATH || env.CI_PROJECT_PATH;
+    if (!repoPath) throw new Error('не известен путь проекта (CI_PROJECT_PATH)');
+    const remote = `${server.protocol}//${server.host}/${repoPath}.git`;
+    const helper = '!f() { echo username=oauth2; echo "password=$MAI_SHIP_PUSH_TOKEN"; }; f';
+    try {
+      execFileSync('git', ['-c', 'credential.helper=', '-c', `credential.helper=${helper}`, 'push', remote, `HEAD:refs/heads/${branch}`], {
+        cwd,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env: { ...process.env, MAI_SHIP_PUSH_TOKEN: token, GIT_TERMINAL_PROMPT: '0' },
       });
-      return runner(task, { rules });
-    };
-    const mrForModel = await stewardGitlab.getMr(project, iid);
-    const cfg = (await import('yaml')).parse((await stewardGitlab.getFile(project, '.mai-code/ship.yaml', mrForModel.target_branch)) || '') || {};
-    const out = await runSteward({ gitlab: stewardGitlab, project, iid, git, runAgentTask, push, model: String(cfg.providers?.steward || cfg.providers?.executor || ''), env, dryRun: args.includes('--dry-run') });
-    if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.commit': out.sha };
-    for (const r of out.replies || []) console.log(`MAI Ship steward: ${r}`);
-    console.log(`MAI Ship steward: ${out.status}${out.reason ? ` — ${out.reason}` : ''}${out.sha ? ` — коммит ${out.sha.slice(0, 12)}` : ''}`);
-    if (out.task && args.includes('--dry-run')) console.log(`\n${out.task}`);
-    return 0;
-  }
-  if (role === 'review') {
-    const makeModel = (shipCfg, meter) => {
-      const model = modelId(shipCfg.providers?.reviewer);
-      if (!env.SHIP_REVIEWER_BASE_URL || !env.SHIP_REVIEWER_API_KEY || !model) return null;
-      const client = new OpenAI({ baseURL: env.SHIP_REVIEWER_BASE_URL, apiKey: env.SHIP_REVIEWER_API_KEY, maxRetries: 2 });
-      return createReviewModel({ client: meter ? meter.wrap(client, model) : client, model });
-    };
-    const out = await runReview({ gitlab, project, iid, makeModel, env, dryRun: args.includes('--dry-run') });
-    if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.findings': out.findings?.length, 'ship.findings.blocking': out.findings?.filter((f) => f.severity === 'blocking').length };
-    if (out.status !== 'done' && out.status !== 'planned') {
-      console.log(`MAI Ship ревью: ${out.status === 'error' ? 'ошибка' : 'пропуск'} — ${out.reason}`);
-      return out.status === 'error' ? 1 : 0;
+    } catch (err) {
+      throw new Error(`git push в ${branch} не удался: ${String(err.stderr || '').trim().slice(0, 300)}`);
     }
-    console.log(`MAI Ship ревью: находок ${out.findings.length} (blocking: ${out.findings.filter((f) => f.severity === 'blocking').length}), отброшено проверкой ${out.dropped}`);
-    if (out.summary) console.log(`
-${out.summary}`);
-    return 0;
-  }
-  const makeClassifier = (shipCfg, meter) => {
-    const approver = String(shipCfg.providers?.approver || '');
-    const model = approver.includes('/') ? approver.slice(approver.indexOf('/') + 1) : approver;
-    if (!env.SHIP_APPROVER_BASE_URL || !env.SHIP_APPROVER_API_KEY || !model) return null; // без модели классификаторы «не посчитаны» → человек
-    const client = new OpenAI({ baseURL: env.SHIP_APPROVER_BASE_URL, apiKey: env.SHIP_APPROVER_API_KEY, maxRetries: 2 });
-    return createClassifier({ client: meter ? meter.wrap(client, model) : client, model });
   };
-  const out = await runApprove({ gitlab, project, iid, makeClassifier, env, dryRun: args.includes('--dry-run') });
+}
+
+/** Агент steward: модель из providers.steward (или executor), ключ — из переменных CI. */
+function stewardAgent({ gitlab, project, iid, cwd, trace }) {
+  return async (task, { rules }) => {
+    const { runAgent } = await import('../electron/lib/agent.js');
+    const shipCfg = await shipConfigOf(gitlab, project, iid);
+    const model = modelId(shipCfg.providers?.steward || shipCfg.providers?.executor);
+    if (!env.SHIP_STEWARD_BASE_URL || !env.SHIP_STEWARD_API_KEY || !model) throw new Error('модель steward не настроена: providers.steward, SHIP_STEWARD_BASE_URL, SHIP_STEWARD_API_KEY');
+    const runner = createAgentRunner({
+      runAgent,
+      provider: { baseURL: env.SHIP_STEWARD_BASE_URL, apiKey: env.SHIP_STEWARD_API_KEY, name: 'steward' },
+      model,
+      projectDir: cwd,
+      maxIterations: Number(shipCfg.steward?.max_iterations || 30),
+      // Агент steward — внутри спана роли в trace MR (E3.G3).
+      tracer: trace ? createTracer(telemetry.emitSpan, { traceId: trace.ids.traceId }) : undefined,
+      parentSpan: trace ? { id: trace.spanId } : null,
+      log: (name) => console.log(`  · ${name}`),
+    });
+    return runner(task, { rules });
+  };
+}
+
+async function runStewardRole({ project, iid, trace }) {
+  const token = env.MAI_SHIP_STEWARD_TOKEN || env.GITLAB_TOKEN;
+  const stewardGitlab = createGitlab({ url: env.GITLAB_URL || env.CI_SERVER_URL, token });
+  const cwd = env.CI_PROJECT_DIR || process.cwd();
+  const git = (gitArgs) => execFileSync('git', gitArgs, { cwd, encoding: 'utf8' });
+  const cfg = await shipConfigOf(stewardGitlab, project, iid);
+  const out = await runSteward({
+    gitlab: stewardGitlab,
+    project,
+    iid,
+    git,
+    runAgentTask: stewardAgent({ gitlab: stewardGitlab, project, iid, cwd, trace }),
+    push: stewardPush({ cwd, token }),
+    model: String(cfg.providers?.steward || cfg.providers?.executor || ''),
+    env,
+    dryRun: dryRunFlag(),
+  });
+  if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.commit': out.sha };
+  for (const r of out.replies || []) console.log(`MAI Ship steward: ${r}`);
+  console.log(`MAI Ship steward: ${out.status}${out.reason ? ` — ${out.reason}` : ''}${out.sha ? ` — коммит ${out.sha.slice(0, 12)}` : ''}`);
+  if (out.task && dryRunFlag()) console.log(`\n${out.task}`);
+  return 0;
+}
+
+/** Клиент модели роли: без адреса, ключа или модели — null (роль решает, что делать). */
+function roleClient(prefix, model, meter) {
+  const baseURL = env[`SHIP_${prefix}_BASE_URL`];
+  const apiKey = env[`SHIP_${prefix}_API_KEY`];
+  if (!baseURL || !apiKey || !model) return null;
+  const client = new OpenAI({ baseURL, apiKey, maxRetries: 2 });
+  return meter ? meter.wrap(client, model) : client;
+}
+
+async function runReviewRole({ gitlab, project, iid, trace }) {
+  const makeModel = (shipCfg, meter) => {
+    const model = modelId(shipCfg.providers?.reviewer);
+    const client = roleClient('REVIEWER', model, meter);
+    return client ? createReviewModel({ client, model }) : null;
+  };
+  const out = await runReview({ gitlab, project, iid, makeModel, env, dryRun: dryRunFlag() });
+  const blocking = out.findings?.filter((f) => f.severity === 'blocking').length;
+  if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.findings': out.findings?.length, 'ship.findings.blocking': blocking };
+  if (out.status !== 'done' && out.status !== 'planned') {
+    console.log(`MAI Ship ревью: ${out.status === 'error' ? 'ошибка' : 'пропуск'} — ${out.reason}`);
+    return out.status === 'error' ? 1 : 0;
+  }
+  console.log(`MAI Ship ревью: находок ${out.findings.length} (blocking: ${blocking}), отброшено проверкой ${out.dropped}`);
+  if (out.summary) console.log(`\n${out.summary}`);
+  return 0;
+}
+
+async function runApproverRole({ gitlab, project, iid, trace }) {
+  const makeClassifier = (shipCfg, meter) => {
+    const model = modelId(shipCfg.providers?.approver);
+    const client = roleClient('APPROVER', model, meter);
+    return client ? createClassifier({ client, model }) : null; // без модели классификаторы «не посчитаны» → человек
+  };
+  const out = await runApprove({ gitlab, project, iid, makeClassifier, env, dryRun: dryRunFlag() });
   if (trace) trace.attrs = { 'ship.status': out.status, 'ship.reason': out.reason, 'ship.decision': out.result?.decision, 'ship.action': out.result?.action, 'ship.rule': out.result?.rule };
   if (out.status === 'skipped') {
     console.log(`MAI Ship approver: пропуск — ${out.reason}`);
     return 0;
   }
   const r = out.result;
-  console.log(`MAI Ship approver: ${r.decision} (${r.action}) — правило ${r.rule}${r.reason && r.reason !== `правило ${r.rule}` ? `: ${r.reason}` : ""}`);
+  console.log(`MAI Ship approver: ${r.decision} (${r.action}) — правило ${r.rule}${r.reason && r.reason !== `правило ${r.rule}` ? `: ${r.reason}` : ''}`);
   // JSONL-журнал для артефакта CI (E3.F6).
   const journal = option('--journal');
   if (journal && out.record) fs.appendFileSync(journal, `${JSON.stringify(out.record)}\n`);
-  if (out.note && args.includes('--dry-run')) console.log(`\n${out.note}`);
+  if (out.note && dryRunFlag()) console.log(`\n${out.note}`);
   if (out.status === 'stale') console.log(`Апрув не поставлен: ${out.reason}`);
   if (args.includes('--gate')) {
     const code = await gateExitCode(out, { gitlab, project, iid, botUsername: env.MAI_SHIP_BOT_USERNAME || 'mai-ship-approver', policyMode: out.policyMode });
@@ -266,6 +300,13 @@ ${out.summary}`);
     return code;
   }
   return r.action === 'block' ? 2 : 0;
+}
+
+const ROLE_RUNNERS = { steward: runStewardRole, review: runReviewRole };
+
+/** Роль MAI Ship: steward, review или approver (по умолчанию). */
+async function runRole(options) {
+  return (Object.hasOwn(ROLE_RUNNERS, role) ? ROLE_RUNNERS[role] : runApproverRole)(options);
 }
 
 // Без process.exit(): на Windows (Node 24) выход сразу после fetch OTLP роняет процесс
