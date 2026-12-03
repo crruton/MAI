@@ -3,18 +3,7 @@ import path from 'node:path';
 import { dataDir } from './config.js';
 import { removeTree } from './remove-tree.js';
 import { cleanMemory, hasConflict } from './memory-merge.js';
-
-function parseFrontmatter(raw) {
-  const text = String(raw || '').replace(/^\uFEFF/, '');
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!match) return { meta: {}, body: text };
-  const meta = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    const m = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line.trim());
-    if (m) meta[m[1]] = m[2].replace(/^["']|["']$/g, '');
-  }
-  return { meta, body: text.slice(match[0].length) };
-}
+import { readDirCached, readMarkdown } from './catalog-files.js';
 
 export function skillDirs(projectDir, extraDirs = []) {
   return [
@@ -32,12 +21,11 @@ export function listSkills(projectDir, { includeProject = true, extraDirs = [] }
   for (const { scope, dir } of skillDirs(projectDir, extraDirs)) {
     if (!includeProject && scope === 'project') continue;
     if (!dir || !fs.existsSync(dir)) continue;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of readDirCached(dir)) {
       if (!entry.isDirectory()) continue;
       const file = path.join(dir, entry.name, 'SKILL.md');
       if (!fs.existsSync(file)) continue;
-      const raw = fs.readFileSync(file, 'utf8');
-      const { meta, body } = parseFrontmatter(raw);
+      const { meta, body } = readMarkdown(file);
       skills.push({
         name: meta.name || entry.name,
         description: meta.description || '',

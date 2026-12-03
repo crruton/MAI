@@ -10,9 +10,9 @@
  *
  * Модуль не зависит от Electron.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { CALIBRATOR_PROMPT } from './calibrator.js';
+import { readDirCached, readMarkdown } from './catalog-files.js';
 
 /** Инструменты субагентов только для чтения; каждый — класса `read` в policy.js (проверяет test-policy). */
 export const READ_TOOLS = ['read_file', 'read_document', 'preview_document', 'diagnostics', 'list_files', 'glob', 'grep', 'load_skill', 'memory_read', 'repowise_ask', 'repowise_context', 'repowise_risk', 'repowise_search'];
@@ -59,18 +59,6 @@ export const BUILTIN_AGENTS = [
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 
-function parseFrontmatter(raw) {
-  const text = String(raw || '').replace(/^﻿/, '');
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!match) return { meta: {}, body: text };
-  const meta = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    const m = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line.trim());
-    if (m) meta[m[1]] = m[2].replace(/^["']|["']$/g, '');
-  }
-  return { meta, body: text.slice(match[0].length) };
-}
-
 /** Встроенные и свои типы. Свой тип проекта сильнее глобального; встроенные имена не переопределяются. */
 export function listAgentDefs(projectDir, dataDir, { includeProject = true, extraDirs = [] } = {}) {
   const defs = new Map(BUILTIN_AGENTS.map((d) => [d.name, d]));
@@ -81,7 +69,7 @@ export function listAgentDefs(projectDir, dataDir, { includeProject = true, extr
   for (const { source, dir } of dirs) {
     let entries = [];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = readDirCached(dir);
     } catch {
       continue;
     }
@@ -90,7 +78,7 @@ export function listAgentDefs(projectDir, dataDir, { includeProject = true, extr
       const name = entry.name.slice(0, -3);
       if (!NAME_RE.test(name) || defs.has(name)) continue;
       try {
-        const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(dir, entry.name), 'utf8'));
+        const { meta, body } = readMarkdown(path.join(dir, entry.name));
         const tools = String(meta.tools || '')
           .split(',')
           .map((t) => t.trim())

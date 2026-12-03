@@ -92,6 +92,31 @@ check('папка найдена', mentions.some((m) => m.path === 'docs/' && m.
 check('несуществующий и вне проекта — нет', !mentions.some((m) => /нет|passwd/.test(m.path)), JSON.stringify(mentions));
 check('адрес почты — не упоминание', mentions.length === 2, JSON.stringify(mentions));
 
+console.log('\n[5] Кэш каталога: повторный список без чтения файлов, правка видна сразу (R1.4)');
+{
+  const realRead = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = function counted(...args) {
+    reads += 1;
+    return realRead.apply(this, args);
+  };
+  try {
+    listCustomCommands(project, data);
+    reads = 0;
+    listCustomCommands(project, data);
+    check('повторный список не читает файлы', reads === 0, `чтений: ${reads}`);
+    write(path.join(project, '.mai-code', 'commands', 'review.md'), '---\ndescription: Ревью v2, длиннее\n---\nновое тело');
+    write(path.join(project, '.mai-code', 'commands', 'fresh.md'), 'новая команда');
+    reads = 0;
+    const after = listCustomCommands(project, data);
+    check('правка файла видна', after.find((c) => c.name === 'review')?.description === 'Ревью v2, длиннее', JSON.stringify(after.find((c) => c.name === 'review')));
+    check('новый файл виден', after.some((c) => c.name === 'fresh'));
+    check('перечитаны только изменённые', reads === 2, `чтений: ${reads}`);
+  } finally {
+    fs.readFileSync = realRead;
+  }
+}
+
 fs.rmSync(project, { recursive: true, force: true });
 fs.rmSync(data, { recursive: true, force: true });
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
