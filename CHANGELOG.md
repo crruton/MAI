@@ -428,6 +428,7 @@
 
 ### Changed
 
+- MAI Ship: `runSteward` разбит на стадии — допуск, команды @mai, лимит раундов, слияние target, упавшие джобы и перезапуски, бюджет, коммит, комментарий раунда (R5.1). Поведение то же (`test-ship-steward`, `test-ship-local-steward`).
 - `runToolCall` разбит на стадии (проверка аргументов, diff, защита веток, внушение, оплата, хуки, вопрос, запуск), `saveSettings` сливает разделы по таблице `SECTION_MERGERS` (R5.1). Поведение то же; маски «***» во всех разделах настроек проверяет `test-secrets-electron` (22 проверки, теперь и в замере покрытия).
 - Таблицы обработчиков вместо длинных условий (R5.1): стрим `/v1/responses`, проверка прав `settings:save` (модуль `electron/lib/settings-admin.js`), скан качества доски — по проверке на функцию. Новые тесты: `test-settings-admin` (в `npm test`), `test-boards-quality` (Electron, в CI), стрим ответа в `test-responses`. В замер покрытия (`npm run coverage`) добавлены `test-responses`, `test-export`, `test-windows`, `test-plugin-host`, `test-memory-tools`, `test-boards-quality`.
 - Слэш-команды описаны в одном месте (R4.2): группа в списке «/» — поле `group` в `BUILTIN_COMMANDS`, окно берёт её из `commands:list`; `test-commands` проверяет, что у каждой встроенной команды есть обработчик в окне и группа, а у каждого обработчика — описание.
