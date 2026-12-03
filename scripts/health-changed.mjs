@@ -12,11 +12,8 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { option as arg } from './lib/args.mjs';
 
-const arg = (name, fallback) => {
-  const i = process.argv.indexOf(name);
-  return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
-};
 const base = arg('--base', 'origin/main');
 const maxDrop = Number(arg('--max-drop', '0.5'));
 

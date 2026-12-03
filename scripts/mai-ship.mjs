@@ -39,13 +39,9 @@ import { runSteward, createAgentRunner } from '../electron/lib/ship/steward.js';
 import { ciTraceKey, apiTraceKey, mrTraceIds, newSpanId, rootSpan } from '../electron/lib/ship/trace.js';
 import { createTracer } from '../electron/lib/tracer.js';
 import { vmstat, jobResources } from '../electron/lib/ship/job-resources.js';
+import { args, option } from './lib/args.mjs';
 
-const args = process.argv.slice(2);
 const role = args[0];
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] || '' : '';
-};
 const env = process.env;
 // Свой токен Ship, если у проекта уже есть GITLAB_TOKEN для других задач: переменная проекта
 // важнее переменных .gitlab-ci.yml, поэтому переопределить GITLAB_TOKEN в джобе нельзя.

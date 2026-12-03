@@ -14,21 +14,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportSkills, TARGETS } from '../electron/lib/skills-export.js';
-
-const args = process.argv.slice(2);
-const flag = (name) => {
-  const i = args.indexOf(name);
-  if (i < 0) return false;
-  args.splice(i, 1);
-  return true;
-};
-const option = (name) => {
-  const i = args.indexOf(name);
-  if (i < 0) return '';
-  const value = args[i + 1] || '';
-  args.splice(i, 2);
-  return value;
-};
+import { args, takeFlag as flag, takeOption as option } from './lib/args.mjs';
 
 const dryRun = flag('--dry-run');
 const prune = flag('--prune');

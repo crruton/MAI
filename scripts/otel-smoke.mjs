@@ -7,11 +7,7 @@
  *   node scripts/otel-smoke.mjs --endpoint http://127.0.0.1:4318 --tempo http://127.0.0.1:3200
  */
 
-const args = process.argv.slice(2);
-const arg = (name, fallback) => {
-  const index = args.indexOf(name);
-  return index >= 0 ? args[index + 1] : fallback;
-};
+import { option as arg } from './lib/args.mjs';
 
 const endpoint = String(arg('--endpoint', process.env.OTLP_HTTP_ENDPOINT || 'http://127.0.0.1:4318')).replace(/\/$/, '');
 const tempo = String(arg('--tempo', process.env.TEMPO_URL || 'http://127.0.0.1:3200')).replace(/\/$/, '');

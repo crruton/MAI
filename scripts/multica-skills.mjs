@@ -12,24 +12,10 @@
  * CLI — `MULTICA_COMMAND` (по умолчанию multica).
  */
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pushSkills } from '../electron/lib/multica-skills.js';
-
-const args = process.argv.slice(2);
-const flag = (name) => {
-  const i = args.indexOf(name);
-  if (i < 0) return false;
-  args.splice(i, 1);
-  return true;
-};
-const option = (name) => {
-  const i = args.indexOf(name);
-  if (i < 0) return '';
-  const value = args[i + 1] || '';
-  args.splice(i, 2);
-  return value;
-};
+import { args, takeFlag as flag, takeOption as option } from './lib/args.mjs';
+import { runChecked } from './lib/run.mjs';
 
 const dryRun = flag('--dry-run');
 const prune = flag('--prune');
@@ -39,12 +25,7 @@ const root = path.resolve(option('--root') || path.join(path.dirname(fileURLToPa
 const names = args.filter((a) => !a.startsWith('-'));
 const command = process.env.MULTICA_COMMAND || 'multica';
 
-function run(cliArgs, { cwd } = {}) {
-  const result = spawnSync(command, cliArgs, { cwd, encoding: 'utf8', timeout: 60_000, shell: false, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } });
-  if (result.error) throw new Error(`${command}: ${result.error.message}`);
-  if (result.status !== 0) throw new Error((result.stderr || result.stdout || `код ${result.status}`).trim());
-  return result.stdout;
-}
+const run = (cliArgs, { cwd } = {}) => runChecked(command, cliArgs, { cwd, timeout: 60_000, env: { NO_COLOR: '1' } });
 
 try {
   const report = pushSkills({ root, run, target: { workspaceId }, names, role, prune, dryRun });

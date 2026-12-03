@@ -18,13 +18,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { writeFiles, gradeTask, validateTasks, reportMarkdown, loadCatalogEvals, skillPrompt } from './eval-lib.mjs';
+import { args, option as flag } from './lib/args.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-const flag = (name, fallback = '') => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : fallback;
-};
 const tasksFile = flag('--tasks-file', path.join(root, 'evals', 'tasks.json'));
 const profilesFile = flag('--profiles', path.join(root, 'evals', 'profiles.json'));
 const outDir = path.resolve(flag('--out', path.join(root, 'evals', 'reports')));

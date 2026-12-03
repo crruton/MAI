@@ -13,11 +13,9 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { args, option as opt, options as all } from './lib/args.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-const opt = (n, d = '') => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
-const all = (n) => args.flatMap((a, i) => (a === n && args[i + 1] ? [args[i + 1]] : []));
 
 const { runWorkerOnce, formatReport } = await import('../electron/lib/multica-worker.js');
 const { runCli, resolveTarget } = await import('../electron/lib/multica.js');

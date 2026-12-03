@@ -9,9 +9,8 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { appsFromDeployments, planExpiry, formatExpiry } from '../electron/lib/marketplace-expire.js';
+import { args, option as opt } from './lib/args.mjs';
 
-const args = process.argv.slice(2);
-const opt = (n, d = '') => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const env = process.env;
 const ns = env.MAI_MARKETPLACE_NAMESPACE || 'mai-apps';
 const kube = (a) => execFileSync('kubectl', [...(env.KUBECONFIG_MARKETPLACE ? ['--kubeconfig', env.KUBECONFIG_MARKETPLACE] : []), ...a], { encoding: 'utf8' });

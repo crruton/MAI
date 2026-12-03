@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 import { listChanges, taskMarker, statusUpdatesFromIssues, applyTaskStatuses } from '../electron/lib/openspec.js';
+import { runChecked } from './lib/run.mjs';
 
 /**
  * CLI-версия синхронизации OpenSpec → Multica.
@@ -18,20 +18,7 @@ const pull = argv.includes('--pull');
 const projectDir = path.resolve(argv.find((a) => !a.startsWith('--')) || root);
 const command = process.env.MULTICA_COMMAND || 'multica';
 
-function run(args) {
-  const result = spawnSync(command, args, {
-    cwd: projectDir,
-    encoding: 'utf8',
-    timeout: 45_000,
-    shell: process.platform === 'win32',
-    windowsHide: true,
-  });
-  if (result.error) throw new Error(result.error.message);
-  if (result.status !== 0) {
-    throw new Error((result.stderr || result.stdout || '').trim() || `код ${result.status}`);
-  }
-  return (result.stdout || '').trim();
-}
+const run = (cliArgs) => runChecked(command, cliArgs, { cwd: projectDir, timeout: 45_000, shell: process.platform === 'win32' }).trim();
 
 function json(args) {
   const raw = run(args);
