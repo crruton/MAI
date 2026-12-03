@@ -9,27 +9,38 @@ import { voice } from './voice.js';
 
 /* ---------- настройки ---------- */
 
-export async function openSettings(initialTab = '') {
-  const settings = state.settings;
+/*
+ * Окно настроек собирается из разделов (R4.1). Раздел — { body, collect }: body — элементы окна
+ * (с метками вкладок, ADR 0105), collect() — его часть объекта для api.settings.save.
+ */
+const tabMark = (name) => el('div', { class: 'settings-tab-mark', 'data-tab': name });
+const checkbox = (checked, cls) => {
+  const box = el('input', cls ? { type: 'checkbox', class: cls } : { type: 'checkbox' });
+  box.checked = checked;
+  return box;
+};
+const options = (pairs) => pairs.map(([value, text]) => el('option', { value, text }));
+const hintBox = (box, text) => el('label', { class: 'hint-text' }, [box, text]);
+const hint = (text) => el('p', { class: 'hint-text', text });
+const groupTitle = (text) => el('div', { class: 'docs-group-title', text });
+const lines = (area) => area.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+const siteList = (input) => input.value.split(',').map((d) => d.trim()).filter(Boolean);
+
+/** Основное: модель, git, тема, статусная строка. */
+function generalSection(settings) {
   const temperature = el('input', { type: 'number', step: '0.1', min: '0', max: '2', value: settings.temperature });
   const maxIterations = el('input', { type: 'number', min: '1', max: '100', value: settings.maxIterations });
-  // Запасная модель (ADR 0057): на неё агент переходит, если основная недоступна.
   // Git (ADR 0059): защищённые ветки и подпись коммитов.
   const protectedBranches = el('input', { class: 'protected-branches', placeholder: 'main, master (пусто — без защиты)', value: (settings.protectedBranches ?? ['main', 'master']).join(', ') });
   const gitAttribution = el('textarea', { class: 'git-attribution', rows: '2', placeholder: 'Подпись в коммитах агента, например: Co-Authored-By: MAI Code <ai@example.com>' });
   gitAttribution.value = settings.gitAttribution || '';
+  // Запасная модель (ADR 0057): на неё агент переходит, если основная недоступна.
   const fallbackModel = el('input', { class: 'fallback-model', placeholder: 'провайдер/модель, например openai/gpt-5-mini', value: settings.fallbackModel || '' });
   // Модель для «Плана» (CC13.5): сильная думает, основная выполняет.
   const planModel = el('input', { class: 'plan-model', placeholder: 'провайдер/модель; пусто — та же, что у чата', value: settings.planModel || '' });
-  const outside = el('input', { type: 'checkbox' });
-  outside.checked = Boolean(settings.allowOutsideProject);
-  // Браузер агента (CW4.1, CW4.2, ADR 0069): включение и сайты без вопросов / под запретом.
-  const browserEnabled = el('input', { type: 'checkbox', class: 'browser-enabled' });
-  browserEnabled.checked = settings.browserEnabled !== false;
-  const browserAllow = el('input', { class: 'browser-allow', placeholder: 'например: wikipedia.org, docs.google.com', value: (settings.browserSites?.allow || []).join(', ') });
-  const browserBlock = el('input', { class: 'browser-block', placeholder: 'например: mybank.ru', value: (settings.browserSites?.block || []).join(', ') });
+  const outside = checkbox(Boolean(settings.allowOutsideProject));
   // Тема (CC7.16, ADR 0074).
-  const theme = el('select', { class: 'theme-select' }, [['dark', 'Тёмная'], ['light', 'Светлая'], ['system', 'Как в системе']].map(([value, text]) => el('option', { value, text })));
+  const theme = el('select', { class: 'theme-select' }, options([['dark', 'Тёмная'], ['light', 'Светлая'], ['system', 'Как в системе']]));
   theme.value = ['dark', 'light', 'system'].includes(settings.theme) ? settings.theme : 'dark';
   // Статусная строка (CC7.12): что показывать.
   const statusOn = new Set(Array.isArray(settings.statusLine) ? settings.statusLine : STATUS_DEFAULT);
@@ -38,254 +49,9 @@ export async function openSettings(initialTab = '') {
     box.checked = statusOn.has(key);
     return el('label', { class: 'hint-text' }, [box, ` ${label} `]);
   });
-  // Уведомления (CW5.4).
-  const NOTIFY_KINDS = [['done', 'агент закончил'], ['approval', 'нужно подтверждение'], ['question', 'агент спрашивает'], ['error', 'ошибка'], ['background', 'фоновый субагент'], ['scheduled', 'плановая задача']];
-  const nset = settings.notifications || {};
-  const kindBoxes = (cls, current, fallback) =>
-    NOTIFY_KINDS.map(([key, label]) => {
-      const box = el('input', { type: 'checkbox', class: cls, 'data-kind': key });
-      box.checked = (Array.isArray(current) ? current : fallback).includes(key);
-      return el('label', { class: 'hint-text' }, [box, ` ${label} `]);
-    });
-  const notifyOn = el('input', { type: 'checkbox', class: 'notify-enabled' });
-  notifyOn.checked = nset.enabled !== false;
-  const desktopKinds = kindBoxes('notify-desktop', nset.desktop, NOTIFY_KINDS.map(([k]) => k));
-  // Каналы мессенджеров (CW5.4): Telegram, MAX, WhatsApp, Rocket.Chat, webhook.
-  const channelsBox = el('div', { class: 'notify-channels' });
-  const channelRows = [];
-  const CHANNEL_FIELDS = {
-    telegram: [['token', 'Токен бота (@BotFather)', true], ['chatId', 'chat_id (личка, группа или канал)']],
-    max: [['token', 'Токен бота (business.max.ru)', true], ['chatId', 'chat_id или user_id'], ['target', 'Кому', false, [['chat', 'чат (chat_id)'], ['user', 'пользователь (user_id)']]], ['apiBase', 'Адрес API (пусто — platform-api2.max.ru)']],
-    whatsapp: [['token', 'Токен WhatsApp Cloud API', true], ['phoneNumberId', 'Phone number ID отправителя'], ['to', 'Номер получателя, например 79001234567'], ['template', 'Шаблон (вне 24-часового окна; пусто — текст)'], ['lang', 'Язык шаблона, например ru']],
-    rocketchat: [['url', 'Адрес входящего webhook Rocket.Chat', true]],
-    webhook: [['url', 'Адрес webhook: Slack, Mattermost, Discord, Teams', true]],
-  };
-  const TYPE_LABELS = [['telegram', 'Telegram'], ['max', 'MAX'], ['whatsapp', 'WhatsApp'], ['rocketchat', 'Rocket.Chat'], ['webhook', 'Webhook (Slack, Mattermost, Discord, Teams)']];
-  const addChannel = (raw = { type: 'telegram' }) => {
-    const id = raw.id || `ch-${Math.random().toString(36).slice(2, 8)}`;
-    const row = el('div', { class: 'notify-channel', 'data-id': id });
-    const type = el('select', { class: 'channel-type' }, TYPE_LABELS.map(([v, t]) => el('option', { value: v, text: t })));
-    type.value = raw.type || 'telegram';
-    const enabled = el('input', { type: 'checkbox', class: 'channel-enabled' });
-    enabled.checked = raw.enabled !== false;
-    const kinds = kindBoxes('channel-kind', raw.kinds, ['done', 'error', 'scheduled']);
-    const fieldsBox = el('div', { class: 'row channel-fields' });
-    const inputs = {};
-    const renderFields = () => {
-      fieldsBox.replaceChildren(
-        ...CHANNEL_FIELDS[type.value].map(([key, label, secret, options]) => {
-          const input = options ? el('select', { 'data-field': key }, options.map(([v, t]) => el('option', { value: v, text: t }))) : el('input', { 'data-field': key, ...(secret ? { type: 'password', autocomplete: 'off' } : {}), placeholder: label });
-          input.value = raw[key] ?? (options ? options[0][0] : '');
-          inputs[key] = input;
-          return field(label, input);
-        }),
-      );
-    };
-    type.addEventListener('change', () => {
-      for (const k of Object.keys(inputs)) delete inputs[k];
-      renderFields();
-    });
-    renderFields();
-    const test = el('button', { class: 'btn ghost small channel-test', type: 'button', text: 'Проверить', title: 'Сначала сохраните настройки', onclick: async () => { const r = await api.notify?.test(id); toast(r?.channels?.[id] ? 'Доставлено' : `Не доставлено${r?.errors?.[0] ? `: ${r.errors[0]}` : ' — сохраните настройки и проверьте поля'}`, r?.channels?.[id] ? 'ok' : 'err'); } });
-    const remove = el('button', { class: 'btn ghost small channel-remove', type: 'button', text: 'Удалить', onclick: () => { row.remove(); channelRows.splice(channelRows.indexOf(entry), 1); } });
-    row.append(el('div', { class: 'row' }, [el('label', { class: 'hint-text' }, [enabled, ' ']), type, test, remove]), fieldsBox, el('div', { class: 'statusline-items' }, kinds));
-    const entry = {
-      id,
-      value: () => {
-        const out = { id, type: type.value, enabled: enabled.checked, kinds: checked(kinds) };
-        for (const [k, input] of Object.entries(inputs)) out[k] = input.value.trim();
-        return out;
-      },
-    };
-    channelRows.push(entry);
-    channelsBox.append(row);
-  };
-  for (const c of nset.channels || []) addChannel(c);
-  // Старая настройка с одним webhook — каналом, чтобы её было видно и можно удалить.
-  if (nset.webhookSet && !(nset.channels || []).some((c) => c.id === 'legacy')) addChannel({ id: 'legacy', type: 'webhook', url: '***', kinds: nset.webhook });
-  const checked = (boxes) => boxes.map((l) => l.querySelector('input')).filter((b) => b.checked).map((b) => b.dataset.kind);
-  // «Запомнить?» после прогона (F4).
-  const suggestMem = el('input', { type: 'checkbox', class: 'suggest-memory' });
-  suggestMem.checked = settings.suggestMemory !== false;
-  // Инструкции других агентов (CC4.6).
-  const compat = el('input', { type: 'checkbox', class: 'compat-instructions' });
-  compat.checked = settings.compatInstructions !== false;
-  // Чаты (CC6.8, CC6.9).
-  const autoTitle = el('input', { type: 'checkbox', class: 'auto-title' });
-  autoTitle.checked = settings.autoTitle !== false;
-  const retention = el('input', { type: 'number', min: '0', max: '3650', class: 'session-retention', value: String(settings.sessionRetentionDays || 0) });
-  const siteList = (input) => input.value.split(',').map((d) => d.trim()).filter(Boolean);
-  const reviewerEnabled = el('input', { type: 'checkbox' });
-  reviewerEnabled.checked = Boolean(settings.reviewer?.enabled);
-  const reviewerModel = el('input', {
-    value: settings.reviewer?.model || '',
-    placeholder: 'провайдер/модель или пусто — модель агента',
-  });
-  const reviewerVerify = el('input', { type: 'checkbox', class: 'reviewer-verify' });
-  reviewerVerify.checked = settings.reviewer?.verify !== false;
-  const reviewerRounds = el('input', {
-    type: 'number',
-    min: '0',
-    max: '5',
-    value: settings.reviewer?.maxRounds ?? 2,
-  });
-  const guard = settings.guardrails || {};
-  const guardEnabled = el('input', { type: 'checkbox' });
-  guardEnabled.checked = guard.enabled !== false;
-  const guardDangerous = el('input', { type: 'checkbox' });
-  guardDangerous.checked = guard.blockDangerous !== false;
-  const guardSecrets = el('input', { type: 'checkbox' });
-  guardSecrets.checked = guard.protectSecrets !== false;
-  const guardAllowSecrets = el('input', { type: 'checkbox' });
-  guardAllowSecrets.checked = Boolean(guard.allowSecrets);
-  const guardMaxLength = el('input', {
-    type: 'number',
-    min: '100',
-    max: '20000',
-    value: guard.maxCommandLength ?? 4000,
-  });
-  const guardExtra = el('textarea', {
-    rows: '3',
-    placeholder: 'Дополнительные запреты: по одному регулярному выражению в строке',
-  });
-  guardExtra.value = (guard.extraDeny || []).join('\n');
-  // Песочница для команд агента (ADR 0040).
-  const shellBox = settings.shellSandbox || {};
-  // Фильтр секретов в запросах к модели (N3).
-  const secretMode = el('select', { class: 'secret-filter-mode' }, [
-    el('option', { value: 'mask', text: 'маскировать — модель видит [СКРЫТО:…] (рекомендуется)' }),
-    el('option', { value: 'warn', text: 'предупреждать — отправлять как есть' }),
-    el('option', { value: 'block', text: 'блокировать — не отправлять запрос' }),
-    el('option', { value: 'off', text: 'выключен' }),
-  ]);
-  secretMode.value = settings.secretFilter || 'mask';
-  // Оболочка команд агента (F26): auto — по ОС.
-  const isWin = /Windows/i.test(navigator.userAgent);
-  const shellKind = el('select', { class: 'shell-kind' }, [
-    el('option', { value: 'auto', text: isWin ? 'авто — cmd.exe' : 'авто — $SHELL (bash/zsh) или sh' }),
-    ...(isWin ? [el('option', { value: 'cmd', text: 'cmd.exe' }), el('option', { value: 'powershell', text: 'Windows PowerShell' })] : [el('option', { value: 'bash', text: 'bash' }), el('option', { value: 'zsh', text: 'zsh' }), el('option', { value: 'sh', text: 'sh' })]),
-    el('option', { value: 'pwsh', text: 'PowerShell 7 (pwsh)' }),
-  ]);
-  shellKind.value = settings.shell || 'auto';
-  const shellMode = el('select', { class: 'shell-sandbox-mode' }, [
-    el('option', { value: 'off', text: 'выключена — команды на компьютере' }),
-    el('option', { value: 'docker', text: 'всегда в Docker' }),
-    el('option', { value: 'tasks', text: 'в Docker только в чатах «Задача»' }),
-  ]);
-  shellMode.value = ['docker', 'tasks'].includes(shellBox.mode) ? shellBox.mode : 'off';
-  const shellImage = el('input', { class: 'shell-sandbox-image', value: shellBox.image || 'node:22-bookworm-slim' });
-  const shellNetwork = el('select', { class: 'shell-sandbox-network' }, [
-    el('option', { value: 'none', text: 'выключена' }),
-    el('option', { value: 'bridge', text: 'включена' }),
-  ]);
-  shellNetwork.value = shellBox.network === 'bridge' ? 'bridge' : 'none';
-  const shellHost = el('textarea', { rows: '2', class: 'shell-sandbox-host', placeholder: 'Команды на хосте, по маске в строке: git *' });
-  // Поиск в интернете (ADR 0056).
-  const web = settings.webSearch || {};
-  const webProvider = el('select', { class: 'web-provider' }, [
-    el('option', { value: 'duckduckgo', text: 'DuckDuckGo (без ключа)' }),
-    el('option', { value: 'searxng', text: 'SearXNG (свой адрес)' }),
-    el('option', { value: 'brave', text: 'Brave Search (ключ)' }),
-  ]);
-  webProvider.value = web.provider || 'duckduckgo';
-  const webUrl = el('input', { class: 'web-url', placeholder: 'https://searx.example.org', value: web.url || '' });
-  const webKey = el('input', { class: 'web-key', type: 'password', placeholder: web.apiKeySet ? 'ключ сохранён' : 'ключ Brave Search', value: web.apiKeySet ? '***' : '' });
-  const webPrivate = el('input', { type: 'checkbox', class: 'web-private' });
-  webPrivate.checked = Boolean(web.allowPrivate);
-  shellHost.value = (shellBox.hostCommands || []).join('\n');
-  const telemetry = settings.telemetry || {};
-  const telemetryEnabled = el('input', { type: 'checkbox' });
-  telemetryEnabled.checked = Boolean(telemetry.enabled);
-  const telemetryEndpoint = el('input', {
-    value: telemetry.endpoint || 'http://127.0.0.1:4318',
-    placeholder: 'http://127.0.0.1:4318',
-  });
-  const mas = settings.mas || {};
-  const masEnabled = el('input', { type: 'checkbox' });
-  masEnabled.checked = mas.enabled !== false;
-  const masUrl = el('input', {
-    value: mas.url || 'http://127.0.0.1:8765',
-    placeholder: 'http://127.0.0.1:8765',
-  });
-  const masModel = el('input', {
-    value: mas.model || 'gigaam-v3-e2e-ctc',
-    placeholder: 'gigaam-v3-e2e-ctc',
-  });
-  const masToken = el('input', {
-    value: '',
-    placeholder: mas.tokenSet ? 'токен сохранён — оставьте пусто' : 'автоматически из %APPDATA%\\MAS\\data\\api-token',
-  });
-  // Движок голосового ввода (F18): MAS локально или провайдер.
-  const voiceSettings = settings.voice || {};
-  const voiceEngine = el('select', { class: 'voice-engine' }, [
-    el('option', { value: 'mas', text: 'MAS — локально, запись не покидает компьютер' }),
-    el('option', { value: 'provider', text: 'Провайдер — audio/transcriptions (Whisper и др.)' }),
-  ]);
-  voiceEngine.value = voiceSettings.engine === 'provider' ? 'provider' : 'mas';
-  const voiceModel = el('input', { class: 'voice-model', value: voiceSettings.model || '', placeholder: 'openai/whisper-1' });
-  const voiceLanguage = el('input', { class: 'voice-language', value: voiceSettings.language || 'ru', placeholder: 'ru' });
-  const masCheck = el('button', {
-    class: 'btn',
-    type: 'button',
-    text: 'Проверить связь',
-    onclick: async () => {
-      const status = await api.mas.status();
-      if (status.ok) toast(`MAS ${status.version}: связь есть, модель ${status.model}`, 'ok');
-      else toast(status.error || 'MAS недоступен', 'error');
-    },
-  });
-
-  const ocr = settings.ocr || {};
-  const ocrEnabled = el('input', { type: 'checkbox' });
-  ocrEnabled.checked = ocr.enabled !== false;
-  const ocrEngine = el('select', {}, [
-    el('option', { value: 'auto', text: 'Авто — локальный движок, сеть последней' }),
-    el('option', { value: 'winrt', text: 'Windows (WinRT) — офлайн' }),
-    el('option', { value: 'vision', text: 'macOS Vision — офлайн' }),
-    el('option', { value: 'tesseract', text: 'tesseract — офлайн, нужен в PATH' }),
-    el('option', { value: 'mai', text: 'Шлюз MAI — сеть, расход токенов' }),
-  ]);
-  ocrEngine.value = ocr.engine || 'auto';
-  const ocrLanguage = el('input', { value: ocr.language || 'ru', placeholder: 'ru' });
-  const ocrCheck = el('button', {
-    class: 'btn',
-    type: 'button',
-    text: 'Проверить движки',
-    onclick: async () => {
-      const status = await api.ocr.status({ force: true });
-      if (!status.ok) {
-        toast(status.error || 'OCR недоступен', 'error');
-        return;
-      }
-      const ready = Object.entries(status.engines || {})
-        .filter(([, info]) => info.available)
-        .map(([id]) => id);
-      if (ready.length) {
-        toast(`OCR: доступны ${ready.join(', ')}. Выбран ${status.preferred || 'нет'}`, 'ok');
-      } else {
-        toast('OCR: ни один движок не доступен', 'error');
-      }
-    },
-  });
-  // Вкладка «Обслуживание» (N9): обновления и место — с кнопками /updates и /cleanup.
-  const maintenanceBox = el('div', { class: 'settings-maintenance' }, [el('p', { class: 'hint-text', text: 'Загружаю…' })]);
-  (async () => {
-    const [report, plan] = await Promise.all([api.updates?.last().catch(() => null), api.cleanup?.plan().catch(() => null)]);
-    const c = report?.counts || {};
-    maintenanceBox.replaceChildren(
-      el('div', { class: 'docs-group-title', text: 'Обновления' }),
-      el('p', { class: 'hint-text', text: report ? `Проверено ${new Date(report.at).toLocaleString()}: высокий риск ${c.high || 0}, средний ${c.medium || 0}, низкий ${c.low || 0}. MAI проверяет раз в сутки.` : 'Ещё не проверялось — MAI проверит в фоне или нажмите «Обновления».' }),
-      el('div', { class: 'row' }, [el('button', { class: 'btn settings-updates', type: 'button', text: 'Обновления (/updates)', onclick: () => { modal.close(); openUpdates(); } })]),
-      el('div', { class: 'docs-group-title', text: 'Место на диске' }),
-      el('p', { class: 'hint-text', text: plan ? `${plan.bytes ? `Можно освободить ${fmtBytes(plan.bytes)}` : 'Удалять нечего'}${plan.stable ? '' : '; старые копии навыков удалятся, когда версия поработает несколько дней'}.` : '—' }),
-      el('div', { class: 'row' }, [el('button', { class: 'btn settings-cleanup', type: 'button', text: 'Освободить место (/cleanup)', onclick: () => { modal.close(); openCleanup(); } })]),
-    );
-  })();
-  const modal = openModal({
-    title: 'Настройки',
-    // Вкладки (N9, ADR 0105): метки делят тело окна на разделы, поля и сохранение — прежние.
+  return {
     body: [
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Основное' }),
+      tabMark('Основное'),
       el('div', { class: 'row' }, [
         field('Температура', temperature),
         field('Максимум шагов агента', maxIterations),
@@ -295,220 +61,448 @@ export async function openSettings(initialTab = '') {
         field('Защищённые ветки (пуш запрещён)', protectedBranches),
         field('Подпись в коммитах (/commit)', gitAttribution),
       ]),
-      el('label', { class: 'field' }, [
-        el('span', { text: 'Доступ к файлам вне проекта' }),
-        el('label', { class: 'hint-text' }, [outside, ' разрешить абсолютные пути вне папки проекта']),
-      ]),
+      el('label', { class: 'field' }, [el('span', { text: 'Доступ к файлам вне проекта' }), hintBox(outside, ' разрешить абсолютные пути вне папки проекта')]),
       el('div', { class: 'field' }, [el('span', { text: 'Статусная строка под полем ввода' }), el('div', { class: 'statusline-items' }, statusBoxes)]),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Уведомления' }),
-      el('div', { class: 'field' }, [
-        el('span', { text: 'Уведомления' }),
-        el('label', { class: 'hint-text' }, [notifyOn, ' на рабочем столе, когда окно MAI не в фокусе:']),
-        el('div', { class: 'statusline-items' }, desktopKinds),
-      ]),
-      el('p', { class: 'hint-text', text: 'Мессенджеры: в канал уходит только заголовок и суть, без файлов. Токены хранятся зашифрованными; каналы задаёт администратор.' }),
+    ],
+    collect: () => ({
+      temperature: Number(temperature.value),
+      maxIterations: Number(maxIterations.value),
+      fallbackModel: fallbackModel.value.trim(),
+      planModel: planModel.value.trim(),
+      protectedBranches: protectedBranches.value.split(',').map((b) => b.trim()).filter(Boolean),
+      gitAttribution: gitAttribution.value.trim(),
+      allowOutsideProject: outside.checked,
+      theme: theme.value,
+      statusLine: STATUS_ITEMS.map(([key]) => key).filter((key) => statusBoxes.some((l) => l.querySelector(`[data-item=${key}]`)?.checked)),
+    }),
+  };
+}
+
+// Уведомления (CW5.4).
+const NOTIFY_KINDS = [['done', 'агент закончил'], ['approval', 'нужно подтверждение'], ['question', 'агент спрашивает'], ['error', 'ошибка'], ['background', 'фоновый субагент'], ['scheduled', 'плановая задача']];
+// Каналы мессенджеров (CW5.4): Telegram, MAX, WhatsApp, Rocket.Chat, webhook.
+const CHANNEL_FIELDS = {
+  telegram: [['token', 'Токен бота (@BotFather)', true], ['chatId', 'chat_id (личка, группа или канал)']],
+  max: [['token', 'Токен бота (business.max.ru)', true], ['chatId', 'chat_id или user_id'], ['target', 'Кому', false, [['chat', 'чат (chat_id)'], ['user', 'пользователь (user_id)']]], ['apiBase', 'Адрес API (пусто — platform-api2.max.ru)']],
+  whatsapp: [['token', 'Токен WhatsApp Cloud API', true], ['phoneNumberId', 'Phone number ID отправителя'], ['to', 'Номер получателя, например 79001234567'], ['template', 'Шаблон (вне 24-часового окна; пусто — текст)'], ['lang', 'Язык шаблона, например ru']],
+  rocketchat: [['url', 'Адрес входящего webhook Rocket.Chat', true]],
+  webhook: [['url', 'Адрес webhook: Slack, Mattermost, Discord, Teams', true]],
+};
+const TYPE_LABELS = [['telegram', 'Telegram'], ['max', 'MAX'], ['whatsapp', 'WhatsApp'], ['rocketchat', 'Rocket.Chat'], ['webhook', 'Webhook (Slack, Mattermost, Discord, Teams)']];
+const kindBoxes = (cls, current, fallback) =>
+  NOTIFY_KINDS.map(([key, label]) => {
+    const box = el('input', { type: 'checkbox', class: cls, 'data-kind': key });
+    box.checked = (Array.isArray(current) ? current : fallback).includes(key);
+    return el('label', { class: 'hint-text' }, [box, ` ${label} `]);
+  });
+const checkedKinds = (boxes) => boxes.map((l) => l.querySelector('input')).filter((b) => b.checked).map((b) => b.dataset.kind);
+
+/** Поле канала: список вариантов или ввод (секрет — скрытый). */
+function channelInput([key, label, secret, choices], raw) {
+  const input = choices ? el('select', { 'data-field': key }, options(choices)) : el('input', { 'data-field': key, ...(secret ? { type: 'password', autocomplete: 'off' } : {}), placeholder: label });
+  input.value = raw[key] ?? (choices ? choices[0][0] : '');
+  return input;
+}
+
+/** Строка канала мессенджера. @returns {{ row, entry }} entry.value() — настройки канала */
+function channelRow(raw, onRemove) {
+  const id = raw.id || `ch-${Math.random().toString(36).slice(2, 8)}`;
+  const row = el('div', { class: 'notify-channel', 'data-id': id });
+  const type = el('select', { class: 'channel-type' }, options(TYPE_LABELS));
+  type.value = raw.type || 'telegram';
+  const enabled = checkbox(raw.enabled !== false, 'channel-enabled');
+  const kinds = kindBoxes('channel-kind', raw.kinds, ['done', 'error', 'scheduled']);
+  const fieldsBox = el('div', { class: 'row channel-fields' });
+  let inputs = {};
+  const renderFields = () => {
+    inputs = {};
+    fieldsBox.replaceChildren(
+      ...CHANNEL_FIELDS[type.value].map((spec) => {
+        inputs[spec[0]] = channelInput(spec, raw);
+        return field(spec[1], inputs[spec[0]]);
+      }),
+    );
+  };
+  type.addEventListener('change', renderFields);
+  renderFields();
+  const test = el('button', {
+    class: 'btn ghost small channel-test',
+    type: 'button',
+    text: 'Проверить',
+    title: 'Сначала сохраните настройки',
+    onclick: async () => {
+      const r = await api.notify?.test(id);
+      const ok = Boolean(r?.channels?.[id]);
+      toast(ok ? 'Доставлено' : `Не доставлено${r?.errors?.[0] ? `: ${r.errors[0]}` : ' — сохраните настройки и проверьте поля'}`, ok ? 'ok' : 'err');
+    },
+  });
+  const entry = {
+    id,
+    value: () => {
+      const out = { id, type: type.value, enabled: enabled.checked, kinds: checkedKinds(kinds) };
+      for (const [k, input] of Object.entries(inputs)) out[k] = input.value.trim();
+      return out;
+    },
+  };
+  const remove = el('button', { class: 'btn ghost small channel-remove', type: 'button', text: 'Удалить', onclick: () => { row.remove(); onRemove(entry); } });
+  row.append(el('div', { class: 'row' }, [hintBox(enabled, ' '), type, test, remove]), fieldsBox, el('div', { class: 'statusline-items' }, kinds));
+  return { row, entry };
+}
+
+/** Уведомления: рабочий стол и каналы мессенджеров. */
+function notifySection(settings) {
+  const nset = settings.notifications || {};
+  const notifyOn = checkbox(nset.enabled !== false, 'notify-enabled');
+  const desktopKinds = kindBoxes('notify-desktop', nset.desktop, NOTIFY_KINDS.map(([k]) => k));
+  const channelsBox = el('div', { class: 'notify-channels' });
+  const channelRows = [];
+  const addChannel = (raw = { type: 'telegram' }) => {
+    const { row, entry } = channelRow(raw, (gone) => channelRows.splice(channelRows.indexOf(gone), 1));
+    channelRows.push(entry);
+    channelsBox.append(row);
+  };
+  for (const c of nset.channels || []) addChannel(c);
+  // Старая настройка с одним webhook — каналом, чтобы её было видно и можно удалить.
+  if (nset.webhookSet && !(nset.channels || []).some((c) => c.id === 'legacy')) addChannel({ id: 'legacy', type: 'webhook', url: '***', kinds: nset.webhook });
+  const testDesktop = async () => {
+    const r = await api.notify?.test();
+    toast(r?.desktop ? 'Показано на рабочем столе' : 'Не показано — уведомления выключены в системе?', r?.desktop ? 'ok' : 'err');
+  };
+  return {
+    body: [
+      tabMark('Уведомления'),
+      el('div', { class: 'field' }, [el('span', { text: 'Уведомления' }), hintBox(notifyOn, ' на рабочем столе, когда окно MAI не в фокусе:'), el('div', { class: 'statusline-items' }, desktopKinds)]),
+      hint('Мессенджеры: в канал уходит только заголовок и суть, без файлов. Токены хранятся зашифрованными; каналы задаёт администратор.'),
       channelsBox,
       el('div', { class: 'row' }, [
         el('button', { class: 'btn ghost small channel-add', type: 'button', text: '＋ Канал', onclick: () => addChannel() }),
-        el('button', { class: 'btn ghost small notify-test', type: 'button', text: 'Проверить на рабочем столе', onclick: async () => { const r = await api.notify?.test(); toast(r?.desktop ? 'Показано на рабочем столе' : 'Не показано — уведомления выключены в системе?', r?.desktop ? 'ok' : 'err'); } }),
+        el('button', { class: 'btn ghost small notify-test', type: 'button', text: 'Проверить на рабочем столе', onclick: testDesktop }),
       ]),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Основное' }),
+    ],
+    collect: () => ({ notifications: { enabled: notifyOn.checked, desktop: checkedKinds(desktopKinds), channels: channelRows.map((r) => r.value()), webhookUrl: '', webhook: [] } }),
+  };
+}
+
+/** Основное: инструкции других агентов, «Запомнить?», чаты. */
+function chatsSection(settings) {
+  // Инструкции других агентов (CC4.6), «Запомнить?» после прогона (F4), чаты (CC6.8, CC6.9).
+  const compat = checkbox(settings.compatInstructions !== false, 'compat-instructions');
+  const suggestMem = checkbox(settings.suggestMemory !== false, 'suggest-memory');
+  const autoTitle = checkbox(settings.autoTitle !== false, 'auto-title');
+  const retention = el('input', { type: 'number', min: '0', max: '3650', class: 'session-retention', value: String(settings.sessionRetentionDays || 0) });
+  return {
+    body: [
+      tabMark('Основное'),
       el('label', { class: 'field' }, [
         el('span', { text: 'Инструкции других агентов' }),
-        el('label', { class: 'hint-text' }, [compat, ' читать также CLAUDE.md, GEMINI.md, правила Cursor и Copilot (повторы AGENTS.md пропускаются)']),
-        el('label', { class: 'hint-text' }, [suggestMem, ' после работы с правками предлагать «Запомнить?» урок в память (один короткий запрос к модели)']),
+        hintBox(compat, ' читать также CLAUDE.md, GEMINI.md, правила Cursor и Copilot (повторы AGENTS.md пропускаются)'),
+        hintBox(suggestMem, ' после работы с правками предлагать «Запомнить?» урок в память (один короткий запрос к модели)'),
       ]),
-      el('label', { class: 'field' }, [
-        el('span', { text: 'Чаты' }),
-        el('label', { class: 'hint-text' }, [autoTitle, ' название чата придумывает модель после первого ответа (переименованные вручную не трогает)']),
-      ]),
+      el('label', { class: 'field' }, [el('span', { text: 'Чаты' }), hintBox(autoTitle, ' название чата придумывает модель после первого ответа (переименованные вручную не трогает)')]),
       el('div', { class: 'row' }, [field('Хранить чаты, дней (0 — всегда; старые удаляются при запуске)', retention)]),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Агент и браузер' }),
-      el('label', { class: 'field' }, [
-        el('span', { text: 'Браузер агента' }),
-        el('label', { class: 'hint-text' }, [browserEnabled, ' агент может открывать сайты в своём окне, нажимать и заполнять формы (пароли и оплату — только вы)']),
-      ]),
-      el('div', { class: 'row' }, [
-        field('Сайты без вопросов (и поддомены)', browserAllow),
-        field('Сайты под запретом', browserBlock),
-      ]),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Основное' }),
+    ],
+    collect: () => ({
+      autoTitle: autoTitle.checked,
+      compatInstructions: compat.checked,
+      suggestMemory: suggestMem.checked,
+      sessionRetentionDays: Math.max(0, Math.min(3650, Math.round(Number(retention.value) || 0))),
+    }),
+  };
+}
+
+/** Браузер агента (CW4.1, CW4.2, ADR 0069): включение и сайты без вопросов / под запретом. */
+function browserSection(settings) {
+  const browserEnabled = checkbox(settings.browserEnabled !== false, 'browser-enabled');
+  const browserAllow = el('input', { class: 'browser-allow', placeholder: 'например: wikipedia.org, docs.google.com', value: (settings.browserSites?.allow || []).join(', ') });
+  const browserBlock = el('input', { class: 'browser-block', placeholder: 'например: mybank.ru', value: (settings.browserSites?.block || []).join(', ') });
+  return {
+    body: [
+      tabMark('Агент и браузер'),
+      el('label', { class: 'field' }, [el('span', { text: 'Браузер агента' }), hintBox(browserEnabled, ' агент может открывать сайты в своём окне, нажимать и заполнять формы (пароли и оплату — только вы)')]),
+      el('div', { class: 'row' }, [field('Сайты без вопросов (и поддомены)', browserAllow), field('Сайты под запретом', browserBlock)]),
+    ],
+    collect: () => ({ browserEnabled: browserEnabled.checked, browserSites: { allow: siteList(browserAllow), block: siteList(browserBlock) } }),
+  };
+}
+
+/** Ревизор: вторая модель проверяет ответ. */
+function reviewerSection(settings) {
+  const reviewer = settings.reviewer || {};
+  const enabled = checkbox(Boolean(reviewer.enabled));
+  const model = el('input', { value: reviewer.model || '', placeholder: 'провайдер/модель или пусто — модель агента' });
+  const verify = checkbox(reviewer.verify !== false, 'reviewer-verify');
+  const rounds = el('input', { type: 'number', min: '0', max: '5', value: reviewer.maxRounds ?? 2 });
+  return {
+    body: [
+      tabMark('Основное'),
       el('label', { class: 'field' }, [
         el('span', { text: 'Ревизор: вторая модель проверяет ответ' }),
-        el('label', { class: 'hint-text' }, [reviewerEnabled, ' включить approve/revise']),
-        el('label', { class: 'hint-text' }, [reviewerVerify, ' если агент менял файлы — ревизор сам их читает (только чтение)']),
+        hintBox(enabled, ' включить approve/revise'),
+        hintBox(verify, ' если агент менял файлы — ревизор сам их читает (только чтение)'),
       ]),
-      el('div', { class: 'row' }, [
-        field('Модель ревизора', reviewerModel),
-        field('Раундов доработки', reviewerRounds),
-      ]),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Безопасность' }),
-      el('div', { class: 'docs-group-title', text: 'Ключи и токены' }),
+      el('div', { class: 'row' }, [field('Модель ревизора', model), field('Раундов доработки', rounds)]),
+    ],
+    collect: () => ({ reviewer: { enabled: enabled.checked, model: model.value.trim(), maxRounds: Math.max(0, Math.min(5, Number(rounds.value || 0))), verify: verify.checked } }),
+  };
+}
+
+const SECRETS_TEXT = {
+  os: 'Ключи провайдеров, токены Vault и MAS зашифрованы хранилищем ОС: в settings.json их не прочитать.',
+  weak: 'Хранилище ключей ОС недоступно (Linux без keyring): ключи зашифрованы без ключа ОС — это слабая защита.',
+};
+
+/** Безопасность: хранение ключей, доверие к папкам, guardrails. */
+function securitySection(settings) {
+  const guard = settings.guardrails || {};
+  const guardEnabled = checkbox(guard.enabled !== false);
+  const guardDangerous = checkbox(guard.blockDangerous !== false);
+  const guardSecrets = checkbox(guard.protectSecrets !== false);
+  const guardAllowSecrets = checkbox(Boolean(guard.allowSecrets));
+  const guardMaxLength = el('input', { type: 'number', min: '100', max: '20000', value: guard.maxCommandLength ?? 4000 });
+  const guardExtra = el('textarea', { rows: '3', placeholder: 'Дополнительные запреты: по одному регулярному выражению в строке' });
+  guardExtra.value = (guard.extraDeny || []).join('\n');
+  const unreadable = settings.secretsUnreadable || [];
+  return {
+    body: [
+      tabMark('Безопасность'),
+      groupTitle('Ключи и токены'),
       el('p', {
         class: `hint-text secrets-${settings.secretsProtection || 'none'}`,
-        text:
-          settings.secretsProtection === 'os'
-            ? 'Ключи провайдеров, токены Vault и MAS зашифрованы хранилищем ОС: в settings.json их не прочитать.'
-            : settings.secretsProtection === 'weak'
-              ? 'Хранилище ключей ОС недоступно (Linux без keyring): ключи зашифрованы без ключа ОС — это слабая защита.'
-              : 'Хранилище ключей ОС недоступно: ключи лежат в settings.json открытым текстом.',
+        text: SECRETS_TEXT[settings.secretsProtection] || 'Хранилище ключей ОС недоступно: ключи лежат в settings.json открытым текстом.',
       }),
-      settings.secretsUnreadable?.length
-        ? el('p', {
-            class: 'hint-text secrets-none',
-            text: `Не удалось расшифровать: ${settings.secretsUnreadable.join(', ')}. Ключи на диске сохранены; введите их заново, если хранилище ОС сменилось.`,
-          })
-        : null,
-      el('div', { class: 'docs-group-title', text: 'Доверие к папкам' }),
+      unreadable.length ? el('p', { class: 'hint-text secrets-none', text: `Не удалось расшифровать: ${unreadable.join(', ')}. Ключи на диске сохранены; введите их заново, если хранилище ОС сменилось.` }) : null,
+      groupTitle('Доверие к папкам'),
       trustSettingsBlock(),
-      el('div', { class: 'docs-group-title', text: 'Guardrails' }),
-      el('label', { class: 'hint-text' }, [guardEnabled, ' включить guardrails для встроенного агента']),
-      el('label', { class: 'hint-text' }, [guardDangerous, ' блокировать разрушительные команды (rm -rf /, format, pipe-to-shell и т. п.)']),
-      el('label', { class: 'hint-text' }, [guardSecrets, ' защищать секретные файлы (.env, ключи, .ssh, .npmrc)']),
-      el('label', { class: 'hint-text' }, [guardAllowSecrets, ' разрешить доступ к секретам (осторожно)']),
-      el('div', { class: 'row' }, [
-        field('Максимальная длина команды', guardMaxLength),
-        field('Дополнительные запреты', guardExtra),
-      ]),
-      el('p', {
-        class: 'hint-text',
-        text: 'Guardrails не заменяют песочницу: внешние рантаймы запускаются как отдельные процессы/контейнеры и не проходят эти проверки.',
-      }),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Агент и браузер' }),
-      el('div', { class: 'docs-group-title', text: 'Команды агента' }),
+      groupTitle('Guardrails'),
+      hintBox(guardEnabled, ' включить guardrails для встроенного агента'),
+      hintBox(guardDangerous, ' блокировать разрушительные команды (rm -rf /, format, pipe-to-shell и т. п.)'),
+      hintBox(guardSecrets, ' защищать секретные файлы (.env, ключи, .ssh, .npmrc)'),
+      hintBox(guardAllowSecrets, ' разрешить доступ к секретам (осторожно)'),
+      el('div', { class: 'row' }, [field('Максимальная длина команды', guardMaxLength), field('Дополнительные запреты', guardExtra)]),
+      hint('Guardrails не заменяют песочницу: внешние рантаймы запускаются как отдельные процессы/контейнеры и не проходят эти проверки.'),
+    ],
+    collect: () => ({
+      guardrails: {
+        enabled: guardEnabled.checked,
+        blockDangerous: guardDangerous.checked,
+        protectSecrets: guardSecrets.checked,
+        allowSecrets: guardAllowSecrets.checked,
+        maxCommandLength: Math.max(100, Math.min(20000, Number(guardMaxLength.value || 4000))),
+        extraDeny: lines(guardExtra),
+      },
+    }),
+  };
+}
+
+/** Оболочка команд агента (F26): auto — по ОС. */
+function shellKindOptions() {
+  const isWin = /Windows/i.test(navigator.userAgent);
+  const local = isWin ? [['cmd', 'cmd.exe'], ['powershell', 'Windows PowerShell']] : [['bash', 'bash'], ['zsh', 'zsh'], ['sh', 'sh']];
+  return options([['auto', isWin ? 'авто — cmd.exe' : 'авто — $SHELL (bash/zsh) или sh'], ...local, ['pwsh', 'PowerShell 7 (pwsh)']]);
+}
+
+/** Агент: оболочка и песочница команд (ADR 0040), поиск в интернете (ADR 0056). */
+function shellWebSection(settings) {
+  const shellBox = settings.shellSandbox || {};
+  const shellKind = el('select', { class: 'shell-kind' }, shellKindOptions());
+  shellKind.value = settings.shell || 'auto';
+  const shellMode = el('select', { class: 'shell-sandbox-mode' }, options([['off', 'выключена — команды на компьютере'], ['docker', 'всегда в Docker'], ['tasks', 'в Docker только в чатах «Задача»']]));
+  shellMode.value = ['docker', 'tasks'].includes(shellBox.mode) ? shellBox.mode : 'off';
+  const shellImage = el('input', { class: 'shell-sandbox-image', value: shellBox.image || 'node:22-bookworm-slim' });
+  const shellNetwork = el('select', { class: 'shell-sandbox-network' }, options([['none', 'выключена'], ['bridge', 'включена']]));
+  shellNetwork.value = shellBox.network === 'bridge' ? 'bridge' : 'none';
+  const shellHost = el('textarea', { rows: '2', class: 'shell-sandbox-host', placeholder: 'Команды на хосте, по маске в строке: git *' });
+  shellHost.value = (shellBox.hostCommands || []).join('\n');
+  const web = settings.webSearch || {};
+  const webProvider = el('select', { class: 'web-provider' }, options([['duckduckgo', 'DuckDuckGo (без ключа)'], ['searxng', 'SearXNG (свой адрес)'], ['brave', 'Brave Search (ключ)']]));
+  webProvider.value = web.provider || 'duckduckgo';
+  const webUrl = el('input', { class: 'web-url', placeholder: 'https://searx.example.org', value: web.url || '' });
+  const webKey = el('input', { class: 'web-key', type: 'password', placeholder: web.apiKeySet ? 'ключ сохранён' : 'ключ Brave Search', value: web.apiKeySet ? '***' : '' });
+  const webPrivate = checkbox(Boolean(web.allowPrivate), 'web-private');
+  return {
+    body: [
+      tabMark('Агент и браузер'),
+      groupTitle('Команды агента'),
       field('Оболочка run_shell на компьютере', shellKind),
       field('Песочница run_shell (проект в /workspace, папки чата в /mnt, без лишних прав)', shellMode),
       el('div', { class: 'row' }, [field('Образ', shellImage), field('Сеть в контейнере', shellNetwork)]),
       field('На хосте (маски)', shellHost),
-      el('p', {
-        class: 'hint-text',
-        text: 'Команда в контейнере — Linux (sh), даже на Windows. Если Docker не запущен, команда не выполнится на хосте молча — агент получит ошибку. Правки файлов проекта из контейнера видны сразу.',
-      }),
-      el('div', { class: 'docs-group-title', text: 'Поиск в интернете' }),
+      hint('Команда в контейнере — Linux (sh), даже на Windows. Если Docker не запущен, команда не выполнится на хосте молча — агент получит ошибку. Правки файлов проекта из контейнера видны сразу.'),
+      groupTitle('Поиск в интернете'),
       el('div', { class: 'row' }, [field('Поисковик', webProvider), field('Адрес SearXNG', webUrl), field('Ключ', webKey)]),
-      el('label', { class: 'hint-text' }, [webPrivate, ' разрешить web_fetch адреса локальной сети (localhost, 192.168.*) — осторожно']),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Данные и приватность' }),
-      el('div', { class: 'docs-group-title', text: 'Куда уходят данные' }),
-      el('div', { class: 'row' }, [el('button', { class: 'btn settings-privacy', type: 'button', text: 'Открыть отчёт (/privacy)', onclick: () => { modal.close(); openPrivacy(); } })]),
+      hintBox(webPrivate, ' разрешить web_fetch адреса локальной сети (localhost, 192.168.*) — осторожно'),
+    ],
+    collect: () => ({
+      webSearch: { provider: webProvider.value, url: webUrl.value.trim(), apiKey: webKey.value, allowPrivate: webPrivate.checked },
+      shell: shellKind.value || 'auto',
+      shellSandbox: { mode: shellMode.value, image: shellImage.value.trim(), network: shellNetwork.value, hostCommands: lines(shellHost) },
+    }),
+  };
+}
+
+/** Данные и приватность: отчёт /privacy, фильтр секретов (N3), OpenTelemetry. */
+function privacySection(settings, close) {
+  const secretMode = el('select', { class: 'secret-filter-mode' }, options([
+    ['mask', 'маскировать — модель видит [СКРЫТО:…] (рекомендуется)'],
+    ['warn', 'предупреждать — отправлять как есть'],
+    ['block', 'блокировать — не отправлять запрос'],
+    ['off', 'выключен'],
+  ]));
+  secretMode.value = settings.secretFilter || 'mask';
+  const telemetry = settings.telemetry || {};
+  const telemetryEnabled = checkbox(Boolean(telemetry.enabled));
+  const telemetryEndpoint = el('input', { value: telemetry.endpoint || 'http://127.0.0.1:4318', placeholder: 'http://127.0.0.1:4318' });
+  return {
+    body: [
+      tabMark('Данные и приватность'),
+      groupTitle('Куда уходят данные'),
+      el('div', { class: 'row' }, [el('button', { class: 'btn settings-privacy', type: 'button', text: 'Открыть отчёт (/privacy)', onclick: () => { close(); openPrivacy(); } })]),
       field('Секреты в запросах к модели (ключи, токены, пароли, номера карт)', secretMode),
-      el('div', { class: 'docs-group-title', text: 'OpenTelemetry' }),
-      el('label', { class: 'hint-text' }, [telemetryEnabled, ' отправлять логи и трейсы в OTLP-коллектор']),
+      groupTitle('OpenTelemetry'),
+      hintBox(telemetryEnabled, ' отправлять логи и трейсы в OTLP-коллектор'),
       field('OTLP HTTP endpoint', telemetryEndpoint),
-      el('p', {
-        class: 'hint-text',
-        text: 'Локальный стек: npm run obs:up. Grafana — http://localhost:3001, Tempo/Loki — 72 часа.',
-      }),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Голос и OCR' }),
-      el('div', { class: 'docs-group-title', text: 'Голос — распознавание речи' }),
+      hint('Локальный стек: npm run obs:up. Grafana — http://localhost:3001, Tempo/Loki — 72 часа.'),
+    ],
+    collect: () => ({
+      secretFilter: secretMode.value || 'mask',
+      telemetry: { enabled: telemetryEnabled.checked, endpoint: telemetryEndpoint.value.trim() || 'http://127.0.0.1:4318', serviceName: 'mai-code' },
+    }),
+  };
+}
+
+async function checkMas() {
+  const status = await api.mas.status();
+  if (status.ok) toast(`MAS ${status.version}: связь есть, модель ${status.model}`, 'ok');
+  else toast(status.error || 'MAS недоступен', 'error');
+}
+
+async function checkOcr() {
+  const status = await api.ocr.status({ force: true });
+  if (!status.ok) {
+    toast(status.error || 'OCR недоступен', 'error');
+    return;
+  }
+  const ready = Object.entries(status.engines || {})
+    .filter(([, info]) => info.available)
+    .map(([id]) => id);
+  if (ready.length) toast(`OCR: доступны ${ready.join(', ')}. Выбран ${status.preferred || 'нет'}`, 'ok');
+  else toast('OCR: ни один движок не доступен', 'error');
+}
+
+/** Голос (F18: MAS локально или провайдер) и OCR. */
+function voiceOcrSection(settings) {
+  const voiceSettings = settings.voice || {};
+  const voiceEngine = el('select', { class: 'voice-engine' }, options([['mas', 'MAS — локально, запись не покидает компьютер'], ['provider', 'Провайдер — audio/transcriptions (Whisper и др.)']]));
+  voiceEngine.value = voiceSettings.engine === 'provider' ? 'provider' : 'mas';
+  const voiceModel = el('input', { class: 'voice-model', value: voiceSettings.model || '', placeholder: 'openai/whisper-1' });
+  const voiceLanguage = el('input', { class: 'voice-language', value: voiceSettings.language || 'ru', placeholder: 'ru' });
+  const mas = settings.mas || {};
+  const masEnabled = checkbox(mas.enabled !== false);
+  const masUrl = el('input', { value: mas.url || 'http://127.0.0.1:8765', placeholder: 'http://127.0.0.1:8765' });
+  const masModel = el('input', { value: mas.model || 'gigaam-v3-e2e-ctc', placeholder: 'gigaam-v3-e2e-ctc' });
+  const masToken = el('input', { value: '', placeholder: mas.tokenSet ? 'токен сохранён — оставьте пусто' : 'автоматически из %APPDATA%\\MAS\\data\\api-token' });
+  const ocr = settings.ocr || {};
+  const ocrEnabled = checkbox(ocr.enabled !== false);
+  const ocrEngine = el('select', {}, options([
+    ['auto', 'Авто — локальный движок, сеть последней'],
+    ['winrt', 'Windows (WinRT) — офлайн'],
+    ['vision', 'macOS Vision — офлайн'],
+    ['tesseract', 'tesseract — офлайн, нужен в PATH'],
+    ['mai', 'Шлюз MAI — сеть, расход токенов'],
+  ]));
+  ocrEngine.value = ocr.engine || 'auto';
+  const ocrLanguage = el('input', { value: ocr.language || 'ru', placeholder: 'ru' });
+  return {
+    body: [
+      tabMark('Голос и OCR'),
+      groupTitle('Голос — распознавание речи'),
       el('div', { class: 'row' }, [field('Движок', voiceEngine), field('Модель провайдера', voiceModel), field('Язык', voiceLanguage)]),
-      el('p', {
-        class: 'hint-text',
-        text: 'Провайдер: модель вида «провайдер/модель» (например, openai/whisper-1); запись уходит этому провайдеру. MAS ниже — локальный движок.',
-      }),
-      el('label', { class: 'hint-text' }, [masEnabled, ' кнопка микрофона отправляет запись в локальный MAS']),
+      hint('Провайдер: модель вида «провайдер/модель» (например, openai/whisper-1); запись уходит этому провайдеру. MAS ниже — локальный движок.'),
+      hintBox(masEnabled, ' кнопка микрофона отправляет запись в локальный MAS'),
       el('div', { class: 'row' }, [field('Адрес MAS', masUrl), field('Модель', masModel)]),
-      el('div', { class: 'row' }, [field('Токен', masToken), masCheck]),
-      el('p', {
-        class: 'hint-text',
-        text: 'MAS слушает только 127.0.0.1. Токен лежит в %APPDATA%\\MAS\\data\\api-token и подхватывается сам.',
-      }),
-      el('div', { class: 'docs-group-title', text: 'OCR — текст на изображениях' }),
-      el('label', { class: 'hint-text' }, [ocrEnabled, ' кнопка «текст» у изображения распознаёт его']),
+      el('div', { class: 'row' }, [field('Токен', masToken), el('button', { class: 'btn', type: 'button', text: 'Проверить связь', onclick: checkMas })]),
+      hint('MAS слушает только 127.0.0.1. Токен лежит в %APPDATA%\\MAS\\data\\api-token и подхватывается сам.'),
+      groupTitle('OCR — текст на изображениях'),
+      hintBox(ocrEnabled, ' кнопка «текст» у изображения распознаёт его'),
       el('div', { class: 'row' }, [field('Движок', ocrEngine), field('Язык', ocrLanguage)]),
-      el('div', { class: 'row' }, [ocrCheck]),
-      el('p', {
-        class: 'hint-text',
-        text: 'Локальные движки не отправляют изображение в сеть. Шлюз MAI отправляет и расходует токены.',
-      }),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Основное' }),
-      el('p', {
-        class: 'hint-text',
-        text: 'Провайдеры и ключи — «Кто выполняет ▾» → «Провайдеры и ключи…». Настройки лежат в %APPDATA%\\mai-code\\settings.json',
-      }),
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Обслуживание' }),
-      maintenanceBox,
-      el('div', { class: 'settings-tab-mark', 'data-tab': 'Доступ' }),
-      el('p', { class: 'hint-text', text: 'Режим интерфейса (admin/guest), вход через Keycloak и корпоративный режим.' }),
-      el('div', { class: 'row' }, [el('button', { class: 'btn settings-auth', type: 'button', text: 'Доступ и роли…', onclick: () => { modal.close(); openAuth(); } })]),
+      el('div', { class: 'row' }, [el('button', { class: 'btn', type: 'button', text: 'Проверить движки', onclick: checkOcr })]),
+      hint('Локальные движки не отправляют изображение в сеть. Шлюз MAI отправляет и расходует токены.'),
     ],
-    footer: [
-      el('button', {
-        class: 'btn',
-        type: 'button',
-        text: 'Отмена',
-        onclick: () => modal.close(),
-      }),
-      el('button', {
-        class: 'btn primary',
-        type: 'button',
-        text: 'Сохранить',
-        onclick: async () => {
-          state.settings = await api.settings.save({
-            temperature: Number(temperature.value),
-            maxIterations: Number(maxIterations.value),
-            fallbackModel: fallbackModel.value.trim(),
-            planModel: planModel.value.trim(),
-            protectedBranches: protectedBranches.value.split(',').map((b) => b.trim()).filter(Boolean),
-            gitAttribution: gitAttribution.value.trim(),
-            allowOutsideProject: outside.checked,
-            browserEnabled: browserEnabled.checked,
-            autoTitle: autoTitle.checked,
-            compatInstructions: compat.checked,
-            suggestMemory: suggestMem.checked,
-            notifications: { enabled: notifyOn.checked, desktop: checked(desktopKinds), channels: channelRows.map((r) => r.value()), webhookUrl: '', webhook: [] },
-            theme: theme.value,
-            statusLine: STATUS_ITEMS.map(([key]) => key).filter((key) => statusBoxes.some((l) => l.querySelector(`[data-item=${key}]`)?.checked)),
-            sessionRetentionDays: Math.max(0, Math.min(3650, Math.round(Number(retention.value) || 0))),
-            browserSites: { allow: siteList(browserAllow), block: siteList(browserBlock) },
-            reviewer: {
-              enabled: reviewerEnabled.checked,
-              model: reviewerModel.value.trim(),
-              maxRounds: Math.max(0, Math.min(5, Number(reviewerRounds.value || 0))),
-              verify: reviewerVerify.checked,
-            },
-            guardrails: {
-              enabled: guardEnabled.checked,
-              blockDangerous: guardDangerous.checked,
-              protectSecrets: guardSecrets.checked,
-              allowSecrets: guardAllowSecrets.checked,
-              maxCommandLength: Math.max(100, Math.min(20000, Number(guardMaxLength.value || 4000))),
-              extraDeny: guardExtra.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
-            },
-            webSearch: { provider: webProvider.value, url: webUrl.value.trim(), apiKey: webKey.value, allowPrivate: webPrivate.checked },
-            shell: shellKind.value || 'auto',
-            secretFilter: secretMode.value || 'mask',
-            shellSandbox: {
-              mode: shellMode.value,
-              image: shellImage.value.trim(),
-              network: shellNetwork.value,
-              hostCommands: shellHost.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
-            },
-            telemetry: {
-              enabled: telemetryEnabled.checked,
-              endpoint: telemetryEndpoint.value.trim() || 'http://127.0.0.1:4318',
-              serviceName: 'mai-code',
-            },
-            voice: { engine: voiceEngine.value, model: voiceModel.value.trim(), language: voiceLanguage.value.trim() || 'ru' },
-            mas: {
-              enabled: masEnabled.checked,
-              url: masUrl.value.trim() || 'http://127.0.0.1:8765',
-              model: masModel.value.trim() || 'gigaam-v3-e2e-ctc',
-              // Пустое поле значит «оставить прежний токен»: иначе сохранение
-              // настроек стирало токен удалённого MAS.
-              token: masToken.value.trim() || String(mas.token || ''),
-            },
-            ocr: {
-              enabled: ocrEnabled.checked,
-              engine: ocrEngine.value || 'auto',
-              language: ocrLanguage.value.trim() || 'ru',
-            },
-          });
-          updateChrome();
-          modal.close();
-          toast('Настройки сохранены', 'ok');
-        },
-      }),
+    collect: () => ({
+      voice: { engine: voiceEngine.value, model: voiceModel.value.trim(), language: voiceLanguage.value.trim() || 'ru' },
+      mas: {
+        enabled: masEnabled.checked,
+        url: masUrl.value.trim() || 'http://127.0.0.1:8765',
+        model: masModel.value.trim() || 'gigaam-v3-e2e-ctc',
+        // Пустое поле значит «оставить прежний токен»: иначе сохранение
+        // настроек стирало токен удалённого MAS.
+        token: masToken.value.trim() || String(mas.token || ''),
+      },
+      ocr: { enabled: ocrEnabled.checked, engine: ocrEngine.value || 'auto', language: ocrLanguage.value.trim() || 'ru' },
+    }),
+  };
+}
+
+/** Вкладка «Обслуживание» (N9): обновления и место — с кнопками /updates и /cleanup. */
+function maintenanceBlock(close) {
+  const box = el('div', { class: 'settings-maintenance' }, [hint('Загружаю…')]);
+  (async () => {
+    const [report, plan] = await Promise.all([api.updates?.last().catch(() => null), api.cleanup?.plan().catch(() => null)]);
+    const c = report?.counts || {};
+    box.replaceChildren(
+      groupTitle('Обновления'),
+      hint(report ? `Проверено ${new Date(report.at).toLocaleString()}: высокий риск ${c.high || 0}, средний ${c.medium || 0}, низкий ${c.low || 0}. MAI проверяет раз в сутки.` : 'Ещё не проверялось — MAI проверит в фоне или нажмите «Обновления».'),
+      el('div', { class: 'row' }, [el('button', { class: 'btn settings-updates', type: 'button', text: 'Обновления (/updates)', onclick: () => { close(); openUpdates(); } })]),
+      groupTitle('Место на диске'),
+      hint(plan ? `${plan.bytes ? `Можно освободить ${fmtBytes(plan.bytes)}` : 'Удалять нечего'}${plan.stable ? '' : '; старые копии навыков удалятся, когда версия поработает несколько дней'}.` : '—'),
+      el('div', { class: 'row' }, [el('button', { class: 'btn settings-cleanup', type: 'button', text: 'Освободить место (/cleanup)', onclick: () => { close(); openCleanup(); } })]),
+    );
+  })();
+  return box;
+}
+
+/** Хвост окна: где лежат настройки, обслуживание, доступ. */
+function tailSection(close) {
+  return {
+    body: [
+      tabMark('Основное'),
+      hint('Провайдеры и ключи — «Кто выполняет ▾» → «Провайдеры и ключи…». Настройки лежат в %APPDATA%\\mai-code\\settings.json'),
+      tabMark('Обслуживание'),
+      maintenanceBlock(close),
+      tabMark('Доступ'),
+      hint('Режим интерфейса (admin/guest), вход через Keycloak и корпоративный режим.'),
+      el('div', { class: 'row' }, [el('button', { class: 'btn settings-auth', type: 'button', text: 'Доступ и роли…', onclick: () => { close(); openAuth(); } })]),
     ],
+  };
+}
+
+export async function openSettings(initialTab = '') {
+  const settings = state.settings;
+  let modal = null;
+  const close = () => modal.close();
+  const sections = [
+    generalSection(settings),
+    notifySection(settings),
+    chatsSection(settings),
+    browserSection(settings),
+    reviewerSection(settings),
+    securitySection(settings),
+    shellWebSection(settings),
+    privacySection(settings, close),
+    voiceOcrSection(settings),
+    tailSection(close),
+  ];
+  const save = async () => {
+    state.settings = await api.settings.save(Object.assign({}, ...sections.map((s) => s.collect?.() || {})));
+    updateChrome();
+    modal.close();
+    toast('Настройки сохранены', 'ok');
+  };
+  modal = openModal({
+    title: 'Настройки',
+    // Вкладки (N9, ADR 0105): метки делят тело окна на разделы, поля и сохранение — прежние.
+    body: sections.flatMap((s) => s.body),
+    footer: [el('button', { class: 'btn', type: 'button', text: 'Отмена', onclick: close }), el('button', { class: 'btn primary', type: 'button', text: 'Сохранить', onclick: save })],
   });
   tabifySettings(modal, initialTab);
 }

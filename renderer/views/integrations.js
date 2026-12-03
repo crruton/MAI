@@ -750,38 +750,44 @@ export async function openPlugins() {
 
 /* ---------- Multica ---------- */
 
-export async function openMultica() {
-  const status = await api.multica.status();
-  const issues = await api.multica.issues(20);
-  const config = status.config || {};
-  const serverUrl = el('input', { value: config.url || 'http://localhost:8080' });
-  const appUrl = el('input', { value: config.appUrl || 'http://localhost:3000' });
-  const workspaceId = el('input', { value: config.workspaceId || '', placeholder: 'workspace id или slug (необязательно)' });
-  const command = el('input', { value: config.command || 'multica' });
-
-  const badge = el('span', {
-    class: `badge ${status.available ? 'ok' : 'err'}`,
-    text: status.available ? `CLI ${status.version || 'найден'}` : 'CLI не найден',
-  });
+/** Последние задачи Multica списком. */
+function multicaIssueList(issues) {
   const list = el('div', { class: 'list' });
-  if (!issues.ok) {
-    list.append(el('p', { class: 'hint-text', text: `Задачи: ${issues.error}` }));
-  } else if (!issues.issues.length) {
-    list.append(el('p', { class: 'hint-text', text: 'Задач нет или CLI не авторизован.' }));
-  } else {
-    for (const issue of issues.issues) {
-      list.append(
-        el('div', { class: 'list-item' }, [
-          el('div', {}, [
-            el('div', { class: 'title', text: `${issue.key ? `${issue.key} · ` : ''}${issue.title}` }),
-            el('div', { class: 'sub', text: `${issue.status || 'без статуса'}${issue.priority ? ` · ${issue.priority}` : ''}` }),
-          ]),
+  if (!issues.ok) list.append(el('p', { class: 'hint-text', text: `Задачи: ${issues.error}` }));
+  else if (!issues.issues.length) list.append(el('p', { class: 'hint-text', text: 'Задач нет или CLI не авторизован.' }));
+  for (const issue of issues.ok ? issues.issues : []) {
+    list.append(
+      el('div', { class: 'list-item' }, [
+        el('div', {}, [
+          el('div', { class: 'title', text: `${issue.key ? `${issue.key} · ` : ''}${issue.title}` }),
+          el('div', { class: 'sub', text: `${issue.status || 'без статуса'}${issue.priority ? ` · ${issue.priority}` : ''}` }),
         ]),
-      );
-    }
+      ]),
+    );
   }
+  return list;
+}
 
-  // Куда идут задачи этого проекта (E2.3, ADR 0112): общий settings.json проекта или личный.
+/** Варианты списка: пустой пункт, элементы; текущее значение не из списка — отдельной строкой. */
+function setMulticaOptions(select, items, current, empty) {
+  select.replaceChildren(el('option', { value: '', text: empty }), ...items.map((i) => el('option', { value: i.id, text: i.name ? `${i.name} · ${i.id.slice(0, 8)}` : i.id })));
+  if (current && !items.some((i) => i.id === current)) select.append(el('option', { value: current, text: `${current} (не найден в списке)` }));
+  select.value = current || '';
+}
+
+const MULTICA_SOURCE_TEXT = { local: 'личные настройки проекта', project: 'настройки проекта (git)', user: 'настройки MAI' };
+
+/** Действие окна Multica: ошибка — тостом, окно остаётся открытым. */
+const multicaAction = (fn) => async () => {
+  try {
+    await fn();
+  } catch (err) {
+    toast(`Multica: ${err.message}`, 'err');
+  }
+};
+
+/** Куда идут задачи этого проекта (E2.3, ADR 0112): общий settings.json проекта или личный. */
+async function multicaTargetBlock(available) {
   const target = await api.multica.target(state.projectDir).catch(() => ({ workspaceId: '', projectId: '', source: {} }));
   const wsSelect = el('select', { class: 'multica-ws' }, [el('option', { value: '', text: 'как в CLI (по умолчанию)' })]);
   const projSelect = el('select', { class: 'multica-project' }, [el('option', { value: '', text: 'без проекта' })]);
@@ -790,179 +796,121 @@ export async function openMultica() {
     el('option', { value: 'local', text: 'только у меня (settings.local.json)' }),
   ]);
   if (target.source?.workspaceId === 'local') scopeSelect.value = 'local';
-  const setOptions = (select, items, current, empty) => {
-    select.replaceChildren(el('option', { value: '', text: empty }), ...items.map((i) => el('option', { value: i.id, text: i.name ? `${i.name} · ${i.id.slice(0, 8)}` : i.id })));
-    if (current && !items.some((i) => i.id === current)) select.append(el('option', { value: current, text: `${current} (не найден в списке)` }));
-    select.value = current || '';
-  };
   const loadProjects = async () => {
     const res = await api.multica.projects(wsSelect.value || '');
-    setOptions(projSelect, res.ok ? res.projects : [], wsSelect.value === target.workspaceId ? target.projectId : '', res.ok ? 'без проекта' : `проекты: ${res.error}`.slice(0, 80));
+    setMulticaOptions(projSelect, res.ok ? res.projects : [], wsSelect.value === target.workspaceId ? target.projectId : '', res.ok ? 'без проекта' : `проекты: ${res.error}`.slice(0, 80));
   };
-  if (status.available) {
+  if (available) {
     const res = await api.multica.workspaces();
-    setOptions(wsSelect, res.ok ? res.workspaces : [], target.workspaceId, res.ok ? 'как в CLI (по умолчанию)' : `workspace: ${res.error}`.slice(0, 80));
+    setMulticaOptions(wsSelect, res.ok ? res.workspaces : [], target.workspaceId, res.ok ? 'как в CLI (по умолчанию)' : `workspace: ${res.error}`.slice(0, 80));
     await loadProjects();
   }
   wsSelect.addEventListener('change', loadProjects);
-  const sourceText = { local: 'личные настройки проекта', project: 'настройки проекта (git)', user: 'настройки MAI' };
+  const saveTarget = multicaAction(async () => {
+    const res = await api.multica.setTarget({ projectDir: state.projectDir, workspaceId: wsSelect.value, projectId: projSelect.value, scope: scopeSelect.value });
+    if (!res?.ok) return toast(`Multica: ${res?.error || 'не сохранено'}`, 'err');
+    toast(scopeSelect.value === 'project' ? 'Сохранено в .mai-code/settings.json — закоммитьте файл, чтобы команда синхронизировалась туда же' : 'Сохранено только для вас', 'ok');
+  });
+  return [
+    el('div', { class: 'docs-group-title', text: 'Этот проект' }),
+    el('div', { class: 'row' }, [field('Workspace', wsSelect), field('Проект Multica', projSelect)]),
+    el('div', { class: 'row' }, [field('Где хранить', scopeSelect), el('button', { class: 'btn multica-save-target', type: 'button', text: 'Сохранить для проекта', onclick: saveTarget })]),
+    target.workspaceId
+      ? el('p', { class: 'hint-text', text: `Сейчас: workspace ${target.workspaceId} (${MULTICA_SOURCE_TEXT[target.source.workspaceId] || ''})${target.projectId ? `, проект ${target.projectId}` : ''}.` })
+      : null,
+  ];
+}
 
-  const modal = openModal({
+// Навыки каталога → Multica (E1.8, ADR 0113): сначала план, затем запись.
+const multicaPushSkills = multicaAction(async () => {
+  const plan = await api.multica.pushSkills({ projectDir: state.projectDir, dryRun: true });
+  if (!plan.created && !plan.updated) return toast(plan.message, 'ok');
+  if (!window.confirm(`${plan.message}. Записать в Multica?`)) return;
+  const res = await api.multica.pushSkills({ projectDir: state.projectDir });
+  toast(res.message, 'ok');
+  const conflicts = res.actions.filter((a) => a.action === 'conflict').map((a) => a.name);
+  if (conflicts.length) toast(`Не тронуты (созданы вручную): ${conflicts.join(', ')}`);
+});
+
+// Обратное направление (F14): «готово» в Multica → [x] в tasks.md.
+const multicaPullStatuses = multicaAction(async () => {
+  const res = await api.multica.pullStatuses(state.projectDir);
+  toast(res.message || `Отмечено ${res.marked?.length || 0}`, 'ok');
+  if (res.cancelled?.length) toast(`Отменены в Multica (галочка не ставится): ${res.cancelled.join(', ').slice(0, 300)}`);
+});
+
+// Состав workspace из профиля команды (E2.4): сначала план, применение — после подтверждения.
+const multicaRoster = multicaAction(async () => {
+  const plan = await api.multica.roster({ projectDir: state.projectDir, dryRun: true });
+  if (!plan.ok && plan.error) return toast(`Multica: ${plan.error}`, 'err');
+  const lines = [...plan.steps, ...plan.unresolved.map((u) => `не найдено: ${u}`)];
+  if (!plan.steps.length) return toast(`Состав workspace совпадает с профилем${plan.unresolved.length ? `; не найдено: ${plan.unresolved.join('; ').slice(0, 200)}` : ''}`, 'ok');
+  if (!window.confirm(`Привести workspace к профилю команды?\n\n${lines.slice(0, 20).join('\n')}${lines.length > 20 ? `\n… ещё ${lines.length - 20}` : ''}`)) return;
+  const res = await api.multica.roster({ projectDir: state.projectDir, dryRun: false });
+  toast(res.message || 'готово', res.ok ? 'ok' : 'err');
+  if (res.errors?.length) toast(res.errors.join('; ').slice(0, 300), 'err');
+});
+
+async function multicaCheckAuth() {
+  const res = await api.multica.auth();
+  toast(res.ok ? res.output : `Multica: ${res.error}`, res.ok ? 'ok' : 'err');
+}
+
+const modalButton = (cls, text, onclick, title) => el('button', title ? { class: cls, type: 'button', text, title, onclick } : { class: cls, type: 'button', text, onclick });
+
+export async function openMultica() {
+  const status = await api.multica.status();
+  const issues = await api.multica.issues(20);
+  const config = status.config || {};
+  const serverUrl = el('input', { value: config.url || 'http://localhost:8080' });
+  const appUrl = el('input', { value: config.appUrl || 'http://localhost:3000' });
+  const workspaceId = el('input', { value: config.workspaceId || '', placeholder: 'workspace id или slug (необязательно)' });
+  const command = el('input', { value: config.command || 'multica' });
+  const badge = el('span', { class: `badge ${status.available ? 'ok' : 'err'}`, text: status.available ? `CLI ${status.version || 'найден'}` : 'CLI не найден' });
+  const list = multicaIssueList(issues);
+  const targetBlock = await multicaTargetBlock(status.available);
+  let modal = null;
+  const install = async () => {
+    toast('Устанавливаю Multica CLI через официальный скрипт…', 'ok');
+    const res = await api.multica.install();
+    if (!res.ok) return toast(`Multica: ${res.error}`, 'err');
+    modal.close();
+    toast(res.note || 'CLI установлен', 'ok');
+    openMultica();
+  };
+  const saveConfig = async () => {
+    state.settings = await api.settings.save({
+      multica: { url: serverUrl.value.trim(), appUrl: appUrl.value.trim(), workspaceId: workspaceId.value.trim(), command: command.value.trim() || 'multica' },
+    });
+    toast('Настройки Multica сохранены', 'ok');
+  };
+  const syncDocs = multicaAction(async () => {
+    const res = await api.multica.syncDocs(state.projectDir);
+    modal.close();
+    toast(res.message || `Создано ${res.created}, обновлено ${res.updated}`, 'ok');
+  });
+
+  modal = openModal({
     title: 'Multica — задачи из OpenSpec',
     body: [
       el('div', { class: 'row' }, [field('CLI', command), field('API', serverUrl)]),
       el('div', { class: 'row' }, [field('Web UI', appUrl), field('Workspace по умолчанию', workspaceId)]),
-      el('div', { class: 'docs-group-title', text: 'Этот проект' }),
-      el('div', { class: 'row' }, [field('Workspace', wsSelect), field('Проект Multica', projSelect)]),
-      el('div', { class: 'row' }, [
-        field('Где хранить', scopeSelect),
-        el('button', {
-          class: 'btn multica-save-target',
-          type: 'button',
-          text: 'Сохранить для проекта',
-          onclick: async () => {
-            try {
-              const res = await api.multica.setTarget({ projectDir: state.projectDir, workspaceId: wsSelect.value, projectId: projSelect.value, scope: scopeSelect.value });
-              if (!res?.ok) return toast(`Multica: ${res?.error || 'не сохранено'}`, 'err');
-              toast(scopeSelect.value === 'project' ? 'Сохранено в .mai-code/settings.json — закоммитьте файл, чтобы команда синхронизировалась туда же' : 'Сохранено только для вас', 'ok');
-            } catch (err) {
-              toast(`Multica: ${err.message}`, 'err');
-            }
-          },
-        }),
-      ]),
-      target.workspaceId
-        ? el('p', { class: 'hint-text', text: `Сейчас: workspace ${target.workspaceId} (${sourceText[target.source.workspaceId] || ''})${target.projectId ? `, проект ${target.projectId}` : ''}.` })
-        : null,
+      ...targetBlock,
       el('p', { class: 'hint-text' }, [badge, ' Синхронизация идёт через официальный CLI: multica issue create/update/list.']),
-      status.available
-        ? null
-        : el('p', { class: 'hint-text', text: status.hint || status.error || 'CLI не найден в PATH.' }),
-      el('p', {
-        class: 'hint-text',
-        text: 'Идемпотентность: в описание задачи пишется маркер OpenSpec. Повторный sync обновляет задачу, а не создаёт дубль.',
-      }),
+      status.available ? null : el('p', { class: 'hint-text', text: status.hint || status.error || 'CLI не найден в PATH.' }),
+      el('p', { class: 'hint-text', text: 'Идемпотентность: в описание задачи пишется маркер OpenSpec. Повторный sync обновляет задачу, а не создаёт дубль.' }),
       el('div', { class: 'docs-group-title', text: 'Последние задачи' }),
       list,
     ],
     footer: [
-      status.available
-        ? null
-        : el('button', {
-            class: 'btn',
-            type: 'button',
-            text: 'Установить CLI',
-            onclick: async () => {
-              toast('Устанавливаю Multica CLI через официальный скрипт…', 'ok');
-              const res = await api.multica.install();
-              if (!res.ok) return toast(`Multica: ${res.error}`, 'err');
-              modal.close();
-              toast(res.note || 'CLI установлен', 'ok');
-              openMultica();
-            },
-          }),
-      el('button', {
-        class: 'btn',
-        type: 'button',
-        text: 'Проверить вход',
-        onclick: async () => {
-          const res = await api.multica.auth();
-          toast(res.ok ? res.output : `Multica: ${res.error}`, res.ok ? 'ok' : 'err');
-        },
-      }),
-      el('button', {
-        class: 'btn',
-        type: 'button',
-        text: 'Открыть Web UI',
-        onclick: () => api.openExternal(appUrl.value || 'http://localhost:3000'),
-      }),
-      el('button', {
-        class: 'btn',
-        type: 'button',
-        text: 'Сохранить',
-        onclick: async () => {
-          state.settings = await api.settings.save({
-            multica: {
-              url: serverUrl.value.trim(),
-              appUrl: appUrl.value.trim(),
-              workspaceId: workspaceId.value.trim(),
-              command: command.value.trim() || 'multica',
-            },
-          });
-          toast('Настройки Multica сохранены', 'ok');
-        },
-      }),
-      el('button', {
-        class: 'btn primary',
-        type: 'button',
-        text: 'Синхронизировать OpenSpec',
-        onclick: async () => {
-          try {
-            const res = await api.multica.syncDocs(state.projectDir);
-            modal.close();
-            toast(res.message || `Создано ${res.created}, обновлено ${res.updated}`, 'ok');
-          } catch (err) {
-            toast(`Multica: ${err.message}`, 'err');
-          }
-        },
-      }),
-      // Навыки каталога → Multica (E1.8, ADR 0113): сначала план, затем запись.
-      el('button', {
-        class: 'btn multica-skills',
-        type: 'button',
-        text: 'Навыки → Multica',
-        title: 'Отдать навыки каталога команды в workspace этого проекта. Навыки, созданные вручную, не меняются',
-        onclick: async () => {
-          try {
-            const plan = await api.multica.pushSkills({ projectDir: state.projectDir, dryRun: true });
-            if (!plan.created && !plan.updated) return toast(plan.message, 'ok');
-            if (!window.confirm(`${plan.message}. Записать в Multica?`)) return;
-            const res = await api.multica.pushSkills({ projectDir: state.projectDir });
-            toast(res.message, 'ok');
-            const conflicts = res.actions.filter((a) => a.action === 'conflict').map((a) => a.name);
-            if (conflicts.length) toast(`Не тронуты (созданы вручную): ${conflicts.join(', ')}`);
-          } catch (err) {
-            toast(`Multica: ${err.message}`, 'err');
-          }
-        },
-      }),
-      // Обратное направление (F14): «готово» в Multica → [x] в tasks.md.
-      el('button', {
-        class: 'btn multica-pull',
-        type: 'button',
-        text: 'Статусы → tasks.md',
-        title: 'Задачи, закрытые в Multica, отмечаются [x] в openspec/changes/*/tasks.md',
-        onclick: async () => {
-          try {
-            const res = await api.multica.pullStatuses(state.projectDir);
-            toast(res.message || `Отмечено ${res.marked?.length || 0}`, 'ok');
-            if (res.cancelled?.length) toast(`Отменены в Multica (галочка не ставится): ${res.cancelled.join(', ').slice(0, 300)}`);
-          } catch (err) {
-            toast(`Multica: ${err.message}`, 'err');
-          }
-        },
-      }),
-      // Состав workspace из профиля команды (E2.4): сначала план, применение — после подтверждения.
-      el('button', {
-        class: 'btn multica-roster',
-        type: 'button',
-        text: 'Состав из профиля',
-        title: 'Пригласить участников, создать проекты и squads из mai-team.json (только admin)',
-        onclick: async () => {
-          try {
-            const plan = await api.multica.roster({ projectDir: state.projectDir, dryRun: true });
-            if (!plan.ok && plan.error) return toast(`Multica: ${plan.error}`, 'err');
-            const lines = [...plan.steps, ...plan.unresolved.map((u) => `не найдено: ${u}`)];
-            if (!plan.steps.length) return toast(`Состав workspace совпадает с профилем${plan.unresolved.length ? `; не найдено: ${plan.unresolved.join('; ').slice(0, 200)}` : ''}`, 'ok');
-            if (!window.confirm(`Привести workspace к профилю команды?\n\n${lines.slice(0, 20).join('\n')}${lines.length > 20 ? `\n… ещё ${lines.length - 20}` : ''}`)) return;
-            const res = await api.multica.roster({ projectDir: state.projectDir, dryRun: false });
-            toast(res.message || 'готово', res.ok ? 'ok' : 'err');
-            if (res.errors?.length) toast(res.errors.join('; ').slice(0, 300), 'err');
-          } catch (err) {
-            toast(`Multica: ${err.message}`, 'err');
-          }
-        },
-      }),
+      status.available ? null : modalButton('btn', 'Установить CLI', install),
+      modalButton('btn', 'Проверить вход', multicaCheckAuth),
+      modalButton('btn', 'Открыть Web UI', () => api.openExternal(appUrl.value || 'http://localhost:3000')),
+      modalButton('btn', 'Сохранить', saveConfig),
+      modalButton('btn primary', 'Синхронизировать OpenSpec', syncDocs),
+      modalButton('btn multica-skills', 'Навыки → Multica', multicaPushSkills, 'Отдать навыки каталога команды в workspace этого проекта. Навыки, созданные вручную, не меняются'),
+      modalButton('btn multica-pull', 'Статусы → tasks.md', multicaPullStatuses, 'Задачи, закрытые в Multica, отмечаются [x] в openspec/changes/*/tasks.md'),
+      modalButton('btn multica-roster', 'Состав из профиля', multicaRoster, 'Пригласить участников, создать проекты и squads из mai-team.json (только admin)'),
     ],
   });
 }

@@ -535,6 +535,97 @@ function commandHelp() {
   });
 }
 
+/** /model: часть названия → активная модель. @returns false — не найдена, поле ввода не трогать */
+async function slashModel(args) {
+  const q = args.toLowerCase();
+  const found = state.models.find((m) => m.key.toLowerCase() === q) || state.models.find((m) => `${m.key} ${m.name || ''}`.toLowerCase().includes(q));
+  if (!q || !found) {
+    toast(q ? `Модель «${args}» не найдена` : 'Укажите часть названия модели: /model opus', 'err');
+    return false;
+  }
+  return async () => {
+    state.model = found.key;
+    $('#model-select').value = found.key;
+    state.settings = await api.settings.save({ activeModel: found.key });
+    updateChrome();
+    toast(`Модель: ${modelLabel(found.key)}`, 'ok');
+  };
+}
+
+/** /mode: режим разрешений по id или названию. */
+async function slashMode(args) {
+  const modes = state.permissionModes.length ? state.permissionModes : MODE_FALLBACK;
+  const found = modes.find((m) => m.id.toLowerCase() === args.toLowerCase() || m.label.toLowerCase() === args.toLowerCase());
+  if (!found) {
+    toast(`Режимы: ${modes.map((m) => m.id).join(', ')}`, 'err');
+    return false;
+  }
+  return () => setPermissionMode(found.id);
+}
+
+/** Команда-промпт: текст уходит агенту, в ленте — сама команда. */
+const prompted = (name, build, extra = {}) => (args) => send({ text: build(args), display: `/${name}${args ? ` ${args}` : ''}`, ...extra });
+const needChat = (fn) => (args) => (state.sessionId ? fn(args) : toast('Сначала начните чат'));
+
+/**
+ * Встроенные команды (R4.1: таблица вместо switch). Обработчик вызывается после очистки поля
+ * ввода. Команда с проверкой (PRECHECK) сначала проверяет аргументы и не трогает поле при ошибке.
+ */
+const SLASH_PRECHECK = { model: slashModel, mode: slashMode };
+const SLASH = {
+  help: async () => {
+    await loadCommands();
+    commandHelp();
+  },
+  clear: () => newChat(),
+  resume: (args) => openResume(args),
+  init: () => send({ text: INIT_PROMPT, display: '/init' }),
+  commit: prompted('commit', commitPrompt),
+  review: prompted('review', reviewPrompt),
+  'security-review': prompted('security-review', securityReviewPrompt),
+  pr: prompted('pr', prPrompt),
+  ship: prompted('ship', shipPrompt, { ship: 'ship' }),
+  mr: () => showShipStatus(),
+  'fix-ci': (args) => runLocalFix(args),
+  worktree: (args) => openWorktrees(args.trim()),
+  signoff: (args) => runSignoffCommand(args.trim()),
+  privacy: () => openPrivacy(),
+  updates: () => openUpdates(),
+  cleanup: () => openCleanup(),
+  memory: () => openMemory(),
+  export: () => $('#export-chat')?.click(),
+  context: () => openContext(),
+  compact: (args) => compactNow(args),
+  cost: () => openCost(),
+  hooks: () => openHooks(),
+  permissions: () => openPermissions(),
+  trash: () => openTrash(),
+  schedule: () => openSchedule(),
+  connectors: () => openConnectors(),
+  onboarding: () => openOnboarding(),
+  rename: needChat(async (args) => {
+    if (args.trim()) await applyRename(state.sessionId, args.trim());
+    else renameChat(state.sessionId, state.sessions.find((s) => s.id === state.sessionId)?.title || '');
+  }),
+  fork: needChat(() => forkChat(state.sessionId)),
+  import: () => importChat(),
+  rewind: () => openRewindList(),
+  projects: () => openProjects(),
+  agents: () => openSubagents(),
+  packages: () => openPackages(),
+};
+
+/** Своя команда из .mai-code/commands или папки данных: шаблон → промпт агенту. */
+async function runCustomCommand(name, args, text, clear) {
+  const result = await api.commands.expand(state.projectDir, name, args);
+  if (!result?.ok) {
+    toast(result?.error || `Команда /${name} не найдена. /help — список`, 'err');
+    return;
+  }
+  clear();
+  await send({ text: result.prompt, display: text });
+}
+
 /** Выполняет `/команда аргументы`. */
 export async function runSlash(text) {
   const input = $('#input');
@@ -548,186 +639,17 @@ export async function runSlash(text) {
   };
   // Своя команда с именем commit/review сильнее встроенной (ADR 0059).
   const overridden = ['commit', 'review'].includes(name) && (state.commands || []).some((c) => c.name.toLowerCase() === name && c.source !== 'builtin');
-  switch (overridden ? '' : name) {
-    case 'help':
-      clear();
-      await loadCommands();
-      commandHelp();
-      return;
-    case 'clear':
-      clear();
-      newChat();
-      return;
-    case 'resume':
-      clear();
-      await openResume(args);
-      return;
-    case 'model': {
-      const q = args.toLowerCase();
-      const found = state.models.find((m) => m.key.toLowerCase() === q) || state.models.find((m) => `${m.key} ${m.name || ''}`.toLowerCase().includes(q));
-      if (!q || !found) {
-        toast(q ? `Модель «${args}» не найдена` : 'Укажите часть названия модели: /model opus', 'err');
-        return;
-      }
-      clear();
-      state.model = found.key;
-      $('#model-select').value = found.key;
-      state.settings = await api.settings.save({ activeModel: found.key });
-      updateChrome();
-      toast(`Модель: ${modelLabel(found.key)}`, 'ok');
-      return;
-    }
-    case 'mode': {
-      const modes = state.permissionModes.length ? state.permissionModes : MODE_FALLBACK;
-      const found = modes.find((m) => m.id.toLowerCase() === args.toLowerCase() || m.label.toLowerCase() === args.toLowerCase());
-      if (!found) {
-        toast(`Режимы: ${modes.map((m) => m.id).join(', ')}`, 'err');
-        return;
-      }
-      clear();
-      await setPermissionMode(found.id);
-      return;
-    }
-    case 'init':
-      clear();
-      await send({ text: INIT_PROMPT, display: '/init' });
-      return;
-    case 'commit':
-      clear();
-      await send({ text: commitPrompt(args), display: `/commit${args ? ` ${args}` : ''}` });
-      return;
-    case 'review':
-      clear();
-      await send({ text: reviewPrompt(args), display: `/review${args ? ` ${args}` : ''}` });
-      return;
-    case 'security-review':
-      clear();
-      await send({ text: securityReviewPrompt(args), display: `/security-review${args ? ` ${args}` : ''}` });
-      return;
-    case 'pr':
-      clear();
-      await send({ text: prPrompt(args), display: `/pr${args ? ` ${args}` : ''}` });
-      return;
-    case 'ship':
-      clear();
-      await send({ text: shipPrompt(args), display: `/ship${args ? ` ${args}` : ''}`, ship: 'ship' });
-      return;
-    case 'mr':
-      clear();
-      await showShipStatus();
-      return;
-    case 'fix-ci':
-      clear();
-      await runLocalFix(args);
-      return;
-    case 'worktree':
-      clear();
-      await openWorktrees(args.trim());
-      return;
-    case 'signoff':
-      clear();
-      await runSignoffCommand(args.trim());
-      return;
-    case 'privacy':
-      clear();
-      await openPrivacy();
-      return;
-    case 'updates':
-      clear();
-      await openUpdates();
-      return;
-    case 'cleanup':
-      clear();
-      await openCleanup();
-      return;
-    case 'memory':
-      clear();
-      openMemory();
-      return;
-    case 'export':
-      clear();
-      $('#export-chat')?.click();
-      return;
-    case 'hook':
-      // Тихо, если хук просто отработал; заметно — если заблокировал или упал.
-      if (event.decision === 'deny' || event.decision === 'block') toast(`Хук ${event.event}: заблокировано`, 'err');
-      else if (event.error) toast(`Хук ${event.event} завершился с ошибкой: ${event.error}`, 'err');
-      break;
-    case 'context':
-      clear();
-      await openContext();
-      return;
-    case 'compact':
-      clear();
-      await compactNow(args);
-      return;
-    case 'cost':
-      clear();
-      openCost();
-      return;
-    case 'hooks':
-      clear();
-      await openHooks();
-      return;
-    case 'permissions':
-      clear();
-      await openPermissions();
-      return;
-    case 'trash':
-      clear();
-      await openTrash();
-      return;
-    case 'schedule':
-      clear();
-      await openSchedule();
-      return;
-    case 'connectors':
-      clear();
-      await openConnectors();
-      return;
-    case 'onboarding':
-      clear();
-      await openOnboarding();
-      return;
-    case 'rename':
-      clear();
-      if (!state.sessionId) return toast('Сначала начните чат');
-      if (args.trim()) await applyRename(state.sessionId, args.trim());
-      else renameChat(state.sessionId, state.sessions.find((s) => s.id === state.sessionId)?.title || '');
-      return;
-    case 'fork':
-      clear();
-      if (!state.sessionId) return toast('Сначала начните чат');
-      await forkChat(state.sessionId);
-      return;
-    case 'import':
-      clear();
-      await importChat();
-      return;
-    case 'rewind':
-      clear();
-      openRewindList();
-      return;
-    case 'projects':
-      clear();
-      await openProjects();
-      return;
-    case 'agents':
-      clear();
-      await openSubagents();
-      return;
-    case 'packages':
-      clear();
-      await openPackages();
-      return;
-    default: {
-      const result = await api.commands.expand(state.projectDir, name, args);
-      if (!result?.ok) {
-        toast(result?.error || `Команда /${name} не найдена. /help — список`, 'err');
-        return;
-      }
-      clear();
-      await send({ text: result.prompt, display: text });
-    }
+  if (!overridden && Object.hasOwn(SLASH_PRECHECK, name)) {
+    const run = await SLASH_PRECHECK[name](args);
+    if (!run) return;
+    clear();
+    await run();
+    return;
   }
+  if (overridden || !Object.hasOwn(SLASH, name)) {
+    await runCustomCommand(name, args, text, clear);
+    return;
+  }
+  clear();
+  await SLASH[name](args);
 }

@@ -737,50 +737,89 @@ function packageParts(parts = {}) {
   return items.join(' · ') || 'пусто';
 }
 
+/** Итог действия с пакетом: ошибка — тостом; список команд перечитать, окно — перерисовать. */
+async function packageChanged(r, refresh) {
+  if (r?.ok === false) toast(r.error || 'Не удалось', 'err');
+  state.commands = null;
+  refresh();
+}
+
+/** Строка установленного пакета: включить/выключить, удалить (только глобальный). */
+function packageRow(p, refresh) {
+  const toggle = el('input', {
+    type: 'checkbox',
+    checked: p.enabled ? 'checked' : null,
+    onchange: async (e) => packageChanged(await api.chat.togglePackage(p.name, e.target.checked), refresh),
+  });
+  const remove = async () => {
+    if (!window.confirm(`Удалить пакет «${p.name}»?`)) return;
+    packageChanged(await api.chat.uninstallPackage(p.name), refresh);
+  };
+  return el('div', { class: `package-row${p.enabled ? '' : ' disabled'}` }, [
+    el('label', { class: 'package-toggle', title: p.enabled ? 'Выключить' : 'Включить' }, [toggle]),
+    el('div', { class: 'package-info' }, [
+      el('b', { text: `${p.name}${p.version ? ` ${p.version}` : ''}` }),
+      el('span', { class: 'hint-text', text: ` · ${p.source === 'project' ? 'проект' : 'глобальный'}${p.executable ? ' · исполняемый код' : ''}` }),
+      p.description ? el('div', { class: 'hint-text', text: p.description }) : null,
+      el('div', { class: 'package-parts', text: packageParts(p.parts) }),
+    ]),
+    p.source === 'global' ? el('button', { class: 'btn ghost small', type: 'button', text: 'Удалить', onclick: remove }) : null,
+  ]);
+}
+
+function marketState(p) {
+  if (p.installedVersion === null) return '';
+  return p.updateAvailable ? ` · установлена ${p.installedVersion || 'без версии'}` : ' · установлен';
+}
+
+/** Пакет каталога: установить или обновить. onInstalled(r) — после успешной установки. */
+function marketPackageRow(m, p, onInstalled) {
+  const installed = p.installedVersion !== null;
+  const install = async (e) => {
+    e.currentTarget.disabled = true;
+    const r = await api.chat.installFromMarketplace(m.name, p.name, installed);
+    if (r?.ok === false) {
+      toast(r.error || 'Пакет не установлен', 'err');
+      e.currentTarget.disabled = false;
+      return;
+    }
+    for (const w of r.warnings || []) toast(w, 'err');
+    toast(`${p.updateAvailable ? 'Обновлён' : 'Установлен'} ${r.package.name} ${r.package.version || ''}: ${packageParts(r.package.parts)}`, 'ok');
+    state.commands = null;
+    onInstalled(r);
+  };
+  return el('div', { class: 'market-row', 'data-package': p.name }, [
+    el('div', { class: 'package-info' }, [
+      el('b', { text: `${p.name}${p.version ? ` ${p.version}` : ''}` }),
+      el('span', { class: 'hint-text market-state', text: marketState(p) }),
+      p.description ? el('div', { class: 'hint-text', text: p.description }) : null,
+    ]),
+    installed && !p.updateAvailable
+      ? el('span')
+      : el('button', { class: `btn small ${p.updateAvailable ? 'primary' : 'ghost'} market-install`, type: 'button', text: p.updateAvailable ? 'Обновить' : 'Установить', onclick: install }),
+  ]);
+}
+
+/** Каталог (маркетплейс, ADR 0042) с его пакетами. */
+function marketBlock(m, renderMarket, onInstalled) {
+  return el('div', { class: 'market', 'data-market': m.name }, [
+    el('div', { class: 'market-head' }, [
+      el('b', { text: m.name }),
+      el('span', { class: 'hint-text', text: ` · ${m.url}${m.description ? ` · ${m.description}` : ''}` }),
+      el('button', { class: 'btn ghost small', type: 'button', text: 'Убрать', onclick: async () => renderMarket(await api.chat.removeMarketplace(m.name)) }),
+    ]),
+    m.error ? el('p', { class: 'hint-text', text: m.error }) : null,
+    ...m.packages.map((p) => marketPackageRow(m, p, onInstalled)),
+  ]);
+}
+
 export async function openPackages() {
   const box = el('div', { class: 'packages-list' });
   const source = el('input', { class: 'sessions-search package-source', placeholder: 'Папка с mai-package.json или git-URL (https://…)' });
   const render = async () => {
     const info = await api.chat.packages(state.projectDir);
     box.replaceChildren(
-      ...(info.packages.length
-        ? info.packages.map((p) =>
-            el('div', { class: `package-row${p.enabled ? '' : ' disabled'}` }, [
-              el('label', { class: 'package-toggle', title: p.enabled ? 'Выключить' : 'Включить' }, [
-                el('input', {
-                  type: 'checkbox',
-                  checked: p.enabled ? 'checked' : null,
-                  onchange: async (e) => {
-                    const r = await api.chat.togglePackage(p.name, e.target.checked);
-                    if (r?.ok === false) toast(r.error || 'Не удалось', 'err');
-                    state.commands = null;
-                    render();
-                  },
-                }),
-              ]),
-              el('div', { class: 'package-info' }, [
-                el('b', { text: `${p.name}${p.version ? ` ${p.version}` : ''}` }),
-                el('span', { class: 'hint-text', text: ` · ${p.source === 'project' ? 'проект' : 'глобальный'}${p.executable ? ' · исполняемый код' : ''}` }),
-                p.description ? el('div', { class: 'hint-text', text: p.description }) : null,
-                el('div', { class: 'package-parts', text: packageParts(p.parts) }),
-              ]),
-              p.source === 'global'
-                ? el('button', {
-                    class: 'btn ghost small',
-                    type: 'button',
-                    text: 'Удалить',
-                    onclick: async () => {
-                      if (!window.confirm(`Удалить пакет «${p.name}»?`)) return;
-                      const r = await api.chat.uninstallPackage(p.name);
-                      if (r?.ok === false) toast(r.error || 'Не удалось', 'err');
-                      state.commands = null;
-                      render();
-                    },
-                  })
-                : null,
-            ]),
-          )
-        : [el('div', { class: 'sessions-empty', text: 'Пакетов нет.' })]),
+      ...(info.packages.length ? info.packages.map((p) => packageRow(p, render)) : [el('div', { class: 'sessions-empty', text: 'Пакетов нет.' })]),
       info.trusted ? null : el('p', { class: 'hint-text', text: 'Папка не доверена: пакеты проекта не загружены.' }),
     );
   };
@@ -805,56 +844,13 @@ export async function openPackages() {
   const marketUrl = el('input', { class: 'market-url', placeholder: 'Каталог: git-URL или папка с mai-marketplace.json' });
   const renderMarket = (data) => {
     const list = data?.marketplaces || [];
+    const onInstalled = (r) => {
+      renderMarket(r);
+      render();
+    };
     market.replaceChildren(
       ...(list.length
-        ? list.map((m) =>
-            el('div', { class: 'market', 'data-market': m.name }, [
-              el('div', { class: 'market-head' }, [
-                el('b', { text: m.name }),
-                el('span', { class: 'hint-text', text: ` · ${m.url}${m.description ? ` · ${m.description}` : ''}` }),
-                el('button', {
-                  class: 'btn ghost small',
-                  type: 'button',
-                  text: 'Убрать',
-                  onclick: async () => renderMarket(await api.chat.removeMarketplace(m.name)),
-                }),
-              ]),
-              m.error ? el('p', { class: 'hint-text', text: m.error }) : null,
-              ...m.packages.map((p) =>
-                el('div', { class: 'market-row', 'data-package': p.name }, [
-                  el('div', { class: 'package-info' }, [
-                    el('b', { text: `${p.name}${p.version ? ` ${p.version}` : ''}` }),
-                    el('span', {
-                      class: 'hint-text market-state',
-                      text: p.installedVersion === null ? '' : p.updateAvailable ? ` · установлена ${p.installedVersion || 'без версии'}` : ' · установлен',
-                    }),
-                    p.description ? el('div', { class: 'hint-text', text: p.description }) : null,
-                  ]),
-                  p.installedVersion !== null && !p.updateAvailable
-                    ? el('span')
-                    : el('button', {
-                        class: `btn small ${p.updateAvailable ? 'primary' : 'ghost'} market-install`,
-                        type: 'button',
-                        text: p.updateAvailable ? 'Обновить' : 'Установить',
-                        onclick: async (e) => {
-                          e.currentTarget.disabled = true;
-                          const r = await api.chat.installFromMarketplace(m.name, p.name, p.installedVersion !== null);
-                          if (r?.ok === false) {
-                            toast(r.error || 'Пакет не установлен', 'err');
-                            e.currentTarget.disabled = false;
-                            return;
-                          }
-                          for (const w of r.warnings || []) toast(w, 'err');
-                          toast(`${p.updateAvailable ? 'Обновлён' : 'Установлен'} ${r.package.name} ${r.package.version || ''}: ${packageParts(r.package.parts)}`, 'ok');
-                          state.commands = null;
-                          renderMarket(r);
-                          render();
-                        },
-                      }),
-                ]),
-              ),
-            ]),
-          )
+        ? list.map((m) => marketBlock(m, renderMarket, onInstalled))
         : [el('p', { class: 'hint-text', text: 'Каталогов нет. Добавьте git-репозиторий или папку с mai-marketplace.json.' })]),
     );
   };
@@ -866,6 +862,11 @@ export async function openPackages() {
     marketUrl.value = '';
     renderMarket(r);
   };
+  const refreshMarkets = async () => {
+    const r = await api.chat.refreshMarketplaces();
+    if (r?.errors?.length) toast(r.errors.join('; '), 'err');
+    renderMarket(r);
+  };
   openModal({
     title: 'Пакеты плагинов',
     body: [
@@ -875,16 +876,7 @@ export async function openPackages() {
       el('div', { class: 'row' }, [
         marketUrl,
         el('button', { class: 'btn small', type: 'button', text: 'Добавить', onclick: addMarket }),
-        el('button', {
-          class: 'btn ghost small',
-          type: 'button',
-          text: 'Обновить каталоги',
-          onclick: async () => {
-            const r = await api.chat.refreshMarketplaces();
-            if (r?.errors?.length) toast(r.errors.join('; '), 'err');
-            renderMarket(r);
-          },
-        }),
+        el('button', { class: 'btn ghost small', type: 'button', text: 'Обновить каталоги', onclick: refreshMarkets }),
       ]),
       el('div', { class: 'docs-group-title', text: 'Установить' }),
       el('div', { class: 'row' }, [source, el('button', { class: 'btn primary small package-install', type: 'button', text: 'Установить', onclick: () => install(false) })]),

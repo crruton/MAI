@@ -8,199 +8,192 @@ import { keepLocalCards } from './commands.js';
 
 /* ---------- события ---------- */
 
-export function handleEvent(event) {
-  switch (event.type) {
-    case 'delta':
-      if (!state.live) state.live = { content: '', reasoning: '', tools: [] };
-      state.live.content += event.text;
-      scheduleRender();
-      break;
-    case 'reasoning':
-      if (!state.live) state.live = { content: '', reasoning: '', tools: [] };
-      state.live.reasoning += event.text;
-      scheduleRender();
-      break;
-    case 'assistant':
-      state.messages.push(event.message);
-      state.live = { content: '', reasoning: '', tools: [] };
-      scheduleRender();
-      break;
-    case 'tool_call':
-      if (!state.live) state.live = { content: '', reasoning: '', tools: [] };
-      state.live.tools.push({ id: event.id, name: event.name, args: safeJson(JSON.stringify(event.args)) });
-      scheduleRender();
-      break;
-    case 'tool_result':
-      state.toolResults[event.id] = { ok: event.ok, content: event.content, diff: event.diff || null };
-      scheduleRender();
-      break;
-    case 'approval':
-      askApproval(event);
-      break;
-    case 'question':
-      openQuestion(event);
-      break;
-    case 'context':
-      state.context = { used: event.used, window: event.window, exact: event.exact };
-      renderContextMeter();
-      break;
-    case 'compact:start':
-      setHint('Сжимаю контекст…');
-      break;
-    case 'compaction':
-      state.messages.push(event.marker);
-      setHint(state.running ? 'Агент работает · Enter — в очередь · Esc — остановить' : '');
-      toast(`Контекст ${event.marker.auto ? 'автоматически ' : ''}сжат: ${event.marker.messages} сообщений → сводка`, 'ok');
-      scheduleRender();
-      break;
-    case 'tool_progress': {
-      const previous = state.liveOutput[event.id] || '';
-      state.liveOutput[event.id] = (previous + event.text).slice(-20000);
-      scheduleRender();
-      break;
-    }
-    case 'todos':
-      state.todos = event.todos || [];
-      renderTodos();
-      break;
-    case 'queued:consumed': {
-      const ids = new Set(event.ids || []);
-      for (const item of state.queue.filter((q) => ids.has(q.id))) {
-        state.messages.push({ role: 'user', content: item.text, display: item.text, queued: true });
-      }
-      state.queue = state.queue.filter((q) => !ids.has(q.id));
-      renderQueue();
-      scheduleRender();
-      break;
-    }
-    case 'queued:returned': {
-      // Агент закончил, не взяв сообщения: возвращаем их в поле ввода.
-      const input = $('#input');
-      const texts = (event.items || []).map((item) => item.text);
-      state.queue = [];
-      renderQueue();
-      if (texts.length) {
-        input.value = [...texts, input.value].filter(Boolean).join('\n');
-        autosize();
-        toast('Сообщения из очереди возвращены в поле ввода');
-      }
-      break;
-    }
-    case 'question:expired':
-      state.question = null;
-      toast('Вопрос агента остался без ответа — агент продолжил по рекомендации', 'err');
-      renderAll();
-      break;
-    case 'mode:changed':
-      refreshPermissionMode();
-      break;
-    case 'approval:expired':
-      state.approvalOpen = false;
-      state.approval = null;
-      renderAll();
-      toast('Подтверждение истекло — действие отменено', 'err');
-      break;
-    case 'notice':
-      toast(event.text || '', event.level === 'warn' ? 'err' : 'ok');
-      break;
-    case 'review:start':
-      toast(`Ревизор ${event.model || ''} проверяет ответ…`);
-      break;
-    case 'review:result':
-      toast(
-        event.verdict === 'approve'
-          ? `Ревизор: принято${event.reason ? ` — ${event.reason}` : ''}`
-          : `Ревизор: на доработку${event.reason ? ` — ${event.reason}` : ''}`,
-        event.verdict === 'approve' ? 'ok' : 'err',
-      );
-      break;
-    case 'done':
-      refreshCheckpoints().then(() => renderAll());
-      refreshResults(true);
-      notify('Агент закончил', [...(event.messages || [])].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '');
-      state.messages = event.messages ? keepLocalCards(state.messages, event.messages) : state.messages;
-      state.live = null;
-      state.running = false;
-      setRunning(false);
-      renderAll();
-      refreshSessions();
-      break;
-    case 'error':
-      toast(event.message || 'Ошибка', 'err');
-      state.live = null;
-      state.running = false;
-      setRunning(false);
-      renderAll();
-      refreshSessions();
-      break;
-    case 'scheduled:run':
-      refreshSessions();
-      break;
-    case 'scheduled:open':
-      if (event.sessionId) loadSession(event.sessionId);
-      break;
-    case 'saved':
-      if (event.sessionId) state.sessionId = event.sessionId;
-      refreshSessions();
-      refreshBranch();
-      break;
-    case 'agent:background':
-      // Фоновый субагент (CC8.6): старт и итог; итог уже в истории чата.
-      if (event.done) {
-        toast(`Фоновый субагент «${event.task?.description}»: ${event.task?.status}`, event.task?.status === 'ошибка' ? 'err' : 'ok');
-        if (event.sessionId === state.sessionId && !state.running) loadSession(state.sessionId);
-      } else {
-        toast(`Субагент «${event.task?.description}» работает в фоне (${event.task?.id})`);
-      }
-      break;
-    case 'memory:suggest':
-      // «Запомнить?» (F4): плашка над полем ввода, без модального окна.
-      if (event.sessionId === state.sessionId) showMemorySuggest(event.text);
-      break;
-    case 'title':
-      // Автозаголовок от модели (CC6.8).
-      refreshSessions();
-      break;
-    case 'runtime:start': {
-      const id = event.runtimeId || '__single__';
-      let live = state.liveRuntimes.find((item) => item.id === id);
-      if (!live) {
-        live = { id, name: event.name || 'Рантайм', output: '' };
-        state.liveRuntimes.push(live);
-      }
-      live.name = event.name || live.name;
-      scheduleRender();
-      break;
-    }
-    case 'runtime:chunk': {
-      const id = event.runtimeId || '__single__';
-      const live = state.liveRuntimes.find((item) => item.id === id) || state.liveRuntimes[0];
-      if (live) {
-        live.output += event.text;
-        scheduleRender();
-      }
-      break;
-    }
-    case 'runtime:exit': {
-      const id = event.runtimeId || '__single__';
-      const index = state.liveRuntimes.findIndex((item) => item.id === id);
-      const live = index >= 0 ? state.liveRuntimes[index] : null;
-      const name = event.name || live?.name || 'Рантайм';
-      const output = event.output ?? live?.output ?? '';
-      if (index >= 0) state.liveRuntimes.splice(index, 1);
-      const remaining = event.pending ?? state.liveRuntimes.length;
-      state.running = remaining > 0;
-      setRunning(state.running);
-      state.messages.push({ role: 'runtime', runtimeId: event.runtimeId || '', name, content: output, code: event.code });
-      if (event.sessionId) state.sessionId = event.sessionId;
-      if (event.error) toast(`${name}: ${event.error}`, 'err');
-      renderAll();
-      refreshSessions();
-      break;
-    }
-    default:
-      break;
+const liveTurn = () => {
+  if (!state.live) state.live = { content: '', reasoning: '', tools: [] };
+  return state.live;
+};
+
+/** Прогон закончился (итогом или ошибкой): снять «работает», обновить список чатов. */
+function stopRunning() {
+  state.live = null;
+  state.running = false;
+  setRunning(false);
+  renderAll();
+  refreshSessions();
+}
+
+function onQueuedReturned(event) {
+  // Агент закончил, не взяв сообщения: возвращаем их в поле ввода.
+  const input = $('#input');
+  const texts = (event.items || []).map((item) => item.text);
+  state.queue = [];
+  renderQueue();
+  if (!texts.length) return;
+  input.value = [...texts, input.value].filter(Boolean).join('\n');
+  autosize();
+  toast('Сообщения из очереди возвращены в поле ввода');
+}
+
+function onQueuedConsumed(event) {
+  const ids = new Set(event.ids || []);
+  for (const item of state.queue.filter((q) => ids.has(q.id))) {
+    state.messages.push({ role: 'user', content: item.text, display: item.text, queued: true });
   }
+  state.queue = state.queue.filter((q) => !ids.has(q.id));
+  renderQueue();
+  scheduleRender();
+}
+
+function onReviewResult(event) {
+  const ok = event.verdict === 'approve';
+  const reason = event.reason ? ` — ${event.reason}` : '';
+  toast(ok ? `Ревизор: принято${reason}` : `Ревизор: на доработку${reason}`, ok ? 'ok' : 'err');
+}
+
+function onDone(event) {
+  refreshCheckpoints().then(() => renderAll());
+  refreshResults(true);
+  notify('Агент закончил', [...(event.messages || [])].reverse().find((m) => m.role === 'assistant' && m.content)?.content || '');
+  state.messages = event.messages ? keepLocalCards(state.messages, event.messages) : state.messages;
+  stopRunning();
+}
+
+/** Фоновый субагент (CC8.6): старт и итог; итог уже в истории чата. */
+function onBackgroundAgent(event) {
+  if (!event.done) {
+    toast(`Субагент «${event.task?.description}» работает в фоне (${event.task?.id})`);
+    return;
+  }
+  toast(`Фоновый субагент «${event.task?.description}»: ${event.task?.status}`, event.task?.status === 'ошибка' ? 'err' : 'ok');
+  if (event.sessionId === state.sessionId && !state.running) loadSession(state.sessionId);
+}
+
+const runtimeId = (event) => event.runtimeId || '__single__';
+
+function onRuntimeStart(event) {
+  const id = runtimeId(event);
+  let live = state.liveRuntimes.find((item) => item.id === id);
+  if (!live) {
+    live = { id, name: event.name || 'Рантайм', output: '' };
+    state.liveRuntimes.push(live);
+  }
+  live.name = event.name || live.name;
+  scheduleRender();
+}
+
+function onRuntimeChunk(event) {
+  const id = runtimeId(event);
+  const live = state.liveRuntimes.find((item) => item.id === id) || state.liveRuntimes[0];
+  if (!live) return;
+  live.output += event.text;
+  scheduleRender();
+}
+
+function onRuntimeExit(event) {
+  const index = state.liveRuntimes.findIndex((item) => item.id === runtimeId(event));
+  const live = index >= 0 ? state.liveRuntimes[index] : null;
+  const name = event.name || live?.name || 'Рантайм';
+  const output = event.output ?? live?.output ?? '';
+  if (index >= 0) state.liveRuntimes.splice(index, 1);
+  const remaining = event.pending ?? state.liveRuntimes.length;
+  state.running = remaining > 0;
+  setRunning(state.running);
+  state.messages.push({ role: 'runtime', runtimeId: event.runtimeId || '', name, content: output, code: event.code });
+  if (event.sessionId) state.sessionId = event.sessionId;
+  if (event.error) toast(`${name}: ${event.error}`, 'err');
+  renderAll();
+  refreshSessions();
+}
+
+/** Обработчики событий по типу (R4.1: таблица вместо одного switch). */
+const EVENT_HANDLERS = {
+  delta: (event) => {
+    liveTurn().content += event.text;
+    scheduleRender();
+  },
+  reasoning: (event) => {
+    liveTurn().reasoning += event.text;
+    scheduleRender();
+  },
+  assistant: (event) => {
+    state.messages.push(event.message);
+    state.live = { content: '', reasoning: '', tools: [] };
+    scheduleRender();
+  },
+  tool_call: (event) => {
+    liveTurn().tools.push({ id: event.id, name: event.name, args: safeJson(JSON.stringify(event.args)) });
+    scheduleRender();
+  },
+  tool_result: (event) => {
+    state.toolResults[event.id] = { ok: event.ok, content: event.content, diff: event.diff || null };
+    scheduleRender();
+  },
+  approval: (event) => askApproval(event),
+  question: (event) => openQuestion(event),
+  context: (event) => {
+    state.context = { used: event.used, window: event.window, exact: event.exact };
+    renderContextMeter();
+  },
+  'compact:start': () => setHint('Сжимаю контекст…'),
+  compaction: (event) => {
+    state.messages.push(event.marker);
+    setHint(state.running ? 'Агент работает · Enter — в очередь · Esc — остановить' : '');
+    toast(`Контекст ${event.marker.auto ? 'автоматически ' : ''}сжат: ${event.marker.messages} сообщений → сводка`, 'ok');
+    scheduleRender();
+  },
+  tool_progress: (event) => {
+    state.liveOutput[event.id] = ((state.liveOutput[event.id] || '') + event.text).slice(-20000);
+    scheduleRender();
+  },
+  todos: (event) => {
+    state.todos = event.todos || [];
+    renderTodos();
+  },
+  'queued:consumed': onQueuedConsumed,
+  'queued:returned': onQueuedReturned,
+  'question:expired': () => {
+    state.question = null;
+    toast('Вопрос агента остался без ответа — агент продолжил по рекомендации', 'err');
+    renderAll();
+  },
+  'mode:changed': () => refreshPermissionMode(),
+  'approval:expired': () => {
+    state.approvalOpen = false;
+    state.approval = null;
+    renderAll();
+    toast('Подтверждение истекло — действие отменено', 'err');
+  },
+  notice: (event) => toast(event.text || '', event.level === 'warn' ? 'err' : 'ok'),
+  'review:start': (event) => toast(`Ревизор ${event.model || ''} проверяет ответ…`),
+  'review:result': onReviewResult,
+  done: onDone,
+  error: (event) => {
+    toast(event.message || 'Ошибка', 'err');
+    stopRunning();
+  },
+  'scheduled:run': () => refreshSessions(),
+  'scheduled:open': (event) => {
+    if (event.sessionId) loadSession(event.sessionId);
+  },
+  saved: (event) => {
+    if (event.sessionId) state.sessionId = event.sessionId;
+    refreshSessions();
+    refreshBranch();
+  },
+  'agent:background': onBackgroundAgent,
+  // «Запомнить?» (F4): плашка над полем ввода, без модального окна.
+  'memory:suggest': (event) => {
+    if (event.sessionId === state.sessionId) showMemorySuggest(event.text);
+  },
+  // Автозаголовок от модели (CC6.8).
+  title: () => refreshSessions(),
+  'runtime:start': onRuntimeStart,
+  'runtime:chunk': onRuntimeChunk,
+  'runtime:exit': onRuntimeExit,
+};
+
+export function handleEvent(event) {
+  if (Object.hasOwn(EVENT_HANDLERS, event.type)) EVENT_HANDLERS[event.type](event);
 }
 
 export const RISK_LABEL = { low: 'Низкий риск', medium: 'Средний риск', high: 'Высокий риск' };
