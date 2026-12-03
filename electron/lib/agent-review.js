@@ -65,3 +65,59 @@ export async function reviewVerdict({ reviewer, model, touched, settings, projec
   }
   return verdict;
 }
+
+/** Сообщение ассистента по итогам хода: текст, рассуждения, usage, вызовы инструментов. */
+export function assistantMessageOf({ content, reasoning, calls, usage, model }) {
+  const message = { role: 'assistant', content: content || null, model };
+  if (usage) message.usage = usage;
+  if (reasoning) message.reasoning = reasoning;
+  if (calls.length) {
+    message.tool_calls = calls.map((c) => ({
+      id: c.id || `call_${Math.random().toString(36).slice(2)}`,
+      type: 'function',
+      function: { name: c.name, arguments: c.arguments || '{}' },
+    }));
+  }
+  return message;
+}
+
+/**
+ * Ответ без вызовов инструментов: хук Stop (ADR 0035, не больше 3 раз) и ревизор (не больше
+ * maxReviewRounds) могут не принять работу — тогда их замечание в историю и ещё шаг.
+ * @returns {Promise<'continue'|'done'>}
+ */
+export async function finishAnswer({ subagent, hooks, rounds, content, history, snapshot, reviewerClient, maxReviewRounds, userTask, emit, reviewer, route, touched, settings, projectDir, currentMode, kind, signal, mcp, policyCtx, trusted, clientFactory, extraDirs, tracer, runSpan }) {
+  // Хук Stop (ADR 0035): может не дать закончить, пока условие не выполнено. Не больше 3 раз.
+  if (!subagent && hooks?.has('Stop') && rounds.stop < 3) {
+    const stop = await hooks.run('Stop', { last_assistant_message: safeSlice(content, 20000), stop_hook_round: rounds.stop + 1 });
+    if (stop.decision === 'block') {
+      rounds.stop += 1;
+      history.push({
+        role: 'hook',
+        event: 'Stop',
+        content: `[Хук Stop, раунд ${rounds.stop}] Работа не принята: ${stop.reason || 'условие не выполнено'}${stop.context.length ? `\n${stop.context.join('\n')}` : ''}`,
+      });
+      snapshot();
+      return 'continue';
+    }
+  }
+  // Ревизор проверяет финальный ответ. При revise причина добавляется
+  // в историю как сообщение пользователя, и цикл продолжается.
+  if (!subagent && reviewerClient && rounds.review < maxReviewRounds) {
+    const task = String(userTask || '');
+    rounds.review += 1;
+    emit({ type: 'review:start', round: rounds.review, model: reviewer.model || route.model });
+    const verdict = await reviewVerdict({ reviewer, model: route.model, touched, settings, projectDir, currentMode, kind, task, content, signal, mcp, policyCtx, trusted, clientFactory, extraDirs, tracer, runSpan, reviewerClient, emit });
+    emit({ type: 'review:result', round: rounds.review, ...verdict });
+    if (verdict.verdict === 'revise') {
+      history.push({
+        role: 'review',
+        round: rounds.review,
+        content: `[Ревизор, раунд ${rounds.review}] ${verdict.reason}\n\nЧто исправить:\n${verdict.instructions || 'Уточни ответ и проверь результат.'}`,
+      });
+      snapshot();
+      return 'continue';
+    }
+  }
+  return 'done';
+}

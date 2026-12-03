@@ -5,12 +5,13 @@ import { providerUserAgent } from './config.js';
 import { isResponsesRequired, supportsTemperature } from './responses.js';
 import { createGateway } from './agent-turn.js';
 import { createSubagentTools } from './agent-subagents.js';
-import { reviewVerdict } from './agent-review.js';
+import { finishAnswer, assistantMessageOf } from './agent-review.js';
 import { buildRequest as buildRequestMessages, createNotices } from './agent-request.js';
 import { executeCall, recordResult, createToolContext } from './agent-tool-calls.js';
 import { createToolset } from './agent-toolset.js';
 import { createRoute } from './agent-route.js';
 import { systemPrompt, stepSystemPrompt } from './agent-prompt.js';
+import { autoCompact, emitContext, applyTransforms } from './agent-prepare.js';
 import { runStep } from './agent-step.js';
 import { fsTools } from './tools/fs.js';
 import { shellTools, setShellPreference } from './tools/shell.js';
@@ -28,7 +29,7 @@ import { withTextSafety } from './safe-client.js';
 import { isDataTool, wrapData } from './injection.js';
 import os from 'node:os';
 import { addUsage } from './usage.js';
-import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT, needsCompaction } from './context.js';
+import { activeHistory, compactionCut, compactionPrompt, contextBreakdown, DEFAULT_CONTEXT } from './context.js';
 
 /** Инструменты ревизора-субагента (F5): только чтение. */
 /** Инструменты ревизора; каждый — класса `read` в policy.js (проверяет test-policy). */
@@ -367,8 +368,8 @@ async function runAgentInner({
   const userTask = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
   const maxIterations = settings.maxIterations || 30;
   const maxReviewRounds = Number(reviewer?.maxRounds ?? 2);
-  let reviewRound = 0;
-  let stopRounds = 0;
+  // Раунды хука Stop (не больше 3) и ревизора (maxReviewRounds).
+  const rounds = { stop: 0, review: 0 };
   // Вложенные AGENTS.md, уже показанные агенту в этом прогоне (CC4.1).
   const loadedInstructions = new Set();
   const snapshot = () => {
@@ -420,33 +421,10 @@ async function runAgentInner({
     // Оболочка команд агента (F26, ADR 0096) — из настроек на каждый прогон.
     setShellPreference(settings.shell);
     const system = stepSystemPrompt({ projectDir, skills, mcp, mode, trusted, extraDirs, kind, settings, project, deferred, subagent });
-    // Автокомпакция (CC5.3): у порога контекста старая часть → сводка, а не молчаливая обрезка.
-    if (settings.autoCompact !== false && needsCompaction(history, { window: contextWindow, system, tools: tools.map((t) => t.schema) })) {
-      emit({ type: 'compact:start', auto: true });
-      try {
-        // Хук PreCompact может подсказать, что обязательно сохранить в сводке.
-        const pre = hooks?.has('PreCompact') ? await hooks.run('PreCompact', { trigger: 'auto' }) : null;
-        const marker = await compactHistory({ client: route.client, model: route.model, history, signal, keepTokens: Math.round(contextWindow * 0.25), auto: true, instructions: pre?.context?.join('\n') || '' });
-        if (marker) {
-          emit({ type: 'compaction', marker });
-          snapshot();
-        }
-      } catch (err) {
-        if (signal.aborted) break;
-        emit({ type: 'notice', text: `Автокомпакция не удалась: ${err?.message || String(err)}. Старые сообщения будут обрезаны.` });
-      }
-    }
-    const view = contextBreakdown({ system, tools: tools.map((t) => t.schema), history, window: contextWindow });
-    emit({ type: 'context', used: view.used, window: contextWindow, exact: view.exact });
-    for (const transform of transforms) {
-      try {
-        // Плагины живут в отдельном процессе (ADR 0030): хук асинхронный.
-        const next = await transform(history);
-        if (Array.isArray(next)) history = next;
-      } catch {
-        /* плагин не должен ломать диалог */
-      }
-    }
+    // Подготовка шага (agent-prepare.js): автокомпакция, заполнение контекста, хуки плагинов.
+    if ((await autoCompact({ settings, history, contextWindow, system, tools, hooks, route, signal, emit, snapshot })) === 'stopped') break;
+    emitContext({ system, tools, history, contextWindow, emit });
+    history = await applyTransforms(transforms, history);
 
     // Запрос на ход (agent-request.js): обрезка, картинки, текстовый протокол, маскировка секретов.
     const buildRequest = (withImages) => buildRequestMessages({ history, contextWindow, projectDir, withImages, textTools: route.textTools, system, tools, secretFilter, notices, emit });
@@ -456,19 +434,10 @@ async function runAgentInner({
     const { content, reasoning, usage: turnUsage } = step;
     const validCalls = step.calls;
 
-    const assistantMessage = { role: 'assistant', content: content || null, model: route.model };
+    const assistantMessage = assistantMessageOf({ content, reasoning, calls: validCalls, usage: turnUsage, model: route.model });
     if (turnUsage) {
-      assistantMessage.usage = turnUsage;
       runUsage = addUsage(runUsage, turnUsage);
       emit({ type: 'usage', usage: turnUsage, run: runUsage });
-    }
-    if (reasoning) assistantMessage.reasoning = reasoning;
-    if (validCalls.length) {
-      assistantMessage.tool_calls = validCalls.map((c) => ({
-        id: c.id || `call_${Math.random().toString(36).slice(2)}`,
-        type: 'function',
-        function: { name: c.name, arguments: c.arguments || '{}' },
-      }));
     }
     history.push(assistantMessage);
     snapshot();
@@ -477,38 +446,8 @@ async function runAgentInner({
     if (!validCalls.length) {
       // Пользователь дописал что-то, пока агент отвечал: продолжаем с новым сообщением.
       if (takeQueued()) continue;
-      // Хук Stop (ADR 0035): может не дать закончить, пока условие не выполнено. Не больше 3 раз.
-      if (!subagent && hooks?.has('Stop') && stopRounds < 3) {
-        const stop = await hooks.run('Stop', { last_assistant_message: safeSlice(content, 20000), stop_hook_round: stopRounds + 1 });
-        if (stop.decision === 'block') {
-          stopRounds += 1;
-          history.push({
-            role: 'hook',
-            event: 'Stop',
-            content: `[Хук Stop, раунд ${stopRounds}] Работа не принята: ${stop.reason || 'условие не выполнено'}${stop.context.length ? `\n${stop.context.join('\n')}` : ''}`,
-          });
-          snapshot();
-          continue;
-        }
-      }
-      // Ревизор проверяет финальный ответ. При revise причина добавляется
-      // в историю как сообщение пользователя, и цикл продолжается.
-      if (!subagent && reviewerClient && reviewRound < maxReviewRounds) {
-        const task = String(userTask || '');
-        reviewRound += 1;
-        emit({ type: 'review:start', round: reviewRound, model: reviewer.model || route.model });
-        const verdict = await reviewVerdict({ reviewer, model: route.model, touched, settings, projectDir, currentMode, kind, task, content, signal, mcp, policyCtx, trusted, clientFactory, extraDirs, tracer, runSpan, reviewerClient, emit });
-        emit({ type: 'review:result', round: reviewRound, ...verdict });
-        if (verdict.verdict === 'revise') {
-          history.push({
-            role: 'review',
-            round: reviewRound,
-            content: `[Ревизор, раунд ${reviewRound}] ${verdict.reason}\n\nЧто исправить:\n${verdict.instructions || 'Уточни ответ и проверь результат.'}`,
-          });
-          snapshot();
-          continue;
-        }
-      }
+      // Хук Stop и ревизор (agent-review.js): работа не принята — ещё шаг.
+      if ((await finishAnswer({ subagent, hooks, rounds, content, history, snapshot, reviewerClient, maxReviewRounds, userTask, emit, reviewer, route, touched, settings, projectDir, currentMode, kind, signal, mcp, policyCtx, trusted, clientFactory, extraDirs, tracer, runSpan })) === 'continue') continue;
       emit({ type: 'done', messages: history });
       return history;
     }
