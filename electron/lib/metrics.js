@@ -55,13 +55,16 @@ function agentStepMetrics(add, a, error, pricing) {
   add('mai_tokens', { model, kind: 'output' }, output);
   const price = priceOf(pricing() || {}, model);
   if (price) add('mai_cost_usd', { model }, (input * price.input + output * price.output) / 1_000_000);
+  stepTimeMetrics(add, model, a);
+}
+
+/** Время шага: число шагов, их длительность и TTFT (шаг без чанка в TTFT не входит). */
+function stepTimeMetrics(add, model, a) {
   add('mai_model_steps', { model });
   add('mai_model_step_seconds', { model }, (Number(a['agent.step.duration_ms']) || 0) / 1000);
-  const ttft = Number(a['gen_ai.server.time_to_first_token']);
-  if (ttft > 0) {
-    add('mai_model_ttft_seconds', { model }, ttft);
-    add('mai_model_ttft_steps', { model });
-  }
+  const ttft = Number(a['gen_ai.server.time_to_first_token']) || 0;
+  add('mai_model_ttft_seconds', { model }, ttft);
+  add('mai_model_ttft_steps', { model }, ttft > 0 ? 1 : 0);
 }
 
 /** Метрики потока MAI Ship (E3.G1): корень trace MR приходит один раз — на merge. */

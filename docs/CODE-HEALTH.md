@@ -188,5 +188,10 @@ repowise считает, что тесты достают 9 из 343 файло�
 | `repoRoot` | 93 | 17 |
 | `trustState`, `listTrust` (200 папок), `inspectProject`, `listTrash` | ≤ 9 | ≤ 9 |
 
+**Перед PR (R0.2):** `npm run health:changed` — оценка repowise каждого изменённого JS-файла
+сейчас и на `origin/main` (`--base dev` — другая база); падение больше 0.5 — FAIL. На PR этапов
+R4.3–R5.4 скрипт поймал две регрессии (`worktree.js` 7.57 → 7.01, `metrics.js` 7.52 → 6.99), обе
+исправлены до слияния.
+
 **Как перепроверить:** `repowise update` после слияния, затем `repowise health --format md` и
 `repowise dead-code`; индекс лежит в `.repowise/` (вне git).

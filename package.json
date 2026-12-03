@@ -74,7 +74,8 @@
     "coverage:suite": "npm test && node scripts/test-responses.mjs && node scripts/test-export.mjs && node scripts/test-windows.mjs && node scripts/test-app-ipc.mjs && electron scripts/test-ui.mjs && electron scripts/test-agent-loop.mjs && electron scripts/test-plugin-host.mjs && electron scripts/test-memory-tools.mjs && electron scripts/test-boards-quality.mjs && electron scripts/test-secrets-electron.mjs",
     "test:app": "node scripts/test-app-ipc.mjs",
     "test:e2e": "node scripts/test-e2e.mjs",
-    "bench:main-io": "node scripts/bench-main-io.mjs"
+    "bench:main-io": "node scripts/bench-main-io.mjs",
+    "health:changed": "node scripts/health-changed.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",

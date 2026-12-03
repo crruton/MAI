@@ -22,35 +22,23 @@ const MAX_PATCH = 2 * 1024 * 1024;
 const MAX_BUFFER = 64 * 1024 * 1024;
 const TIMEOUT_MS = 120_000;
 
-/**
- * git без блокировки: { status, stdout, stderr }. `raw` — stdout буфером (содержимое файлов).
- * Ошибка запуска (нет git) — исключение; ненулевой код — исключение, если не `allowFail`.
- */
-function git(cwd, args, { input, allowFail = false, raw = false } = {}) {
+/** Процесс git без блокировки: { status, stdout: Buffer, stderr }; таймаут и предел вывода — исключением. */
+function runGit(cwd, args, input) {
   return new Promise((resolve, reject) => {
-    let child;
-    try {
-      child = spawn('git', args, { cwd, windowsHide: true });
-    } catch (err) {
-      reject(new Error(`git ${args[0]}: ${err.message}`));
-      return;
-    }
+    const child = spawn('git', args, { cwd, windowsHide: true });
     const out = [];
     const errOut = [];
     let size = 0;
     let failed = null;
-    const timer = setTimeout(() => {
-      failed = new Error(`git ${args[0]}: нет ответа за ${TIMEOUT_MS / 1000} с`);
+    const stop = (message) => {
+      failed = new Error(`git ${args[0]}: ${message}`);
       child.kill();
-    }, TIMEOUT_MS);
+    };
+    const timer = setTimeout(() => stop(`нет ответа за ${TIMEOUT_MS / 1000} с`), TIMEOUT_MS);
     child.stdout.on('data', (d) => {
       size += d.length;
-      if (size > MAX_BUFFER) {
-        failed = new Error(`git ${args[0]}: вывод больше ${MAX_BUFFER} байт`);
-        child.kill();
-        return;
-      }
-      out.push(d);
+      if (size > MAX_BUFFER) stop(`вывод больше ${MAX_BUFFER} байт`);
+      else out.push(d);
     });
     child.stderr.on('data', (d) => errOut.push(d));
     child.on('error', (err) => {
@@ -59,15 +47,22 @@ function git(cwd, args, { input, allowFail = false, raw = false } = {}) {
     });
     child.on('close', (status) => {
       clearTimeout(timer);
-      if (failed) return reject(failed);
-      const stdoutBuf = Buffer.concat(out);
-      const res = { status, stdout: raw ? stdoutBuf : stdoutBuf.toString('utf8'), stderr: Buffer.concat(errOut).toString('utf8') };
-      if (status !== 0 && !allowFail) reject(new Error(`git ${args.join(' ')}: ${(res.stderr || String(res.stdout)).trim().slice(0, 400)}`));
-      else resolve(res);
+      if (failed) reject(failed);
+      else resolve({ status, stdout: Buffer.concat(out), stderr: Buffer.concat(errOut).toString('utf8') });
     });
-    if (input !== undefined) child.stdin.end(input);
-    else child.stdin.end();
+    child.stdin.end(input);
   });
+}
+
+/**
+ * git: { status, stdout, stderr }. `raw` — stdout буфером (содержимое файлов).
+ * Ошибка запуска (нет git) — исключение; ненулевой код — исключение, если не `allowFail`.
+ */
+async function git(cwd, args, { input, allowFail = false, raw = false } = {}) {
+  const res = await runGit(cwd, args, input);
+  const stdout = raw ? res.stdout : res.stdout.toString('utf8');
+  if (res.status !== 0 && !allowFail) throw new Error(`git ${args.join(' ')}: ${(res.stderr || String(stdout)).trim().slice(0, 400)}`);
+  return { status: res.status, stdout, stderr: res.stderr };
 }
 
 /** Настоящий путь без коротких имён и ссылок. */
