@@ -578,6 +578,18 @@ ipcMain.handle('team:status', () => ({ configured: true, from: 'managed', url: '
 const multicaTargets = [];
 const multicaProjectCalls = [];
 ipcMain.handle('multica:target', () => ({ workspaceId: 'ws-team', projectId: '', source: { workspaceId: 'project', projectId: '' } }));
+// Ссылка на проект в Web UI (ADR 0143): первый вызов — успех, второй — ошибка без slug.
+const multicaLinks = [];
+const externalOpens = [];
+ipcMain.handle('multica:projectLink', (_e, projectDir) => {
+  multicaLinks.push(projectDir);
+  if (multicaLinks.length > 1) return { ok: false, error: 'не задан slug workspace: укажите его в настройках Multica (поле «Slug workspace»)' };
+  return { ok: true, url: 'http://127.0.0.1:13000/mai-code/projects/pr-mai' };
+});
+ipcMain.handle('app:openExternal', (_e, url) => {
+  externalOpens.push(url);
+  return true;
+});
 ipcMain.handle('multica:workspaces', () => ({ ok: true, workspaces: [{ id: 'ws-team', name: 'Команда', slug: 'team' }, { id: 'ws-own', name: 'Личный', slug: 'own' }] }));
 ipcMain.handle('multica:projects', (_e, workspaceId) => {
   multicaProjectCalls.push(workspaceId);
@@ -734,7 +746,7 @@ app.whenReady().then(async () => {
     const shared = {
       win,
       errors,
-      BrowserWindow, answers, approvals, boardOpens, chatStarts, check, cleanupCalls, clipboardCalls, connCalls, diagramApplies, dirCalls, directCalls, expandCalls, exportCalls, fs, issueSyncCalls, kindCalls, loadBoards, localAdds, localCalls, localFixCalls, loginCalls, marketCalls, mcpCalls, memoryAppends, memoryCalls, multicaProjectCalls, multicaPulls, multicaTargets, nativeTheme, packageCalls, path, permCalls, projCalls, renderCalls, resultCalls, rewindCalls, roleCalls, root, savedSettings, schedCalls, sessCalls, sessionListCalls, signoffCalls, skillUsageCalls, syncNowCalls, trashCalls, trustCalls, updateApplies, voiceSends, wtCalls,
+      BrowserWindow, answers, approvals, boardOpens, chatStarts, check, cleanupCalls, clipboardCalls, connCalls, diagramApplies, dirCalls, directCalls, expandCalls, exportCalls, externalOpens, fs, issueSyncCalls, kindCalls, loadBoards, localAdds, localCalls, localFixCalls, loginCalls, marketCalls, mcpCalls, memoryAppends, memoryCalls, multicaLinks, multicaProjectCalls, multicaPulls, multicaTargets, nativeTheme, packageCalls, path, permCalls, projCalls, renderCalls, resultCalls, rewindCalls, roleCalls, root, savedSettings, schedCalls, sessCalls, sessionListCalls, signoffCalls, skillUsageCalls, syncNowCalls, trashCalls, trustCalls, updateApplies, voiceSends, wtCalls,
       // Состояние заглушек, которое меняют и разделы, и обработчики IPC: читается вживую.
       get corporate() {
         return corporate;

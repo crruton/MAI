@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadSettings } from './config.js';
 import { listChanges, taskMarker, statusUpdatesFromIssues, taskStatesFromIssues, applyTaskStates, renderCommentsFile, markSent } from './openspec.js';
-import { targetArgs, issueListArgs, issueCreateArgs, issueUpdateArgs, issueStatusArgs, issueCommentListArgs, issueCommentAddArgs, normalizeWorkspaces, normalizeProjects, pickList } from './multica-target.js';
+import { targetArgs, issueListArgs, issueCreateArgs, issueUpdateArgs, issueStatusArgs, issueCommentListArgs, issueCommentAddArgs, normalizeWorkspaces, normalizeProjects, pickList, projectUrl } from './multica-target.js';
 import { planIssueSync } from './ship/mr-issue.js';
 import { planRoster, normalizeMembers, normalizeAgents, normalizeSquads, normalizeSquadMembers, memberListArgs, agentListArgs, squadListArgs, squadMemberListArgs, inviteArgs, projectCreateArgs, squadCreateArgs, squadMemberAddArgs, squadMemberRemoveArgs } from './multica-roster.js';
 
@@ -136,6 +136,7 @@ export function status() {
         url: config.url || 'http://localhost:8080',
         appUrl: config.appUrl || 'http://localhost:3000',
         workspaceId: config.workspaceId || '',
+        workspaceSlug: config.workspaceSlug || '',
         command: command(),
       },
     };
@@ -160,6 +161,7 @@ export function status() {
       url: config.url || 'http://localhost:8080',
       appUrl: config.appUrl || 'http://localhost:3000',
       workspaceId: config.workspaceId || '',
+      workspaceSlug: config.workspaceSlug || '',
       command: command(),
     },
   };
@@ -208,6 +210,15 @@ export function listProjects(target = {}) {
   } catch (err) {
     return { ok: false, error: err.message, projects: [] };
   }
+}
+
+/**
+ * Ссылка на проект в Web UI для папки проекта (ADR 0143).
+ * Адрес и slug — из настроек MAI, проект — из цели папки (ADR 0112).
+ */
+export function projectLink(target = {}) {
+  const config = loadSettings().multica || {};
+  return projectUrl({ appUrl: config.appUrl, workspaceSlug: config.workspaceSlug, projectId: target.projectId });
 }
 
 export function listIssues(limit = 30, target = {}, exec = run) {

@@ -120,6 +120,7 @@ export const IPC_SCHEMAS = {
   'multica:syncDocs': [S_],
   'multica:pullStatuses': [S_],
   'multica:target': [S_],
+  'multica:projectLink': [S_],
   'multica:projects': [S_],
   'multica:setTarget': [O],
   'multica:pushSkills': [O_],

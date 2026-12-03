@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   resolveTarget, targetArgs, issueListArgs, issueCreateArgs, issueUpdateArgs,
-  saveProjectTarget, normalizeWorkspaces, normalizeProjects, ID_RE,
+  saveProjectTarget, normalizeWorkspaces, normalizeProjects, ID_RE, projectUrl,
 } from '../electron/lib/multica-target.js';
 import { check, pass, fail } from './lib/check.mjs';
 
@@ -76,6 +76,16 @@ check('workspace: массив', normalizeWorkspaces([{ id: 'w1', name: 'A', slu
 check('workspace: объект со списком, без id отбрасывается', normalizeWorkspaces({ workspaces: [{ id: 'w1', slug: 's' }, { name: 'x' }] }).length === 1);
 check('проекты: title → name', normalizeProjects({ projects: [{ id: 'p1', title: 'MAI', status: 'planned' }] })[0].name === 'MAI');
 check('мусор — пустой список', normalizeProjects('oops').length === 0 && normalizeWorkspaces(null).length === 0);
+
+console.log('[5] ссылка на проект в Web UI (ADR 0143)');
+const link = projectUrl({ appUrl: 'http://127.0.0.1:13000', workspaceSlug: 'mai-code', projectId: '5d62f397-653d-4fa4-ab09-9cb36ed220c5' });
+check('slug workspace и id проекта в пути', link.ok && link.url === 'http://127.0.0.1:13000/mai-code/projects/5d62f397-653d-4fa4-ab09-9cb36ed220c5');
+check('слэш в конце адреса не даёт двойного', projectUrl({ appUrl: 'http://h:1/', workspaceSlug: '/mai-code/', projectId: 'p1' }).url === 'http://h:1/mai-code/projects/p1');
+check('без slug — понятная ошибка, а не битая страница', /slug workspace/.test(projectUrl({ appUrl: 'http://h:1', projectId: 'p1' }).error || ''));
+check('без проекта — ошибка', /проект/.test(projectUrl({ appUrl: 'http://h:1', workspaceSlug: 'ws' }).error || ''));
+check('без адреса — ошибка', /appUrl/.test(projectUrl({ workspaceSlug: 'ws', projectId: 'p1' }).error || ''));
+check('не http-адрес — ошибка', /http/.test(projectUrl({ appUrl: 'localhost:3000', workspaceSlug: 'ws', projectId: 'p1' }).error || ''));
+check('флаг вместо slug — ошибка', /slug/.test(projectUrl({ appUrl: 'http://h:1', workspaceSlug: '--x', projectId: 'p1' }).error || ''));
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\nmultica-target: ${pass} OK, ${fail} FAIL`);

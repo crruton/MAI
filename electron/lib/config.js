@@ -68,6 +68,8 @@ const DEFAULTS = {
     url: 'http://localhost:8080',
     appUrl: 'http://localhost:3000',
     workspaceId: '',
+    // Slug workspace для ссылок в Web UI (ADR 0143): /<slug>/projects/<id>.
+    workspaceSlug: '',
     command: 'multica',
   },
   // Локальный MAS: распознавание речи для кнопки микрофона.

@@ -177,6 +177,7 @@ export const IPC_PERMISSIONS = {
   'multica:auth': DEVELOPER,
   'multica:issues': ANY,
   'multica:target': ANY,
+  'multica:projectLink': ANY, // ADR 0143: только сборка ссылки, без записи
   'multica:workspaces': ANY,
   'multica:projects': ANY,
   'multica:setTarget': LEAD,

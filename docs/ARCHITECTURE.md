@@ -377,12 +377,12 @@ IPC `multica:roster({ projectDir, dryRun })` (ADMIN) → `multica.roster` в pre
 ADR 0112. `multica-target.js` (без Electron) — `resolveTarget` (личный файл →
 `settings.json` проекта → настройки MAI, файлы проекта только при доверии),
 `targetArgs`, `issueListArgs`, `issueCreateArgs`, `issueUpdateArgs`,
-`saveProjectTarget`, `normalizeWorkspaces`, `normalizeProjects`; `multica.js` —
-`listWorkspaces`, `listProjects`, цель в `listIssues`, `syncOpenSpec`,
+`saveProjectTarget`, `normalizeWorkspaces`, `normalizeProjects`, `projectUrl`; `multica.js` —
+`listWorkspaces`, `listProjects`, `projectLink`, цель в `listIssues`, `syncOpenSpec`,
 `pullStatuses`, `authStatus`. IPC `multica:target`, `multica:workspaces`,
-`multica:projects` (ANY), `multica:setTarget` (ADMIN, доверенная папка). В app.js —
+`multica:projects`, `multica:projectLink` (ANY), `multica:setTarget` (ADMIN, доверенная папка). В app.js —
 блок «Этот проект» в панели Multica (`.multica-ws`, `.multica-project`,
-`.multica-save-target`).
+`.multica-save-target`) и кнопка «Открыть проект» (`.multica-open-project`, ADR 0143).
 
 ### Навыки каталога → Multica
 

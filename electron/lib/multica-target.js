@@ -124,6 +124,29 @@ export function normalizeProjects(data) {
 }
 
 /**
+ * Ссылка на проект в Web UI Multica (ADR 0143): `<appUrl>/<slug>/projects/<id>`.
+ *
+ * Почему slug, а не UUID: маршрут фронтенда — `[workspaceSlug]`, и UUID в этом
+ * сегменте даёт страницу «Рабочее пространство недоступно» (проверено на
+ * Multica 0.14.0). Поэтому без slug ссылка не собирается — лучше понятная
+ * ошибка, чем битая страница.
+ *
+ * @returns {{ ok: boolean, url?: string, error?: string }}
+ */
+export function projectUrl({ appUrl = '', workspaceSlug = '', projectId = '' } = {}) {
+  const base = String(appUrl ?? '').trim().replace(/\/+$/, '');
+  if (!base) return { ok: false, error: 'не задан адрес Web UI (appUrl)' };
+  if (!/^https?:\/\/[^\s]+$/i.test(base)) return { ok: false, error: `адрес Web UI должен начинаться с http:// или https://, получено «${base.slice(0, 60)}»` };
+  const slug = String(workspaceSlug ?? '').trim().replace(/^\/+|\/+$/g, '');
+  if (!slug) return { ok: false, error: 'не задан slug workspace: укажите его в настройках Multica (поле «Slug workspace»)' };
+  if (!ID_RE.test(slug)) return { ok: false, error: `slug workspace: ожидается латиница, цифры, - и _, получено «${slug.slice(0, 40)}»` };
+  const project = String(projectId ?? '').trim();
+  if (!project) return { ok: false, error: 'не выбран проект Multica для этой папки' };
+  if (!ID_RE.test(project)) return { ok: false, error: `projectId: ожидается id или slug, получено «${project.slice(0, 40)}»` };
+  return { ok: true, url: `${base}/${slug}/projects/${project}` };
+}
+
+/**
  * Записывает workspace и проект в настройки проекта. `scope: 'project'` — общий
  * `settings.json` (в git, для команды), `scope: 'local'` — личный `settings.local.json`.
  * Остальные ключи файла не трогаются. Пустое значение убирает ключ.

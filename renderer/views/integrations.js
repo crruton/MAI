@@ -846,6 +846,7 @@ export async function openMultica() {
   const serverUrl = el('input', { value: config.url || 'http://localhost:8080' });
   const appUrl = el('input', { value: config.appUrl || 'http://localhost:3000' });
   const workspaceId = el('input', { value: config.workspaceId || '', placeholder: 'workspace id или slug (необязательно)' });
+  const workspaceSlug = el('input', { value: config.workspaceSlug || '', placeholder: 'mai-code (slug из адреса Web UI)' });
   const command = el('input', { value: config.command || 'multica' });
   const badge = el('span', { class: `badge ${status.available ? 'ok' : 'err'}`, text: status.available ? `CLI ${status.version || 'найден'}` : 'CLI не найден' });
   const list = multicaIssueList(issues);
@@ -861,9 +862,15 @@ export async function openMultica() {
   };
   const saveConfig = async () => {
     state.settings = await api.settings.save({
-      multica: { url: serverUrl.value.trim(), appUrl: appUrl.value.trim(), workspaceId: workspaceId.value.trim(), command: command.value.trim() || 'multica' },
+      multica: { url: serverUrl.value.trim(), appUrl: appUrl.value.trim(), workspaceId: workspaceId.value.trim(), workspaceSlug: workspaceSlug.value.trim(), command: command.value.trim() || 'multica' },
     });
     toast('Настройки Multica сохранены', 'ok');
+  };
+  // Ссылка на проект в Web UI (ADR 0143): slug workspace + проект этой папки.
+  const openProject = async () => {
+    const res = await api.multica.projectLink(state.projectDir);
+    if (!res?.ok) return toast(`Multica: ${res?.error || 'ссылка не собрана'}`, 'err');
+    await api.openExternal(res.url);
   };
   const syncDocs = multicaAction(async () => {
     const res = await api.multica.syncDocs(state.projectDir);
@@ -876,6 +883,7 @@ export async function openMultica() {
     body: [
       el('div', { class: 'row' }, [field('CLI', command), field('API', serverUrl)]),
       el('div', { class: 'row' }, [field('Web UI', appUrl), field('Workspace по умолчанию', workspaceId)]),
+      el('div', { class: 'row' }, [field('Slug workspace', workspaceSlug)]),
       ...targetBlock,
       el('p', { class: 'hint-text' }, [badge, ' Синхронизация идёт через официальный CLI: multica issue create/update/list.']),
       status.available ? null : el('p', { class: 'hint-text', text: status.hint || status.error || 'CLI не найден в PATH.' }),
@@ -887,6 +895,7 @@ export async function openMultica() {
       status.available ? null : modalButton('btn', 'Установить CLI', install),
       modalButton('btn', 'Проверить вход', multicaCheckAuth),
       modalButton('btn', 'Открыть Web UI', () => api.openExternal(appUrl.value || 'http://localhost:3000')),
+      modalButton('btn multica-open-project', 'Открыть проект', openProject, 'Открыть страницу проекта этой папки в Web UI: <Web UI>/<slug workspace>/projects/<id проекта>'),
       modalButton('btn', 'Сохранить', saveConfig),
       modalButton('btn primary', 'Синхронизировать OpenSpec', syncDocs),
       modalButton('btn multica-skills', 'Навыки → Multica', multicaPushSkills, 'Отдать навыки каталога команды в workspace этого проекта. Навыки, созданные вручную, не меняются'),

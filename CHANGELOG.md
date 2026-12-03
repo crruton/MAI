@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Панель «Multica» → «Открыть проект»: открывает страницу проекта этой папки в Web UI по адресу `<Web UI>/<slug workspace>/projects/<id проекта>`. Новое поле «Slug workspace» в настройках Multica. Без slug — понятная ошибка, а не битая страница: маршрут Multica разбирает первый сегмент как slug, UUID там даёт «Рабочее пространство недоступно» (проверено на Multica 0.14.0). IPC `multica:projectLink` (ANY, только чтение), функция `projectUrl` в `electron/lib/multica-target.js`. ADR 0143.
+
 ## [0.3.1] — 2026-12-03
 
 ### Fixed

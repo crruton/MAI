@@ -125,3 +125,11 @@
 - Если git diff показывает весь файл изменённым, проверь CRLF/LF через node-скрипт, а не правь вручную.
 
 - 2026-11-30: слияние в `main` — только PR `dev` → `main` (`gh pr create --base main --head dev`, затем `gh pr merge --merge`). Перед merge проверяй `mergeStateStatus` = `CLEAN`, а не `mergeable`: `MERGEABLE` при `BLOCKED` значит, что проверки PR ещё идут. После merge проверь, что коммит `dev` стал предком `origin/main` (`git merge-base --is-ancestor`).
+- Перед git pull сохраняй локальные правки .mai-code/memory.md через git stash push/pop, чтобы избежать конфликта.
+- При проверке .env выводи только имена переменных, не значения — не свети секреты в логах.
+
+- 2026-12-03: **`docker compose pull` для self-host Multica всегда падает на `multica-caddy:local`** — «pull access denied for multica-caddy, repository does not exist». Это не сбой сети: образ собирается локально из `Dockerfile.caddy` (xcaddy + `caddy-dns/dynv6`). Правильный порядок обновления: `docker compose -f docker-compose.selfhost.yml -f docker-compose.limits.yml pull` (образы backend/web/postgres обновятся, ошибка caddy ожидаема) → `... build caddy` → `... up -d`. Проверено: backend `/health` = 200, frontend `/` = 200, миграции БД прошли, `multica issue list` отдаёт задачи.
+- 2026-12-03: **Caddy в self-host Multica не получает сертификат, пока пуст `DYNV6_API_TOKEN`.** Симптом в логах: `adding temporary record for zone "dynv6.net.": Unexpected status code: 401 Unauthorized` на `https://dynv6.com/api/v2/zones/by-name/dynv6.net`, повтор каждые 60 с → 300 с. Второй независимый признак: `nslookup <домен>.dynv6.net` (8.8.8.8 и 1.1.1.1) — Non-existent domain, то есть A-записи нет вовсе. Нужны оба: HTTP-токен из https://dynv6.com/keys#token (не TSIG) в `.env` и A-запись зоны на публичный IPv4 хоста. До этого локальный доступ работает через `127.0.0.1:18081` (API) и `127.0.0.1:13000` (Web UI), а `http://127.0.0.1/` с Host домена отдаёт 308 на HTTPS.
+- Не заводи новый хост и новый workspace под каждый проект: в Multica один хост, slug workspace в пути, проекты внутри по `/<slug>/projects/<uuid>`.
+- Добавляя IPC-канал, регистрируй его мок в scripts/test-ui.mjs и включай в shared — иначе UI-тесты не увидят канал.
+- UI-тест запускай в фоне через npx electron scripts/test-ui.mjs и дожидайся завершения — он долгий.
