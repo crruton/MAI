@@ -54,14 +54,14 @@ Grafana `mai-code-overview`. Отправка выключена по умолч
 
 | Метрика | Есть | Где |
 |---|---|---|
-| TTFT (время до первого токена) | да, с 03.12.2026 | спан `agent.step`: `gen_ai.server.time_to_first_token`; `mai_model_ttft_seconds` / `mai_model_ttft_steps` — среднее по модели |
-| Длительность шага модели | да, с 03.12.2026 | `agent.step.duration_ms`; `mai_model_step_seconds` / `mai_model_steps` |
+| TTFT (время до первого токена) | да, с 03.12.2026 | спан `agent.step`: `gen_ai.server.time_to_first_token`; гистограмма `mai_model_ttft_seconds` — p95 и среднее по модели на дашборде |
+| Длительность шага модели | да, с 03.12.2026 | `agent.step.duration_ms`; гистограмма `mai_model_step_seconds` |
 | Токены и стоимость | да | `mai_tokens_total{model,kind}`, `mai_cost_usd_total{model}` |
 | Ошибки модели, повторы, запасная модель | да | `mai_model_errors_total`, атрибуты `agent.retries`, `agent.fallback` |
 | Прогоны агента | да | `mai_agent_runs_total{outcome}`: ok, error, stopped |
 | Инструменты и разрешения | да | `mai_tool_calls_total`, `mai_permission_decisions_total` |
 | MAI Ship: lead time, доля без человека, revert, эскалации, стоимость на MR | да | `mai_ship_*` |
-| p95/p99 TTFT | нет | метрики — монотонные суммы; для перцентилей нужны гистограммы OTLP |
+| p95/p99 TTFT и шага | да, с 03.12.2026 | `histogram_quantile(0.95, …_bucket)`; корзины TTFT 0,25–60 с, шага 1–300 с |
 | RPS, доступность сервиса | нет | у приложения нет серверной части; для MAV — только разовый замер выше |
 
 ## SLA и SLO
@@ -71,7 +71,7 @@ Grafana `mai-code-overview`. Отправка выключена по умолч
 
 | Кандидат в SLO | Как считать | Что нужно решить |
 |---|---|---|
-| Средний TTFT по модели | `mai_model_ttft_seconds` / `mai_model_ttft_steps` за 1 ч | порог по моделям; для p95 — гистограмма |
+| TTFT p95 по модели | `histogram_quantile(0.95, sum by (le, model) (rate(mai_model_ttft_seconds_bucket[1h])))` | порог по моделям и окно |
 | Доля прогонов без ошибки | `mai_agent_runs_total{outcome="ok"}` / все, кроме `stopped` | порог и окно |
 | Окно не замирает | `npm run bench:main-io` в CI: ни одного действия > 50 мс | включать ли в CI (замер на раннере шумнее) |
 | MAI Ship: время от события до действия | `mai_ship_lead_time_seconds_total` | цель E3.H5 — меньше 1 мин после перехода на вебхуки |

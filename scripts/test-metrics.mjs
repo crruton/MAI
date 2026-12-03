@@ -39,8 +39,11 @@ check('ошибка модели считается, остановка — не
 check('инструменты: ok и ошибки (по флагу и по error)', get('mai_tool_calls', { ok: 'true' }) === 2 && get('mai_tool_calls', { tool: 'run_shell', ok: 'false' }) === 1 && get('mai_tool_calls', { tool: 'write_file', ok: 'false' }) === 1);
 check('решения: allow, ask+отклонено, deny; без решения — нет записи', get('mai_permission_decisions', { decision: 'allow', approved: 'true' }) === 1 && get('mai_permission_decisions', { decision: 'ask', approved: 'false', cls: 'exec' }) === 1 && get('mai_permission_decisions', { decision: 'deny' }) === 1 && get('mai_permission_decisions', {}) === 3);
 check('прогоны: ok, stopped, error', get('mai_agent_runs', { outcome: 'ok' }) === 1 && get('mai_agent_runs', { outcome: 'stopped' }) === 1 && get('mai_agent_runs', { outcome: 'error' }) === 1);
-check('TTFT: сумма и число шагов с TTFT; шаг без чанка — не в TTFT', Math.abs(get('mai_model_ttft_seconds', { model: 'openai/gpt-5' }) - 0.8) < 1e-12 && get('mai_model_ttft_steps', { model: 'openai/gpt-5' }) === 1, get('mai_model_ttft_steps', { model: 'openai/gpt-5' }));
-check('шаги и их длительность: ошибки и остановки не считаются', get('mai_model_steps', { model: 'openai/gpt-5' }) === 2 && get('mai_model_step_seconds', { model: 'openai/gpt-5' }) === 6, get('mai_model_steps', { model: 'openai/gpt-5' }));
+const hist = (name) => m.series().find((s) => s.name === name && s.labels.model === 'openai/gpt-5');
+const ttft = hist('mai_model_ttft_seconds');
+check('TTFT — гистограмма: одно наблюдение 0,8 с в корзине ≤ 1 с; шаг без чанка не входит', ttft?.count === 1 && Math.abs(ttft.value - 0.8) < 1e-12 && ttft.buckets[2] === 1 && ttft.buckets.reduce((a, b) => a + b, 0) === 1, JSON.stringify(ttft));
+const step = hist('mai_model_step_seconds');
+check('длительность шагов — гистограмма: 4 с и 2 с; ошибки и остановки не считаются', step?.count === 2 && step.value === 6 && step.buckets[1] === 1 && step.buckets[2] === 1, JSON.stringify(step));
 check('чужие спаны не считаются', !m.series().some((s) => /runtime/.test(s.name)));
 
 console.log('[3] OTLP');
@@ -48,7 +51,11 @@ t += 15_000;
 const res = { attributes: [{ key: 'service.name', value: { stringValue: 'mai-code' } }] };
 const otlp = m.toOtlp(res);
 const ms = otlp.resourceMetrics[0].scopeMetrics[0].metrics;
-check('все десять метрик, монотонные кумулятивные', ms.length === 10 && ms.every((x) => x.sum.isMonotonic && x.sum.aggregationTemporality === 2) && ms.every((x) => METRIC_NAMES.includes(x.name)), ms.map((x) => x.name).join());
+const sums = ms.filter((x) => x.sum);
+const hists = ms.filter((x) => x.histogram);
+check('шесть сумм — монотонные кумулятивные', sums.length === 6 && sums.every((x) => x.sum.isMonotonic && x.sum.aggregationTemporality === 2) && ms.every((x) => METRIC_NAMES.includes(x.name)), ms.map((x) => x.name).join());
+const hp = hists.find((x) => x.name === 'mai_model_ttft_seconds')?.histogram.dataPoints[0];
+check('две гистограммы: кумулятивные, корзин на одну больше границ, count строкой', hists.length === 2 && hists.every((x) => x.histogram.aggregationTemporality === 2) && hp.bucketCounts.length === hp.explicitBounds.length + 1 && hp.count === '1' && typeof hp.sum === 'number', JSON.stringify(hp));
 const cost = ms.find((x) => x.name === 'mai_cost_usd').sum.dataPoints[0];
 const tokens = ms.find((x) => x.name === 'mai_tokens').sum.dataPoints[0];
 check('стоимость — asDouble, счётчики — asInt строкой', typeof cost.asDouble === 'number' && typeof tokens.asInt === 'string');
@@ -59,7 +66,7 @@ check('пустые метрики — null даже с force', createMetrics().
 console.log('[4] дашборд Grafana');
 const dash = JSON.parse(fs.readFileSync(path.join(root, 'infra/observability/grafana/dashboards/mai-code-overview.json'), 'utf8'));
 const exprs = dash.panels.flatMap((p) => (p.targets || []).map((x) => x.expr));
-const used = new Set(exprs.flatMap((e) => [...e.matchAll(/\b(mai_[a-z_]+?)_total\b/g)].map((x) => x[1])));
+const used = new Set(exprs.flatMap((e) => [...e.matchAll(/\b(mai_[a-z_]+?)_(?:total|bucket|sum|count)\b/g)].map((x) => x[1])));
 check('дашборд ссылается только на метрики из metrics.js', [...used].every((n) => METRIC_NAMES.includes(n)), [...used].join());
 check('каждая метрика агента — хотя бы на одной панели', METRIC_NAMES.every((n) => used.has(n)), METRIC_NAMES.filter((n) => !used.has(n)).join());
 const titles = dash.panels.map((p) => p.title);
