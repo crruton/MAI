@@ -133,3 +133,4 @@
 - Не заводи новый хост и новый workspace под каждый проект: в Multica один хост, slug workspace в пути, проекты внутри по `/<slug>/projects/<uuid>`.
 - Добавляя IPC-канал, регистрируй его мок в scripts/test-ui.mjs и включай в shared — иначе UI-тесты не увидят канал.
 - UI-тест запускай в фоне через npx electron scripts/test-ui.mjs и дожидайся завершения — он долгий.
+- Обновляй снимок scripts/fixtures/app-ipc-shape.json при изменении формы settings:get, иначе CI упадёт.
