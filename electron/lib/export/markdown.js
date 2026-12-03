@@ -55,6 +55,79 @@ function isTableDivider(line) {
   return /^\s*\|?[\s:-]*-[\s|:-]*\|?\s*$/.test(line) && line.includes('-');
 }
 
+const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const startsTable = (lines, index) => lines[index].includes('|') && index + 1 < lines.length && isTableDivider(lines[index + 1]);
+
+/**
+ * Читатели блоков: (lines, index) → [блок, следующий index] или null, если строка
+ * не начинает такой блок. Порядок важен: первый подошедший забирает строки.
+ */
+const BLOCK_READERS = [
+  // Блок кода: ``` или ~~~; после языка может идти что угодно (```js title=a) — это не текст.
+  function code(lines, index) {
+    const fence = lines[index].match(/^\s*(```|~~~)\s*([\w+-]*)/);
+    if (!fence) return null;
+    const marker = fence[1];
+    const body = [];
+    let i = index + 1;
+    while (i < lines.length && !lines[i].trim().startsWith(marker)) body.push(lines[i++]);
+    return [{ type: 'code', lang: fence[2] || '', text: body.join('\n') }, i + 1]; // +1 — закрывающая черта
+  },
+  // Заголовок: # … ######
+  function heading(lines, index) {
+    const m = lines[index].match(/^\s*(#{1,6})\s+(.*)$/);
+    return m ? [{ type: 'heading', level: m[1].length, text: stripInline(m[2]) }, index + 1] : null;
+  },
+  // Горизонтальная линия.
+  function rule(lines, index) {
+    return /^\s*([-*_])\s*(\1\s*){2,}$/.test(lines[index]) ? [{ type: 'rule' }, index + 1] : null;
+  },
+  // Таблица: строка с чертами, затем разделитель.
+  function table(lines, index) {
+    if (!startsTable(lines, index)) return null;
+    const header = splitRow(lines[index]).map(stripInline);
+    const rows = [];
+    let i = index + 2;
+    while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(splitRow(lines[i++]).map(stripInline));
+    return [{ type: 'table', header, rows }, i];
+  },
+  // Цитата: > текст
+  function quote(lines, index) {
+    if (!/^\s*>/.test(lines[index])) return null;
+    const body = [];
+    let i = index;
+    while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''));
+    return [{ type: 'quote', text: stripInline(body.join(' ')) }, i];
+  },
+  // Список: -, *, + или 1.
+  function list(lines, index) {
+    const first = lines[index].match(LIST_ITEM);
+    if (!first) return null;
+    const items = [];
+    let i = index;
+    for (let item; i < lines.length && (item = lines[i].match(LIST_ITEM)); i += 1) {
+      // Уровень вложенности: два пробела или табуляция на шаг.
+      const indent = item[1].replace(/\t/g, '  ').length;
+      items.push({ text: stripInline(item[3]), level: Math.min(3, Math.floor(indent / 2)) });
+    }
+    return [{ type: 'list', ordered: /\d/.test(first[2]), items }, i];
+  },
+];
+
+/** Начинает ли строка не-абзацный блок — тогда абзац на ней заканчивается. */
+function breaksParagraph(lines, index) {
+  const line = lines[index];
+  return /^\s*(#{1,6})\s+/.test(line) || /^\s*(```|~~~)/.test(line) || /^\s*>/.test(line) || LIST_ITEM.test(line) || startsTable(lines, index);
+}
+
+/** Абзац: подряд идущие строки до пустой или до начала другого блока. */
+function readParagraph(lines, index) {
+  const paragraph = [];
+  let i = index;
+  while (i < lines.length && lines[i].trim() && !breaksParagraph(lines, i)) paragraph.push(lines[i++].trim());
+  return [paragraph.length ? { type: 'paragraph', text: stripInline(paragraph.join(' ')) } : null, i];
+}
+
 /**
  * Разбирает Markdown в массив блоков.
  * @param {string} markdown
@@ -64,106 +137,18 @@ function parseMarkdown(markdown) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   const blocks = [];
   let index = 0;
-
   while (index < lines.length) {
-    const line = lines[index];
-
     // Пустая строка — граница блоков.
-    if (!line.trim()) {
+    if (!lines[index].trim()) {
       index += 1;
       continue;
     }
-
-    // Блок кода: ``` или ~~~
-    const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)\s*$/);
-    if (fence) {
-      const marker = fence[1];
-      const lang = fence[2] || '';
-      const body = [];
-      index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith(marker)) {
-        body.push(lines[index]);
-        index += 1;
-      }
-      index += 1; // закрывающая черта
-      blocks.push({ type: 'code', lang, text: body.join('\n') });
-      continue;
-    }
-
-    // Заголовок: # … ######
-    const heading = line.match(/^\s*(#{1,6})\s+(.*)$/);
-    if (heading) {
-      blocks.push({ type: 'heading', level: heading[1].length, text: stripInline(heading[2]) });
-      index += 1;
-      continue;
-    }
-
-    // Горизонтальная линия.
-    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) {
-      blocks.push({ type: 'rule' });
-      index += 1;
-      continue;
-    }
-
-    // Таблица: строка с чертами, затем разделитель.
-    if (line.includes('|') && index + 1 < lines.length && isTableDivider(lines[index + 1])) {
-      const header = splitRow(line).map(stripInline);
-      const rows = [];
-      index += 2;
-      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
-        rows.push(splitRow(lines[index]).map(stripInline));
-        index += 1;
-      }
-      blocks.push({ type: 'table', header, rows });
-      continue;
-    }
-
-    // Цитата: > текст
-    if (/^\s*>/.test(line)) {
-      const body = [];
-      while (index < lines.length && /^\s*>/.test(lines[index])) {
-        body.push(lines[index].replace(/^\s*>\s?/, ''));
-        index += 1;
-      }
-      blocks.push({ type: 'quote', text: stripInline(body.join(' ')) });
-      continue;
-    }
-
-    // Список: -, *, + или 1.
-    const listMatch = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
-    if (listMatch) {
-      const ordered = /\d/.test(listMatch[2]);
-      const items = [];
-      while (index < lines.length) {
-        const item = lines[index].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
-        if (!item) break;
-        // Уровень вложенности: два пробела или табуляция на шаг.
-        const indent = item[1].replace(/\t/g, '  ').length;
-        items.push({ text: stripInline(item[3]), level: Math.min(3, Math.floor(indent / 2)) });
-        index += 1;
-      }
-      blocks.push({ type: 'list', ordered, items });
-      continue;
-    }
-
-    // Абзац: подряд идущие строки до пустой или до начала другого блока.
-    const paragraph = [];
-    while (index < lines.length) {
-      const current = lines[index];
-      if (!current.trim()) break;
-      if (/^\s*(#{1,6})\s+/.test(current)) break;
-      if (/^\s*(```|~~~)/.test(current)) break;
-      if (/^\s*>/.test(current)) break;
-      if (/^(\s*)([-*+]|\d+[.)])\s+/.test(current)) break;
-      if (current.includes('|') && index + 1 < lines.length && isTableDivider(lines[index + 1])) break;
-      paragraph.push(current.trim());
-      index += 1;
-    }
-    if (paragraph.length) {
-      blocks.push({ type: 'paragraph', text: stripInline(paragraph.join(' ')) });
-    }
+    let read = null;
+    for (const reader of BLOCK_READERS) if ((read = reader(lines, index))) break;
+    const [block, next] = read || readParagraph(lines, index);
+    if (block) blocks.push(block);
+    index = Math.max(next, index + 1); // каждый шаг продвигается хотя бы на строку
   }
-
   return blocks;
 }
 

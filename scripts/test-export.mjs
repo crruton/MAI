@@ -134,6 +134,10 @@ console.log('\n[2] Разбор Markdown');
   check('язык кода определён', code.lang === 'js', code.lang);
   check('тело кода сохранено', code.text.includes('console.log'), code.text);
 
+  // Раньше строка ```js title=a вешала разбор навсегда: не блок кода, но и абзац на ней обрывался.
+  const info = parseMarkdown(['текст', '```js title=a', 'let x = 1;', '```', 'дальше'].join('\n'));
+  check('блок кода с атрибутами после языка', JSON.stringify(info.map((b) => b.type)) === '["paragraph","code","paragraph"]' && info[1].lang === 'js' && info[1].text === 'let x = 1;', JSON.stringify(info));
+
   const lists = blocks.filter((b) => b.type === 'list');
   check('два списка', lists.length === 2, String(lists.length));
   check('первый список маркированный', lists[0].ordered === false);
