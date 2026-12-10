@@ -28,10 +28,11 @@ check('Codex «Вручную» → read-only', permissionPlan(preset('codex'), 
 check('Codex «Правки» → workspace-write', permissionPlan(preset('codex'), 'acceptEdits').args.includes('workspace-write'));
 check('Gemini «План» на хосте — отказ', permissionPlan(preset('gemini'), 'plan').ok === false);
 check('Gemini «Правки» → auto_edit', permissionPlan(preset('gemini'), 'acceptEdits').args.includes('auto_edit'));
-check('OpenCode «Вручную» на хосте — отказ', permissionPlan(preset('opencode'), 'manual').ok === false);
-check('OpenCode «Правки» на хосте — отказ', permissionPlan(preset('opencode'), 'acceptEdits').ok === false);
-check('OpenCode «Без вопросов» — запуск', permissionPlan(preset('opencode'), 'bypass').ok === true);
-check('в отказе есть подсказка про docker', /docker/.test(permissionPlan(preset('opencode'), 'plan').error || ''));
+check('OpenCode «План» → агент plan', permissionPlan(preset('opencode'), 'plan').args.join(' ') === '--agent plan');
+check('OpenCode «Вручную» → агент plan', permissionPlan(preset('opencode'), 'manual').args.join(' ') === '--agent plan');
+check('OpenCode «Правки» — запуск без флагов', permissionPlan(preset('opencode'), 'acceptEdits').ok === true && permissionPlan(preset('opencode'), 'acceptEdits').args.length === 0);
+check('OpenCode «Без вопросов» → --auto', permissionPlan(preset('opencode'), 'bypass').args.join(' ') === '--auto');
+check('рантайм без флагов: отказ со подсказкой про docker', /docker/.test(permissionPlan(preset('herdr'), 'plan').error || ''));
 const docker = preset('opencode', { mode: 'docker', image: 'img' });
 check('docker «План» — только чтение', permissionPlan(docker, 'plan').readOnly === true);
 check('docker «Вручную» — только чтение', permissionPlan(docker, 'manual').readOnly === true);
@@ -44,6 +45,8 @@ const codexPlan = buildCommand(preset('codex'), vars, { modeArgs: ['--sandbox', 
 check('флаги Codex после подкоманды exec', codexPlan.args.join(' ') === 'exec --sandbox read-only сделай', codexPlan.args.join(' '));
 const claudePlan = buildCommand(preset('claude'), vars, { modeArgs: ['--permission-mode', 'plan'] });
 check('флаги Claude в начале', claudePlan.args.join(' ') === '--permission-mode plan -p сделай', claudePlan.args.join(' '));
+const ocPlan = buildCommand(preset('opencode'), vars, { modeArgs: ['--agent', 'plan'] });
+check('флаги OpenCode после подкоманды run', ocPlan.args.join(' ') === 'run --agent plan --format json сделай', ocPlan.args.join(' '));
 check('Codex через stdin: вместо запроса «-»', buildCommand(preset('codex'), vars, { stdin: true }).args.join(' ') === 'exec -');
 check('Claude через stdin: запроса в аргументах нет', !buildCommand(preset('claude'), vars, { stdin: true }).args.includes('сделай'));
 check('Claude и Codex умеют stdin', supportsStdin(preset('claude')) && supportsStdin(preset('codex')));

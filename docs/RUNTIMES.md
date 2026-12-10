@@ -48,7 +48,8 @@ Gemini, `dsh`, Hermes, JEV, своя команда) — это **рантайм
 | Claude Code | `--permission-mode plan` | `--permission-mode default` | `--permission-mode acceptEdits` | `--permission-mode bypassPermissions` |
 | Codex CLI | `--sandbox read-only` | `--sandbox read-only` | `--sandbox workspace-write` | `--sandbox danger-full-access` |
 | Gemini CLI | только docker | только docker | `--approval-mode auto_edit` | `--approval-mode yolo` |
-| OpenCode, herdr, dsh, Hermes, JEV, своя команда | только docker | только docker | только docker | настройки самого CLI |
+| OpenCode | `--agent plan` | `--agent plan` | без флагов | `--auto` |
+| herdr, dsh, Hermes, JEV, своя команда | только docker | только docker | только docker | настройки самого CLI |
 | любой в docker-режиме | проект `:ro` | проект `:ro` | проект rw | проект rw |
 
 Если рантайм не может соблюсти режим, запуск отклоняется с объяснением. Флаги
@@ -56,6 +57,17 @@ Gemini, `dsh`, Hermes, JEV, своя команда) — это **рантайм
 место вставки — `permissionArgsAt`. Флаги пресета применяются, только пока
 команда совпадает с командой пресета. Флаги проверены по документации CLI, но
 не на каждой версии: если CLI их не принимает, поправьте `permissionArgs`.
+
+У OpenCode режим задаёт встроенный агент, а не флаг подтверждений: `opencode
+run --agent plan` — только чтение (правки отклоняются самим CLI), `--auto` —
+авто-подтверждение всего, что не запрещено настройками. Проверено на
+`opencode 2.2.6`: в режиме «Вручную» файл не создаётся, в «Принимать правки»
+создаётся, `--auto` не меняет результат.
+
+Codex CLI отказывается работать в папке, которая не является git-репозиторием
+(«Not inside a trusted directory»). Если проект не под git, добавьте в `args`
+рантайма флаг `--skip-git-repo-check` — ограничения записи при этом остаются
+прежними (`--sandbox`).
 
 ## Как передаётся запрос
 

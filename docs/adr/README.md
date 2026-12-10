@@ -159,3 +159,4 @@ ADR фиксируют решения, которые дорого менять:
 | [0141](0141-zamer-pokrytiya-i-metrika-zdorovya.md) | Замер покрытия (c8) и метрика здоровья кода | accepted | 2026-12-02 |
 | [0142](0142-reestr-ipc-po-domenam.md) | Обработчики IPC по доменам и общий контекст main-процесса | accepted | 2026-12-02 |
 | [0143](0143-ssylka-na-proekt-multica-v-web-ui.md) | Ссылка на проект Multica в Web UI — по slug workspace | accepted | 2026-12-03 |
+| [0144](0144-flagi-rezhima-opencode.md) | Флаги режима разрешений для OpenCode | accepted | 2026-12-10 |

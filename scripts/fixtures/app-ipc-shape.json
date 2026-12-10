@@ -239,6 +239,8 @@
       "mode": "string",
       "name": "string",
       "parser": "string",
+      "permissionArgs": "object",
+      "permissionArgsAt": "number",
       "promptVia": "string"
     }
   },
