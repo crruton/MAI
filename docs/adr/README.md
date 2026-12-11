@@ -160,3 +160,5 @@ ADR фиксируют решения, которые дорого менять:
 | [0142](0142-reestr-ipc-po-domenam.md) | Обработчики IPC по доменам и общий контекст main-процесса | accepted | 2026-12-02 |
 | [0143](0143-ssylka-na-proekt-multica-v-web-ui.md) | Ссылка на проект Multica в Web UI — по slug workspace | accepted | 2026-12-03 |
 | [0144](0144-flagi-rezhima-opencode.md) | Флаги режима разрешений для OpenCode | accepted | 2026-12-10 |
+| [0145](0145-svoj-spisok-modelej-vmesto-select.md) | Свой список моделей вместо нативного `<select>` | accepted | 2026-12-11 |
+| [0146](0146-provajdery-iz-env-pri-kazhdom-zapuske.md) | Провайдеры из `.env` добавляются при каждом старте | accepted | 2026-12-11 |

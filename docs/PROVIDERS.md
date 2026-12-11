@@ -51,19 +51,29 @@
       "baseURL": "https://agentrouter.org/v1",
       "apiKey": "sk-...",
       "models": [
-        { "id": "claude-opus-5-5", "name": "Claude Opus 5.5", "context": 200000 }
+        { "id": "gpt-6.2-astra", "name": "GPT 6.2 Astra", "context": null },
+        { "id": "gpt-6.2-sol", "name": "GPT 6.2 Sol", "context": null }
       ]
     }
   }
 }
 ```
 
-- При старте MAI и AgentRouter создаются из `.env` (`LLM_*` и `AGENTROUTER_*`), если
-  в настройках ещё нет реестра.
+- При старте MAI и AgentRouter создаются из `.env` (`LLM_*` и `AGENTROUTER_*`).
+  Сохранённый в `settings.json` провайдер главнее: его ключ и адрес `.env` не
+  перетирает. Но если провайдера в настройках нет, он добавляется из `.env` при
+  каждом старте — поэтому `AGENTROUTER_*` можно дописать в `.env` и после первого
+  запуска (ADR 0146).
 - В дропдауне модели сгруппированы по провайдерам: `MAI · DeepSeek V4.1 Flash`,
-  `AgentRouter · Claude Opus 5.5`. В историю и в API уходит ключ `провайдер/модель`.
+  `AgentRouter · GPT 6.2 Astra`. В историю и в API уходит ключ `провайдер/модель`.
 - Список моделей берётся из `GET {baseURL}/models` и кэшируется на 5 минут. Если шлюз
   не отдаёт список, используется статический список из настроек провайдера.
+- Живой каталог AgentRouter на 2026-12-10 — `gpt-6.2-astra` и `gpt-6.2-sol`;
+  более старые `gpt-5.6-sol`, `gpt-6.1-sol` шлюз убрал. Обе модели отвечают только
+  на `/v1/responses` (`chat/completions` → 400). Модели `gemini-4-carbon`,
+  `gemini-4-neon`, `gemini-4-neon1` из прайса AgentRouter ключу группы `default`
+  недоступны: `chat/completions` отвечает 503 «нет доступного канала», в `/models`
+  их нет — в запасной список они не входят.
 - Часть шлюзов смотрит на `User-Agent`: AgentRouter отвечает 401 всем, кроме клиента
   Claude Code. Заголовок задаёт `providerUserAgent()` (`lib/config.js`) — из настроек
   провайдера, иначе по его id, иначе по хосту `baseURL`. MAI на заголовок не реагирует.
