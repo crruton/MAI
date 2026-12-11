@@ -105,9 +105,12 @@ const DEFAULTS = {
 
 // Модели, которые показываем, если шлюз не отдал /models.
 const STATIC_MODELS = {
+  // Живой каталог AgentRouter на 2026-12-10: /v1/models отдаёт gpt-6.2-astra и
+  // gpt-6.2-sol (gpt-5.6-sol и gpt-6.1-sol из шлюза убраны). Список — только
+  // запасной: рабочий приходит из /models и кэшируется на 5 минут.
   agentrouter: [
-    { id: 'gpt-5.6-sol', name: 'GPT 5.6 Sol', context: null },
-    { id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol', context: null },
+    { id: 'gpt-6.2-astra', name: 'GPT 6.2 Astra', context: null },
+    { id: 'gpt-6.2-sol', name: 'GPT 6.2 Sol', context: null },
   ],
   mai: [
     { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', context: 1048576 },
@@ -193,39 +196,55 @@ function cleanProvider(id, provider) {
   };
 }
 
-function bootstrapProviders(saved, env) {
-  if (saved.providers && Object.keys(saved.providers).length) {
-    const providers = {};
-    for (const [id, provider] of Object.entries(saved.providers)) {
-      providers[id] = cleanProvider(id, provider);
-    }
-    return providers;
-  }
-
+/**
+ * Провайдеры из окружения: MAI (`LLM_*`) и AgentRouter (`AGENTROUTER_*`).
+ * Список моделей MAI и AgentRouter берём из STATIC_MODELS: одна модель из
+ * старого .env не отражает реальный каталог шлюза.
+ */
+function envProviders(saved, env) {
   // Миграция со старого формата: один шлюз в baseURL/apiKey/model.
   const baseURL = saved.baseURL || env.LLM_BASE_URL || 'https://api-ai.mai.ru/v1';
   const apiKey = saved.apiKey || env.LLM_API_KEY || readKeyFromDevFile();
-  // Список чат-моделей MAI берём из STATIC_MODELS: одна модель из старого .env
-  // не отражает реальный каталог шлюза.
 
   const providers = {
-    mai: cleanProvider('mai', {
+    mai: {
       name: 'MAI',
       baseURL,
       apiKey,
       models: STATIC_MODELS.mai,
-    }),
+    },
   };
 
   if (env.AGENTROUTER_BASE_URL) {
-    providers.agentrouter = cleanProvider('agentrouter', {
+    providers.agentrouter = {
       name: 'AgentRouter',
       baseURL: env.AGENTROUTER_BASE_URL,
       apiKey: env.AGENTROUTER_API_KEY || '',
       models: STATIC_MODELS.agentrouter,
-    });
+    };
   }
 
+  return providers;
+}
+
+/**
+ * Провайдеры: сохранённые в settings.json плюс недостающие из .env.
+ *
+ * Сохранённый провайдер главнее — ключ и адрес из .env его не перетирают:
+ * ключ в settings.json зашифрован (ADR 0031) и уже проверен пользователем.
+ * Но если провайдера в настройках нет, он добавляется из .env при каждом
+ * старте: иначе `AGENTROUTER_*` работал только при первом запуске, и второй
+ * шлюз после установки первого провайдера настроить через .env было нельзя.
+ */
+function bootstrapProviders(saved, env) {
+  const providers = {};
+  for (const [id, provider] of Object.entries(saved.providers || {})) {
+    providers[id] = cleanProvider(id, provider);
+  }
+  for (const [id, provider] of Object.entries(envProviders(saved, env))) {
+    if (providers[id]) continue;
+    providers[id] = cleanProvider(id, provider);
+  }
   return providers;
 }
 
@@ -479,4 +498,4 @@ export function publicSettings() {
   return safe;
 }
 
-export { dataDir, STATIC_MODELS, secretBox };
+export { dataDir, STATIC_MODELS, bootstrapProviders, secretBox };

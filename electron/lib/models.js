@@ -26,7 +26,8 @@ function prettyName(id) {
 
 function isChatModel(model) {
   if (model.mode) return model.mode === 'chat';
-  return /deepseek|qwen|gpt|claude|llama|mistral|gemma|glm|opus|sonnet/i.test(model.id || '');
+  // Gemini (AgentRouter) — тоже чат-модель: без него список терял gemini-4-*.
+  return /deepseek|qwen|gpt|claude|gemini|llama|mistral|gemma|glm|opus|sonnet/i.test(model.id || '');
 }
 
 function fromStatic(providerId, provider) {
