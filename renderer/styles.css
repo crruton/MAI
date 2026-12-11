@@ -167,17 +167,47 @@ button { cursor: pointer; }
 .top-left { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 0 1 auto; flex-wrap: wrap; }
 .avatar.mono { font-family: var(--mono); font-size: 14px; }
 .model-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-faint); }
-.model-select {
+/* Поле выбора и его список (ADR 0145). Вместо нативного <select>: в окне без
+   системной полосы на Windows его список открывается через раз. */
+.turn-field { position: relative; }
+.pick-field {
+  display: flex; align-items: center; gap: 8px; width: 100%;
   background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: 9px;
-  padding: 7px 30px 7px 10px; min-width: 220px; max-width: 320px;
-  appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 15px, calc(100% - 11px) 15px;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
+  padding: 7px 10px; min-width: 220px; max-width: 320px;
+  color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  -webkit-app-region: no-drag;
 }
-.model-select:focus { outline: none; border-color: var(--accent); }
+.pick-field:hover, .pick-field[aria-expanded='true'] { border-color: var(--accent); }
+.pick-field:focus-visible { outline: none; border-color: var(--accent); }
+.pick-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-caret { color: var(--text-dim); font-size: 10px; line-height: 1; }
 .runtime-select { min-width: 170px; max-width: 200px; }
+.pick-list {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
+  width: 100%; min-width: 300px; max-height: 320px; overflow-y: auto;
+  display: grid; gap: 1px; padding: 6px;
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  -webkit-app-region: no-drag;
+}
+.pick-list[hidden] { display: none !important; }
+.pick-search {
+  width: 100%; margin-bottom: 4px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text);
+  font: inherit; font-size: 13px;
+}
+.pick-search:focus { outline: none; border-color: var(--accent); }
+.pick-group { padding: 6px 8px 2px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); }
+.pick-option {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
+  background: none; border: 0; border-radius: 8px; padding: 6px 8px;
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.pick-option:hover, .pick-option:focus-visible { background: var(--hover); }
+.pick-option[aria-selected='true'] { background: var(--hover); }
+.pick-option small { margin-left: auto; color: var(--text-faint); font-size: 11px; }
+.pick-option:disabled { color: var(--text-faint); cursor: default; }
+.pick-empty { padding: 10px 8px; color: var(--text-faint); font-size: 13px; }
 .top-actions {
   display: flex; align-items: center; gap: 4px;
   flex: 1 1 auto; flex-wrap: wrap; min-width: 0;
@@ -941,7 +971,9 @@ button { cursor: pointer; }
 .runner-label { color: var(--text-faint); font-size: 12px; }
 .menu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; min-width: 240px; display: grid; gap: 2px; padding: 6px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); }
 .topbar-row-actions .menu-pop { left: auto; right: 0; }
-.runner-pop { min-width: 320px; padding: 12px; gap: 10px; }
+/* Панель «Кто выполняет» — целиком вне drag-региона полосы заголовка:
+   иначе клик по её фону тянет окно вместо нажатия (ADR 0145). */
+.runner-pop { min-width: 320px; padding: 12px; gap: 10px; -webkit-app-region: no-drag; }
 .menu-pop[hidden] { display: none !important; }
 .menu-item { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 7px 10px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--hover); }

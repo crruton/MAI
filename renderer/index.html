@@ -65,8 +65,18 @@
             <div class="menu-wrap runner-wrap">
               <button class="runner-chip" id="runner-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="runner-pop" title="Модель или внешний агент, который выполняет задачу"><span class="runner-label">Кто выполняет</span> <b class="runner-name">—</b> <span aria-hidden="true">▾</span></button>
               <div class="menu-pop runner-pop" id="runner-pop" role="dialog" aria-label="Кто выполняет" hidden>
-                <label class="turn-field"><span class="turn-label">Модель</span><select id="model-select" class="model-select"></select></label>
-                <label class="turn-field"><span class="turn-label">Рантайм</span><select id="runtime-select" class="model-select runtime-select"></select></label>
+                <!-- Поля выбора — свои списки (ADR 0145): нативный <select> в окне
+                     без системной полосы на Windows открывается через раз. -->
+                <div class="turn-field">
+                  <span class="turn-label" id="model-label">Модель</span>
+                  <button class="pick-field model-select" id="model-select" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="model-label" aria-controls="model-list"><span class="pick-value">—</span><span class="pick-caret" aria-hidden="true">▾</span></button>
+                  <div class="pick-list" id="model-list" role="listbox" aria-labelledby="model-label" hidden></div>
+                </div>
+                <div class="turn-field">
+                  <span class="turn-label" id="runtime-label">Рантайм</span>
+                  <button class="pick-field model-select runtime-select" id="runtime-select" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="runtime-label" aria-controls="runtime-list"><span class="pick-value">—</span><span class="pick-caret" aria-hidden="true">▾</span></button>
+                  <div class="pick-list" id="runtime-list" role="listbox" aria-labelledby="runtime-label" hidden></div>
+                </div>
                 <div class="menu-sep"></div>
                 <button class="menu-item" type="button" data-panel="providers">Провайдеры и ключи…</button>
                 <button class="menu-item" type="button" data-panel="local-models">Найти локальные модели</button>
