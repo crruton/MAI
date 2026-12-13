@@ -4,9 +4,10 @@
  * изменения поведения.
  */
 import { renderMarkdown } from '../markdown.js';
-import { $, api, contextLabel, el, enabledRuntimes, exportChat, fmtDate, forkChat, loadSession, modelLabel, newChat, openRewind, providerOf, refreshSessions, renameChat, renderAll, send, shortPath, startEdit, state, toast } from '../app.js';
+import { $, api, contextLabel, el, enabledRuntimes, exportChat, fmtDate, forkChat, loadSession, modelLabel, newChat, openRewind, providerOf, refreshSessions, renameChat, renderAll, selectModel, selectRuntime, send, shortPath, startEdit, state, toast } from '../app.js';
 import { RISK_LABEL, diffView } from './events.js';
 import { fmtBytes, shipStatusNode } from './commands.js';
+import { closePickers, createPicker } from './picker.js';
 
 /* ---------- вопросы агента и карточка плана (CC1.7, CC1.8) ---------- */
 
@@ -550,33 +551,45 @@ export function renderSessions() {
   }
 }
 
+/* ---------- выбор модели и рантайма (ADR 0145) ---------- */
+
+/** Пикеры создаются один раз: их списки перерисовываются данными. */
+let modelPicker = null;
+let runtimePicker = null;
+
+function ensurePickers() {
+  modelPicker ||= createPicker({
+    field: $('#model-select'),
+    list: $('#model-list'),
+    searchable: true,
+    searchPlaceholder: 'Поиск модели…',
+    onPick: (key) => selectModel(key),
+  });
+  runtimePicker ||= createPicker({
+    field: $('#runtime-select'),
+    list: $('#runtime-list'),
+    onPick: (id) => selectRuntime(id),
+  });
+}
+
 export function renderModels() {
-  const select = $('#model-select');
-  select.replaceChildren();
+  ensurePickers();
   if (!state.models.length) {
-    select.append(el('option', { value: state.model, text: state.model || 'Модели не загружены' }));
+    modelPicker.update([{ value: state.model, label: state.model || 'Модели не загружены', disabled: true }], state.model);
     return;
-  }
-
-  const groups = new Map();
-  for (const model of state.models) {
-    if (!groups.has(model.provider)) groups.set(model.provider, { name: model.providerName, items: [] });
-    groups.get(model.provider).items.push(model);
-  }
-
-  for (const [, group] of groups) {
-    const optgroup = el('optgroup', { label: group.name });
-    for (const model of group.items) {
-      const suffix = model.context ? ` · ${contextLabel(model.context)}` : '';
-      optgroup.append(el('option', { value: model.key, text: `${model.name}${suffix}` }));
-    }
-    select.append(optgroup);
   }
 
   if (!state.models.some((m) => m.key === state.model) && state.models[0]) {
     state.model = state.models[0].key;
   }
-  select.value = state.model;
+  modelPicker.update(
+    state.models.map((model) => ({
+      value: model.key,
+      label: `${model.name}${model.context ? ` · ${contextLabel(model.context)}` : ''}`,
+      group: model.providerName || model.provider,
+    })),
+    state.model,
+  );
   renderRunnerChip();
 }
 
@@ -615,6 +628,9 @@ export function renderRunnerChip() {
 
 /** Всплывающие меню шапки и «Кто выполняет»: одно открыто, клик вне или Esc — закрыть. */
 export function closeMenus(except = null) {
+  // Списки выбора живут внутри панелей: закрытая панель не должна оставлять
+  // открытым свой список при следующем открытии.
+  closePickers();
   // Окно чипа хода — тоже всплывающее: открыто одно окно за раз.
   for (const pop of document.querySelectorAll('.menu-pop, .turn-pop')) {
     if (pop === except) continue;
@@ -646,33 +662,22 @@ export function bindMenus() {
 }
 
 export function renderRuntimes() {
-  const select = $('#runtime-select');
-  select.replaceChildren();
-  select.append(el('option', { value: 'agent', text: 'Встроенный агент' }));
+  ensurePickers();
+  const items = [{ value: 'agent', label: 'Встроенный агент' }];
   const enabled = enabledRuntimes();
   if (enabled.length > 1) {
-    select.append(
-      el('option', {
-        value: '__all__',
-        text: `Все включённые (${enabled.length}, параллельно)`,
-      }),
-    );
+    items.push({ value: '__all__', label: `Все включённые (${enabled.length}, параллельно)` });
   }
   for (const [id, runtime] of Object.entries(state.runtimes)) {
     const disabled = runtime.enabled === false;
-    const option = el('option', {
-      value: id,
-      text: `${runtime.name || id}${disabled ? ' (выкл.)' : ''}`,
-    });
-    if (disabled) option.disabled = true;
-    select.append(option);
+    items.push({ value: id, label: `${runtime.name || id}${disabled ? ' (выкл.)' : ''}`, disabled });
   }
   if (state.runtime !== 'agent' && state.runtime !== '__all__' && !state.runtimes[state.runtime]) {
     state.runtime = 'agent';
     renderRunnerChip();
   }
   if (state.runtime === '__all__' && enabled.length < 2) state.runtime = 'agent';
-  select.value = state.runtime;
+  runtimePicker.update(items, state.runtime);
 }
 
 export function updateChrome() {

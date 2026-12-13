@@ -198,13 +198,13 @@ async function section6(shared) {
       const bar = document.querySelector('.topbar');
       const row = document.querySelector('.topbar-row-main');
       const btn = document.querySelector('.topbar button');
-      const sel = document.querySelector('.topbar select');
+      const sel = document.querySelector('.topbar .pick-list');
       const cs = getComputedStyle(bar);
       const rs = getComputedStyle(row);
       return {
         barRegion: cs.webkitAppRegion || cs.getPropertyValue('-webkit-app-region'),
-        btnRegion: getComputedStyle(btn).getPropertyValue('-webkit-app-region'),
-        selRegion: getComputedStyle(sel).getPropertyValue('-webkit-app-region'),
+        btnRegion: btn ? getComputedStyle(btn).getPropertyValue('-webkit-app-region') : null,
+        selRegion: sel ? getComputedStyle(sel).getPropertyValue('-webkit-app-region') : null,
         rowPaddingRight: parseFloat(rs.paddingRight) || 0,
         barHeight: Math.round(bar.getBoundingClientRect().height),
       };

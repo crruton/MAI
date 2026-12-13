@@ -420,6 +420,18 @@ export const RUNTIME_PRESETS = {
     command: 'opencode',
     args: ['run', '--format', 'json', '{prompt}'],
     promptVia: 'arg',
+    // `opencode run` подтверждений не спрашивает: режим задаётся агентом CLI.
+    // «План», «Вручную» и «Только разрешённое» — встроенный агент `plan`
+    // (правки и команды запрещены), «Принимать правки» — без флагов,
+    // «Без вопросов» — `--auto` (авто-подтверждение всего, что не запрещено).
+    permissionArgs: {
+      plan: ['--agent', 'plan'],
+      manual: ['--agent', 'plan'],
+      dontAsk: ['--agent', 'plan'],
+      acceptEdits: [],
+      bypass: ['--auto'],
+    },
+    permissionArgsAt: 1,
     parser: 'opencode-json',
     enabled: true,
     mode: 'host',

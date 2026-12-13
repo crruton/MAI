@@ -970,7 +970,7 @@ export async function loadSession(id) {
       };
     }
   }
-  $('#model-select').value = state.model;
+  renderModels();
   updateChrome();
   renderAll();
   renderSessions();
@@ -2199,21 +2199,28 @@ function bindHeader() {
   });
 }
 
-/** Кнопки отправки, голоса, остановки и выбор модели и рантайма. */
+/** Кнопки отправки, голоса, остановки; модель и рантайм выбираются списками (ADR 0145). */
 function bindRunControls() {
   // Без обёртки send получил бы событие клика как override и молча вышел бы: кнопка не отправляла.
   $('#send').addEventListener('click', () => send());
   $('#mic').addEventListener('click', toggleVoice);
   $('#stop').addEventListener('click', stopRun);
-  $('#model-select').addEventListener('change', async (event) => {
-    state.model = event.target.value;
-    state.settings = await api.settings.save({ activeModel: state.model });
-    updateChrome();
-  });
-  $('#runtime-select').addEventListener('change', (event) => {
-    state.runtime = event.target.value;
-    renderRunnerChip();
-  });
+}
+
+/**
+ * Модель выбрана в списке «Кто выполняет». Активная модель сохраняется сразу:
+ * следующий запуск начинается с неё.
+ */
+export async function selectModel(key) {
+  state.model = key;
+  state.settings = await api.settings.save({ activeModel: key });
+  updateChrome();
+}
+
+/** Рантайм выбран в списке «Кто выполняет» (N9): действует до перезапуска. */
+export function selectRuntime(id) {
+  state.runtime = id;
+  renderRunnerChip();
 }
 
 /** Панели по data-panel. */

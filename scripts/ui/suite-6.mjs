@@ -168,6 +168,19 @@ async function section62(shared) {
     console.log('\n[62] Шапка: «Кто выполняет» и меню (N9)');
     const head0 = await ui(`({ panels: [...document.querySelectorAll('.topbar [data-panel]')].filter((b) => b.offsetParent).map((b) => b.dataset.panel).join(','), runner: document.querySelector('#runner-chip .runner-name').textContent, selectsInPop: Boolean(document.querySelector('#runner-pop #model-select')) && Boolean(document.querySelector('#runner-pop #runtime-select')) })`);
     check('в шапке видны только «?» и «Доступ»; модель и рантайм — в окне «Кто выполняет»', head0.panels === 'docs,auth' && head0.runner === 'test-model' && head0.selectsInPop, JSON.stringify(head0));
+    // Свой список моделей (ADR 0145): клик по полю разворачивает список, а не закрывает панель.
+    await ui(`document.querySelector('#runner-chip').click()`);
+    await wait(200);
+    await ui(`document.querySelector('#model-select').click()`);
+    await wait(200);
+    const pick0 = await ui(`({ list: !document.querySelector('#model-list').hidden, pop: !document.querySelector('#runner-pop').hidden, expanded: document.querySelector('#model-select').getAttribute('aria-expanded'), options: document.querySelectorAll('#model-list .pick-option').length })`);
+    check('клик по «Модель» разворачивает список и оставляет панель открытой', pick0.list && pick0.pop && pick0.expanded === 'true' && pick0.options > 0, JSON.stringify(pick0));
+    await ui(`document.querySelector('#model-select').click()`);
+    await wait(200);
+    const pick1 = await ui(`({ list: !document.querySelector('#model-list').hidden, pop: !document.querySelector('#runner-pop').hidden })`);
+    check('повторный клик закрывает только список', !pick1.list && pick1.pop, JSON.stringify(pick1));
+    await ui(`document.querySelector('#runner-chip').click()`);
+    await wait(200);
     await ui(`document.querySelector('#turn-chip').click()`);
     await ui(`document.querySelector('#project-menu-btn').click()`);
     await wait(200);

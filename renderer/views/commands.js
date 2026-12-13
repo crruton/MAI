@@ -3,7 +3,7 @@
  * для чатов (CC11.5, ADR 0076). Перенесено из renderer/app.js без изменения поведения (R4.1).
  */
 import { $, INIT_PROMPT, MODE_FALLBACK, api, applyRename, autosize, compactNow, el, field, forkChat, importChat, modelLabel, newChat, openContext, openCost, openModal, openResume, openRewindList, refreshBranch, refreshSessions, refreshTrust, renameChat, renderAll, send, setPermissionMode, state, toast } from '../app.js';
-import { updateChrome } from './chat-view.js';
+import { updateChrome, renderModels } from './chat-view.js';
 import { openMemory } from './settings.js';
 import { openConnectors, openHooks, openOnboarding, openPackages, openPermissions, openProjects, openSchedule, openSubagents, openTrash } from './workspace.js';
 
@@ -545,7 +545,7 @@ async function slashModel(args) {
   }
   return async () => {
     state.model = found.key;
-    $('#model-select').value = found.key;
+    renderModels();
     state.settings = await api.settings.save({ activeModel: found.key });
     updateChrome();
     toast(`Модель: ${modelLabel(found.key)}`, 'ok');
