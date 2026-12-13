@@ -82,5 +82,35 @@ const agentrouterEnv = {
   check('старый формат: ключ сохранён', providers.mai?.apiKey === 'legacy-key');
 }
 
+// 6. Z.AI из ZAI_*: адрес по умолчанию — coding-эндпоинт, каталог из STATIC_MODELS.
+{
+  const providers = bootstrapProviders({}, { ZAI_API_KEY: 'zai-from-env' });
+  check('ZAI_API_KEY без адреса: провайдер добавлен', Boolean(providers.zai), JSON.stringify(Object.keys(providers)));
+  check(
+    'Z.AI: coding-эндпоинт по умолчанию',
+    providers.zai?.baseURL === 'https://api.z.ai/api/coding/paas/v4',
+    providers.zai?.baseURL,
+  );
+  check('Z.AI: ключ из .env', providers.zai?.apiKey === 'zai-from-env');
+  check(
+    'Z.AI: запасной каталог из STATIC_MODELS',
+    (providers.zai?.models || []).some((m) => m.id === 'glm-5.4'),
+    JSON.stringify(providers.zai?.models),
+  );
+}
+
+// 7. Сохранённый Z.AI главнее .env; без ZAI_* провайдера нет.
+{
+  const saved = {
+    providers: {
+      zai: { name: 'Z.AI GLM Coding Plan', baseURL: 'https://api.z.ai/api/coding/paas/v4', apiKey: 'enc:v1:user-key' },
+    },
+  };
+  const providers = bootstrapProviders(saved, { ZAI_API_KEY: 'zai-from-env' });
+  check('сохранённый Z.AI не перетёрт .env', providers.zai?.apiKey === 'enc:v1:user-key', providers.zai?.apiKey);
+  const without = bootstrapProviders({}, {});
+  check('без ZAI_* нет Z.AI', !without.zai, JSON.stringify(Object.keys(without)));
+}
+
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

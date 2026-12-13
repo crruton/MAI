@@ -17,6 +17,7 @@
 | Anthropic | провайдер | Claude API, есть OpenAI-совместимый режим | низкая |
 | OpenAI | провайдер | нативный OpenAI API | низкая |
 | DeepSeek (platform) | провайдер | OpenAI-совместимый API | низкая |
+| Z.AI (GLM Coding Plan) | провайдер | OpenAI-совместимый coding-эндпоинт, есть Anthropic-совместимый для Claude Code | низкая |
 | GitHub Copilot | провайдер | OAuth device flow + `api.githubcopilot.com` | средняя, неофициально |
 | OpenCode | рантайм | CLI-агент, уже установлен | средняя |
 | herdr | рантайм | менеджер терминалов для агентов, уже установлен | средняя |
@@ -54,16 +55,42 @@
         { "id": "gpt-6.2-astra", "name": "GPT 6.2 Astra", "context": null },
         { "id": "gpt-6.2-sol", "name": "GPT 6.2 Sol", "context": null }
       ]
+    },
+    "zai": {
+      "name": "Z.AI GLM Coding Plan",
+      "baseURL": "https://api.z.ai/api/coding/paas/v4",
+      "apiKey": "...",
+      "models": [
+        { "id": "glm-5.4", "name": "GLM-5.4", "context": 1000000, "vision": true },
+        { "id": "glm-5.3-flash", "name": "GLM-5.3 Flash", "context": 1000000, "vision": true },
+        { "id": "glm-5.3", "name": "GLM-5.3", "context": 1000000 }
+      ]
     }
   }
 }
 ```
 
-- При старте MAI и AgentRouter создаются из `.env` (`LLM_*` и `AGENTROUTER_*`).
+- При старте MAI, AgentRouter и Z.AI создаются из `.env` (`LLM_*`,
+  `AGENTROUTER_*` и `ZAI_*`, ADR 0147).
   Сохранённый в `settings.json` провайдер главнее: его ключ и адрес `.env` не
   перетирает. Но если провайдера в настройках нет, он добавляется из `.env` при
   каждом старте — поэтому `AGENTROUTER_*` можно дописать в `.env` и после первого
   запуска (ADR 0146).
+- `ZAI_API_KEY` достаточно одного: адрес по умолчанию —
+  `https://api.z.ai/api/coding/paas/v4` (coding-эндпоинт подписки),
+  `ZAI_BASE_URL` его переопределяет.
+- Ключ Coding Plan и ключ стандартного API у Z.AI разведены с 2026-10-16.
+  С ключом стандартного API coding-эндпоинт отвечает
+  `429 Insufficient balance or no resource package`, даже когда подписка
+  активна. Ключ берётся в консоли Z.AI: «Personal Coding Plan → Plan Overview»
+  или «Team Coding Plan → My Plan».
+- `/models` у Z.AI отвечает без списания квоты, поэтому «Проверить» в окне
+  провайдеров показывает список моделей и при пустом балансе. Рабочий чат
+  проверяется только запросом.
+- Z.AI разрешает подписку только в официально поддержанных инструментах
+  (Claude Code, OpenCode, Codex, Crush, Cline, Cursor, Droid, Kilo, Roo, Goose,
+  Pi, ZCode). MAI в этот список не входит: технически провайдер работает, но
+  условия подписки это нарушает — для плана используйте рантайм OpenCode.
 - В дропдауне модели сгруппированы по провайдерам: `MAI · DeepSeek V4.1 Flash`,
   `AgentRouter · GPT 6.2 Astra`. В историю и в API уходит ключ `провайдер/модель`.
 - Список моделей берётся из `GET {baseURL}/models` и кэшируется на 5 минут. Если шлюз
