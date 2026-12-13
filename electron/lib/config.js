@@ -112,6 +112,14 @@ const STATIC_MODELS = {
     { id: 'gpt-6.2-astra', name: 'GPT 6.2 Astra', context: null },
     { id: 'gpt-6.2-sol', name: 'GPT 6.2 Sol', context: null },
   ],
+  // Z.AI GLM Coding Plan (ADR 0147). Живой каталог на 2026-12-13:
+  // `GET /models` отдаёт glm-4.5…glm-5.4, glm-5.3-flash, glm-5.3-flashx-legal.
+  // Берём три модели для кодинга; список — запасной, рабочий приходит из /models.
+  zai: [
+    { id: 'glm-5.4', name: 'GLM-5.4', context: 1000000, vision: true },
+    { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash', context: 1000000, vision: true },
+    { id: 'glm-5.3', name: 'GLM-5.3', context: 1000000 },
+  ],
   mai: [
     { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', context: 1048576 },
     { id: 'DeepSeek-V4-Flash', name: 'DeepSeek V4 Flash', context: 1048576 },
@@ -197,9 +205,10 @@ function cleanProvider(id, provider) {
 }
 
 /**
- * Провайдеры из окружения: MAI (`LLM_*`) и AgentRouter (`AGENTROUTER_*`).
- * Список моделей MAI и AgentRouter берём из STATIC_MODELS: одна модель из
- * старого .env не отражает реальный каталог шлюза.
+ * Провайдеры из окружения: MAI (`LLM_*`), AgentRouter (`AGENTROUTER_*`) и
+ * Z.AI GLM Coding Plan (`ZAI_*`, ADR 0147).
+ * Список моделей берём из STATIC_MODELS: одна модель из старого .env не
+ * отражает реальный каталог шлюза.
  */
 function envProviders(saved, env) {
   // Миграция со старого формата: один шлюз в baseURL/apiKey/model.
@@ -221,6 +230,18 @@ function envProviders(saved, env) {
       baseURL: env.AGENTROUTER_BASE_URL,
       apiKey: env.AGENTROUTER_API_KEY || '',
       models: STATIC_MODELS.agentrouter,
+    };
+  }
+
+  // Z.AI: адрес по умолчанию — coding-эндпоинт. Ключ Coding Plan и ключ
+  // стандартного API разведены (2026-10-16): с ключом стандартного API шлюз
+  // отвечает 429 «Insufficient balance» даже при активной подписке (ADR 0147).
+  if (env.ZAI_BASE_URL || env.ZAI_API_KEY) {
+    providers.zai = {
+      name: 'Z.AI GLM Coding Plan',
+      baseURL: env.ZAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4',
+      apiKey: env.ZAI_API_KEY || '',
+      models: STATIC_MODELS.zai,
     };
   }
 

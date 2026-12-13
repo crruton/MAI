@@ -162,3 +162,4 @@ ADR фиксируют решения, которые дорого менять:
 | [0144](0144-flagi-rezhima-opencode.md) | Флаги режима разрешений для OpenCode | accepted | 2026-12-10 |
 | [0145](0145-svoj-spisok-modelej-vmesto-select.md) | Свой список моделей вместо нативного `<select>` | accepted | 2026-12-11 |
 | [0146](0146-provajdery-iz-env-pri-kazhdom-zapuske.md) | Провайдеры из `.env` добавляются при каждом старте | accepted | 2026-12-11 |
+| [0147](0147-provajder-zai-glm-coding-plan.md) | Провайдер Z.AI (GLM Coding Plan) из `.env` | accepted | 2026-12-13 |
