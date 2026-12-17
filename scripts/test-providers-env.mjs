@@ -124,5 +124,46 @@ const agentrouterEnv = {
   check('LiteLLM: приоритет настроек', bootstrapProviders(saved, env).litellm?.name === 'Local');
 }
 
+// 8. OpenAI из OPENAI_*: адрес по умолчанию — api.openai.com, каталог из STATIC_MODELS.
+{
+  const key = 'sk-proj-test';
+  const { openai } = bootstrapProviders({}, { OPENAI_API_KEY: key });
+  check('OpenAI: провайдер добавлен', Boolean(openai), JSON.stringify(Object.keys(bootstrapProviders({}, { OPENAI_API_KEY: key }))));
+  check('OpenAI: адрес по умолчанию', openai?.baseURL === 'https://api.openai.com/v1', openai?.baseURL);
+  check('OpenAI: ключ из .env', openai?.apiKey === key);
+  check(
+    'OpenAI: запасной каталог из STATIC_MODELS',
+    (openai?.models || []).some((m) => m.id === 'gpt-6.3-astra'),
+    JSON.stringify(openai?.models),
+  );
+  check(
+    'OpenAI: модели без префикса openai/',
+    (openai?.models || []).every((m) => !m.id.startsWith('openai/')),
+    JSON.stringify(openai?.models),
+  );
+  const custom = bootstrapProviders({}, { OPENAI_API_KEY: key, OPENAI_BASE_URL: 'https://proxy.example/v1/' });
+  check('OpenAI: OPENAI_BASE_URL переопределяет адрес', custom.openai?.baseURL === 'https://proxy.example/v1', custom.openai?.baseURL);
+}
+
+// 9. Ключ шлюза в OPENAI_API_KEY не создаёт провайдера OpenAI: иначе чужой ключ уйдёт в OpenAI.
+{
+  const gatewayKey = 'sk-XLdJ9RpZslI-test';
+  const providers = bootstrapProviders({}, { OPENAI_API_KEY: gatewayKey });
+  check('OpenAI: ключ шлюза не создаёт провайдера', !providers.openai, JSON.stringify(Object.keys(providers)));
+  const empty = bootstrapProviders({}, { OPENAI_API_KEY: '' });
+  check('OpenAI: пустой ключ не создаёт провайдера', !empty.openai, JSON.stringify(Object.keys(empty)));
+}
+
+// 10. Сохранённый OpenAI главнее .env (ключ пользователя не затирается).
+{
+  const saved = {
+    providers: {
+      openai: { name: 'OpenAI', baseURL: 'https://api.openai.com/v1', apiKey: 'enc:v1:user-key' },
+    },
+  };
+  const providers = bootstrapProviders(saved, { OPENAI_API_KEY: 'sk-proj-from-env' });
+  check('сохранённый OpenAI не перетёрт .env', providers.openai?.apiKey === 'enc:v1:user-key', providers.openai?.apiKey);
+}
+
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

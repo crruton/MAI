@@ -163,3 +163,5 @@ ADR фиксируют решения, которые дорого менять:
 | [0145](0145-svoj-spisok-modelej-vmesto-select.md) | Свой список моделей вместо нативного `<select>` | accepted | 2026-12-11 |
 | [0146](0146-provajdery-iz-env-pri-kazhdom-zapuske.md) | Провайдеры из `.env` добавляются при каждом старте | accepted | 2026-12-11 |
 | [0147](0147-provajder-zai-glm-coding-plan.md) | Провайдер Z.AI (GLM Coding Plan) из `.env` | accepted | 2026-12-13 |
+| [0148](0148-litellm.md) | LiteLLM через OpenAI-совместимый API | accepted | 2026-12-17 |
+| [0149](0149-provajder-openai-iz-env.md) | Провайдер OpenAI из `.env` | accepted | 2026-12-17 |
