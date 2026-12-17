@@ -3,6 +3,10 @@
 В списке «opencode, herdr, deepseek harness, anthropic, openai, hermes, JEV, copilot» смешаны
 две разные вещи. Их нельзя делать одним механизмом.
 
+## OpenAI
+
+В `%APPDATA%\mai-code\.env` задайте `OPENAI_API_KEY` (ключ проекта, начинается с `sk-proj-`). Необязательно `OPENAI_BASE_URL` — по умолчанию `https://api.openai.com/v1`. Перезапустите приложение: провайдер `openai` и три модели появятся в «Кто выполняет». Ключ шлюза (LiteLLM, Codex) в `OPENAI_API_KEY` провайдера не создаёт: на `api.openai.com` он даёт `401`, для шлюзов есть свои переменные. Идентификаторы моделей — без префикса `openai/`. ADR 0149.
+
 ## LiteLLM
 
 В `%APPDATA%\mai-code\.env` задайте `LITELLM_BASE_URL` (корневой URL шлюза или адрес с `/v1`) и `LITELLM_API_KEY` (Virtual Key без `Bearer`). Перезапустите приложение и выберите модель LiteLLM в «Кто выполняет». Сохранённые настройки провайдера имеют приоритет.
@@ -76,8 +80,8 @@
 }
 ```
 
-- При старте MAI, AgentRouter и Z.AI создаются из `.env` (`LLM_*`,
-  `AGENTROUTER_*` и `ZAI_*`, ADR 0147).
+- При старте MAI, AgentRouter, Z.AI и OpenAI создаются из `.env` (`LLM_*`,
+  `AGENTROUTER_*`, `ZAI_*` и `OPENAI_*`, ADR 0147, 0149).
   Сохранённый в `settings.json` провайдер главнее: его ключ и адрес `.env` не
   перетирает. Но если провайдера в настройках нет, он добавляется из `.env` при
   каждом старте — поэтому `AGENTROUTER_*` можно дописать в `.env` и после первого

@@ -10,6 +10,8 @@
 
 ### Added
 
+- Провайдер OpenAI из `.env`: `OPENAI_API_KEY` с префиксом `sk-proj-` создаёт провайдера `openai` с адресом `https://api.openai.com/v1` (переопределяется `OPENAI_BASE_URL`) и запасным каталогом `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`. Идентификаторы моделей — без префикса `openai/`: OpenAI отвечает `400 is not a valid model ID` на `openai/gpt-6.3-astra`. Ключ шлюза в `OPENAI_API_KEY` (например от LiteLLM) провайдера не создаёт: на `api.openai.com` такой ключ даёт `401`. Каталог `/v1/models` у OpenAI содержит 94 записи, из них 47 нечатовые (`tts`, `whisper`, `transcribe`, `realtime`, `audio`, `image`, `embedding`, `moderation`, `search-api`) — `isOpenAiChatModel()` в `lib/models.js` их отбрасывает. ADR 0149.
+
 - LiteLLM из `LITELLM_BASE_URL` и `LITELLM_API_KEY`: каталог `/v1/models` поддерживает произвольные псевдонимы моделей. ADR 0148.
 
 - Сайт `site/` готов к индексации в Google и Яндексе: `robots.txt`, `sitemap.xml`, canonical, Open Graph и разметка schema.org, файл подтверждения Google Search Console и ключ IndexNow.
@@ -17,6 +19,8 @@
 - Провайдер Z.AI (GLM Coding Plan) из `.env`: достаточно `ZAI_API_KEY`, адрес по умолчанию — coding-эндпоинт `https://api.z.ai/api/coding/paas/v4`, запасной каталог — `glm-5.4`, `glm-5.3-flash`, `glm-5.3` с контекстом 1 000 000 токенов. Ключ стандартного API на coding-эндпоинте отвечает `429 Insufficient balance or no resource package`: типы ключей Z.AI разведены с 2026-10-16, `GET /models` при этом отвечает `200`. Подписка Z.AI разрешена только в официально поддержанных инструментах: OpenCode входит, MAI Code — нет, поэтому для плана штатный путь — рантайм OpenCode. ADR 0147.
 
 ### Fixed
+
+- Провайдер с именем «OpenAI» больше не ходит на OpenRouter: раньше `openai` был копией `openrouter` (`baseURL = https://openrouter.ai/api/v1`, ключ `sk-or-v1-…`, модели `openai/gpt-6.3-astra`), и запросы «OpenAI» списывали деньги с чужого ключа. При остатке лимита ключа $2.59 запрос падал с `402 This request requires more credits, or fewer max_tokens`: без `max_tokens` OpenRouter резервирует 65536 токенов вывода по $40/1M ($2.62) — больше остатка, хотя баланс аккаунта положительный. Теперь `openai` — настоящий OpenAI из `.env`, а OpenRouter остаётся отдельным провайдером `openrouter`. ADR 0149.
 
 - OpenCode в режимах «План», «Вручную» и «Только разрешённое» больше не отклоняется на хосте: пресет получил `permissionArgs` — эти режимы запускают встроенный агент `plan` (правки отклоняет сам CLI), «Принимать правки» идёт без флагов, «Без вопросов» — `--auto`. Раньше единственный включённый по умолчанию рантайм работал только в «Без вопросов». Проверено на `opencode 2.2.6`. ADR 0144.
 - Стрелка «Модель» в панели «Кто выполняет» разворачивает список, а не закрывает панель: нативный `<select>` в окне без системной полосы открывался через раз, а второй клик показывал отдельное окно-попап ОС. Список теперь свой — кнопки внутри страницы, с поиском по части названия и группами по провайдерам, стрелками и `Esc`. У панели снят drag-регион. ADR 0145.

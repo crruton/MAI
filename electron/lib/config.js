@@ -112,6 +112,13 @@ const STATIC_MODELS = {
     { id: 'gpt-6.2-astra', name: 'GPT 6.2 Astra', context: null },
     { id: 'gpt-6.2-sol', name: 'GPT 6.2 Sol', context: null },
   ],
+  // OpenAI (ADR 0149). Живой каталог на 2026-12-17: gpt-6.3-astra, gpt-6.2-astra,
+  // gpt-6.2-sol, gpt-6-luna и др. Список — запасной, рабочий приходит из /models.
+  openai: [
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', context: 1050000, vision: true },
+    { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', context: 1050000, vision: true },
+    { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', context: 1050000, vision: true },
+  ],
   // Z.AI GLM Coding Plan (ADR 0147). Живой каталог на 2026-12-13:
   // `GET /models` отдаёт glm-4.5…glm-5.4, glm-5.3-flash, glm-5.3-flashx-legal.
   // Берём три модели для кодинга; список — запасной, рабочий приходит из /models.
@@ -205,8 +212,9 @@ function cleanProvider(id, provider) {
 }
 
 /**
- * Провайдеры из окружения: MAI (`LLM_*`), AgentRouter (`AGENTROUTER_*`) и
- * Z.AI GLM Coding Plan (`ZAI_*`, ADR 0147), LiteLLM (`LITELLM_*`, ADR 0148).
+ * Провайдеры из окружения: MAI (`LLM_*`), AgentRouter (`AGENTROUTER_*`),
+ * Z.AI GLM Coding Plan (`ZAI_*`, ADR 0147), LiteLLM (`LITELLM_*`, ADR 0148),
+ * OpenAI (`OPENAI_*`, ADR 0149).
  * Список моделей берём из STATIC_MODELS: одна модель из старого .env не
  * отражает реальный каталог шлюза.
  */
@@ -242,6 +250,20 @@ function envProviders(saved, env) {
       baseURL: env.ZAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4',
       apiKey: env.ZAI_API_KEY || '',
       models: STATIC_MODELS.zai,
+    };
+  }
+
+  // OpenAI (ADR 0149): адрес по умолчанию — api.openai.com. Ключ проекта
+  // OpenAI начинается с `sk-proj-`. Ключ шлюза (LiteLLM, Codex) на api.openai.com
+  // даёт 401, а шлюзы подключаются своими переменными (LITELLM_*, ADR 0148),
+  // поэтому провайдер создаётся только с ключом OpenAI.
+  const openaiKey = String(env.OPENAI_API_KEY || '').trim();
+  if (openaiKey.startsWith('sk-proj-')) {
+    providers.openai = {
+      name: 'OpenAI',
+      baseURL: String(env.OPENAI_BASE_URL || '').trim().replace(/\/+$/, '') || 'https://api.openai.com/v1',
+      apiKey: openaiKey,
+      models: STATIC_MODELS.openai,
     };
   }
 

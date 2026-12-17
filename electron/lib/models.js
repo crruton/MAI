@@ -30,6 +30,16 @@ function isChatModel(model) {
   return /deepseek|qwen|gpt|claude|gemini|llama|mistral|gemma|glm|opus|sonnet/i.test(model.id || '');
 }
 
+// OpenAI отдаёт в /v1/models весь каталог: речь, картинки, эмбеддинги, модерацию.
+// В списке моделей остаются только чат-модели (ADR 0149).
+const OPENAI_NON_CHAT_RE = /tts|whisper|transcribe|realtime|audio|image|embedding|moderation|search-api|-live|dall-e/i;
+
+function isOpenAiChatModel(model) {
+  const id = String(model?.id || '');
+  if (!id || OPENAI_NON_CHAT_RE.test(id)) return false;
+  return /^gpt-|^chat-latest$|^o[1-9]/i.test(id);
+}
+
 function fromStatic(providerId, provider) {
   return (provider.models || [])
     .filter((m) => m.id)
@@ -73,6 +83,7 @@ async function fetchProviderModels(providerId, provider, force) {
     const models = (body.data || [])
       // LiteLLM допускает произвольные псевдонимы без указания семейства.
       .filter((m) => {
+        if (providerId === 'openai') return isOpenAiChatModel(m);
         if (providerId !== 'litellm') return isChatModel(m);
         if (typeof m?.id !== 'string' || !m.id.trim()) return false;
         return m.mode ? m.mode === 'chat' : !/embed|rerank|whisper|dall-e|\btts\b/i.test(m.id);
