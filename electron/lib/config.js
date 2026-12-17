@@ -206,7 +206,7 @@ function cleanProvider(id, provider) {
 
 /**
  * Провайдеры из окружения: MAI (`LLM_*`), AgentRouter (`AGENTROUTER_*`) и
- * Z.AI GLM Coding Plan (`ZAI_*`, ADR 0147).
+ * Z.AI GLM Coding Plan (`ZAI_*`, ADR 0147), LiteLLM (`LITELLM_*`, ADR 0148).
  * Список моделей берём из STATIC_MODELS: одна модель из старого .env не
  * отражает реальный каталог шлюза.
  */
@@ -242,6 +242,16 @@ function envProviders(saved, env) {
       baseURL: env.ZAI_BASE_URL || 'https://api.z.ai/api/coding/paas/v4',
       apiKey: env.ZAI_API_KEY || '',
       models: STATIC_MODELS.zai,
+    };
+  }
+
+  const gateway = env.LITELLM_BASE_URL?.trim().replace(/\/+$/, '');
+  if (gateway && env.LITELLM_API_KEY?.trim()) {
+    providers.litellm = {
+      name: 'LiteLLM',
+      baseURL: gateway.endsWith('/v1') ? gateway : `${gateway}/v1`,
+      apiKey: env.LITELLM_API_KEY.trim(),
+      models: [],
     };
   }
 

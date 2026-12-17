@@ -112,5 +112,17 @@ const agentrouterEnv = {
   check('без ZAI_* нет Z.AI', !without.zai, JSON.stringify(Object.keys(without)));
 }
 
+{
+  const root = 'https://gateway.example.org';
+  const env = { LITELLM_BASE_URL: root, LITELLM_API_KEY: 'test' };
+  const { litellm } = bootstrapProviders({}, env);
+  check('LiteLLM: адрес и ключ', litellm?.baseURL === `${root}/v1` && litellm.apiKey === 'test');
+  check('LiteLLM: без ключа не добавляется', !bootstrapProviders({}, { LITELLM_BASE_URL: root }).litellm);
+  env.LITELLM_BASE_URL = `${root}/v1/`;
+  check('LiteLLM: один /v1', bootstrapProviders({}, env).litellm?.baseURL === `${root}/v1`);
+  const saved = { providers: { litellm: { ...litellm, name: 'Local' } } };
+  check('LiteLLM: приоритет настроек', bootstrapProviders(saved, env).litellm?.name === 'Local');
+}
+
 console.log(`\nИтог: ${pass} OK, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

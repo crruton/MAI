@@ -71,7 +71,12 @@ async function fetchProviderModels(providerId, provider, force) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     const models = (body.data || [])
-      .filter(isChatModel)
+      // LiteLLM допускает произвольные псевдонимы без указания семейства.
+      .filter((m) => {
+        if (providerId !== 'litellm') return isChatModel(m);
+        if (typeof m?.id !== 'string' || !m.id.trim()) return false;
+        return m.mode ? m.mode === 'chat' : !/embed|rerank|whisper|dall-e|\btts\b/i.test(m.id);
+      })
       .map((m) => ({
         key: `${providerId}/${m.id}`,
         provider: providerId,

@@ -10,6 +10,8 @@
 
 ### Added
 
+- LiteLLM из `LITELLM_BASE_URL` и `LITELLM_API_KEY`: каталог `/v1/models` поддерживает произвольные псевдонимы моделей. ADR 0148.
+
 - Сайт `site/` готов к индексации в Google и Яндексе: `robots.txt`, `sitemap.xml`, canonical, Open Graph и разметка schema.org, файл подтверждения Google Search Console и ключ IndexNow.
 - Панель «Multica» → «Открыть проект»: открывает страницу проекта этой папки в Web UI по адресу `<Web UI>/<slug workspace>/projects/<id проекта>`. Новое поле «Slug workspace» в настройках Multica. Без slug — понятная ошибка, а не битая страница: маршрут Multica разбирает первый сегмент как slug, UUID там даёт «Рабочее пространство недоступно» (проверено на Multica 0.14.0). IPC `multica:projectLink` (ANY, только чтение), функция `projectUrl` в `electron/lib/multica-target.js`. ADR 0143.
 - Провайдер Z.AI (GLM Coding Plan) из `.env`: достаточно `ZAI_API_KEY`, адрес по умолчанию — coding-эндпоинт `https://api.z.ai/api/coding/paas/v4`, запасной каталог — `glm-5.4`, `glm-5.3-flash`, `glm-5.3` с контекстом 1 000 000 токенов. Ключ стандартного API на coding-эндпоинте отвечает `429 Insufficient balance or no resource package`: типы ключей Z.AI разведены с 2026-10-16, `GET /models` при этом отвечает `200`. Подписка Z.AI разрешена только в официально поддержанных инструментах: OpenCode входит, MAI Code — нет, поэтому для плана штатный путь — рантайм OpenCode. ADR 0147.
